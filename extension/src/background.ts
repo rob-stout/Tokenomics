@@ -10,7 +10,7 @@ import { AuthError, fetchClaudeUsage, RateLimitError } from './claude';
 import { AuthError as MJAuthError, fetchMidjourneyUsage, RateLimitError as MJRateLimitError } from './midjourney';
 import { AuthError as ELAuthError, fetchElevenLabsUsage, RateLimitError as ELRateLimitError } from './elevenlabs';
 import { AuthError as GrokAuthError, fetchGrokUsage, RateLimitError as GrokRateLimitError, type GrokPlanInfo } from './grok';
-import { AuthError as UdioAuthError, fetchUdioUsage, RateLimitError as UdioRateLimitError } from './udio';
+import { AuthError as UdioAuthError, fetchUdioUsage, type MonthlyPool, RateLimitError as UdioRateLimitError } from './udio';
 import { AuthError as PxAuthError, fetchPerplexityUsage, RateLimitError as PxRateLimitError, type PerplexityPlan } from './perplexity';
 import { AuthError as LeoAuthError, fetchLeonardoSessionCredentials, fetchLeonardoUsage, fetchLeonardoUsageWithApiKey, RateLimitError as LeoRateLimitError } from './leonardo';
 import { applyRenewal, trackRenewal } from './renewal';
@@ -556,7 +556,9 @@ export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise
   }
 
   try {
-    const snapshot = await fetchUdioUsage();
+    const stored = await browser.storage.local.get('udioPool');
+    const { snapshot, pool } = await fetchUdioUsage((stored.udioPool as MonthlyPool | undefined) ?? null);
+    await browser.storage.local.set({ udioPool: pool });
     await setUdioSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setUdioAuth('authenticated');
