@@ -6,6 +6,14 @@
         <description>Tokenomics update feed</description>
         <language>en</language>
         <item>
+            <title>2.10.5</title>
+            <pubDate>Mon, 30 Nov 2026 15:25:16 -0700</pubDate>
+            <sparkle:version>73</sparkle:version>
+            <sparkle:shortVersionString>2.10.5</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/rob-stout/Tokenomics/releases/download/v2.10.5/Tokenomics-2.10.5.dmg" length="12180294" type="application/octet-stream" sparkle:edSignature="nO7TwNM/p332Lo3LGxVISEQA1z+L5uWlISCP/2cEagYDKipbUruGwBHI1l+Soxud+ZQ2ntl5OmiG20uRUrT5DQ=="/>
+        </item>
+        <item>
             <title>2.10.4</title>
             <pubDate>Tue, 24 Nov 2026 00:57:30 -0700</pubDate>
             <sparkle:version>72</sparkle:version>
@@ -20,14 +28,6 @@
             <sparkle:shortVersionString>2.10.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
             <enclosure url="https://github.com/rob-stout/Tokenomics/releases/download/v2.10.3/Tokenomics-2.10.3.dmg" length="11995255" type="application/octet-stream" sparkle:edSignature="7Hu4J9zuISpjZfwnun+kE6mBrUEA9NV94z/IMYBCCpomAqKeQC1vtCajVcBcQvvB3t4xkJz45JgDZREBzy/ABg=="/>
-        </item>
-        <item>
-            <title>2.10.2</title>
-            <pubDate>Thu, 19 Nov 2026 09:26:52 -0700</pubDate>
-            <sparkle:version>70</sparkle:version>
-            <sparkle:shortVersionString>2.10.2</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
-            <enclosure url="https://github.com/rob-stout/Tokenomics/releases/download/v2.10.2/Tokenomics-2.10.2.dmg" length="11973770" type="application/octet-stream" sparkle:edSignature="KT8NWG/iWFlXftfNUXtlgckm5DgfOXojv9/ASR8ST7Mil4pELftNYTEtgovUXavqCQKva9cACWvUgE2h1yLvAA=="/>
         </item>
         <item>
             <title>2.7</title>
