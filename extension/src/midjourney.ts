@@ -53,8 +53,12 @@ interface UserAccountResponse {
     abilities?: {
       billing?: boolean;
       subscription?: {
-        type?: string; // 'none' when not subscribed, 'plan' (assumed) when active
-        key?: string;  // 'basic' | 'standard' | 'pro' | 'mega' when type === 'plan'
+        // Live 2026-11-30 (new Basic sub): { type: 'subscription', plan_type: 'basic', recurring: 'month' }.
+        // Older captures had { type: 'plan', key: 'basic' }; 'none' when not subscribed.
+        type?: string;
+        key?: string;
+        plan_type?: string; // 'basic' | 'standard' | 'pro' | 'mega'
+        recurring?: string; // 'month' | 'year'
       };
     };
   };
@@ -73,6 +77,8 @@ interface UserAccountResponse {
     credit_period_usage?: number;
     period_credits_used?: number; // alias seen on trial accounts
     credits_total?: number;
+    /** When the current subscription period began (ms). Credits renew monthly from here. */
+    plan_start?: number;
     // Some MJ accounts include a renewal timestamp; field name unconfirmed.
     next_period_at?: number;
     period_ends_at?: number;
@@ -102,8 +108,9 @@ export function mapToSnapshot(
   raw: UserAccountResponse,
   now: number = Date.now(),
 ): ProviderUsageSnapshot {
-  const planKey = raw.user?.abilities?.subscription?.key?.toLowerCase() ?? '';
-  const subscribed = raw.user?.abilities?.subscription?.type === 'plan';
+  const sub = raw.user?.abilities?.subscription;
+  const planKey = (sub?.plan_type ?? sub?.key ?? '').toLowerCase();
+  const subscribed = typeof sub?.type === 'string' && sub.type !== '' && sub.type !== 'none';
 
   const planLabel = subscribed
     ? planLabelFromCatalog(raw.plans, planKey) ?? toDisplayPlan(planKey)
@@ -180,6 +187,16 @@ function resolveResetMs(raw: UserAccountResponse, now: number): number {
   ];
   for (const c of candidates) {
     if (typeof c === 'number' && Number.isFinite(c) && c > now) return c;
+  }
+  // Fast time renews monthly (yearly plans too) on the plan_start day of the month.
+  const start = toNumber(raw.userData?.plan_start, NaN);
+  if (Number.isFinite(start) && start <= now) {
+    const d = new Date(start);
+    for (let months = 1; months <= 1200; months++) {
+      const next = new Date(d);
+      next.setUTCMonth(d.getUTCMonth() + months);
+      if (next.getTime() > now) return next.getTime();
+    }
   }
   // Fall back to `updated` (most recent activity) + 30d. For accounts without
   // an explicit renewal field, this is the best monthly-cycle approximation.
