@@ -116,10 +116,16 @@ export function mapToSnapshot(
     ? planLabelFromCatalog(raw.plans, planKey) ?? toDisplayPlan(planKey)
     : 'No plan';
 
-  const periodCredits = toNumber(raw.userData?.period_credits, 0);
   const usedCredits =
     toNumber(raw.userData?.credit_period_usage, NaN) ||
     toNumber(raw.userData?.period_credits_used, 0);
+  // period_credits is what's LEFT, not the plan size (live 2026-11-30, Basic:
+  // 12,000,000 → 11,940,000 → 11,880,000 as jobs ran). The size is the plan's
+  // credit_allocation from the catalog; without one, left + used.
+  const remainingCredits = toNumber(raw.userData?.period_credits, 0);
+  const periodCredits =
+    (subscribed ? planAllocation(raw.plans, planKey) : null) ??
+    (remainingCredits > 0 ? remainingCredits + usedCredits : 0);
 
   // If we don't have a subscription OR have no allocation, expose a zero bar
   // rather than a misleading partial fill. Avoids divide-by-zero on trials.
@@ -164,6 +170,17 @@ function planLabelFromCatalog(
     if (typeof p?.key === 'string' && p.key.toLowerCase() === key) {
       const name = p.copy?.name;
       if (typeof name === 'string' && name.length > 0) return name;
+    }
+  }
+  return null;
+}
+
+function planAllocation(plans: UserAccountResponse['plans'], key: string): number | null {
+  if (!plans || !key) return null;
+  for (const p of plans) {
+    if (typeof p?.key === 'string' && p.key.toLowerCase() === key) {
+      const n = p.credit_allocation;
+      if (typeof n === 'number' && Number.isFinite(n) && n > 0) return n;
     }
   }
   return null;
