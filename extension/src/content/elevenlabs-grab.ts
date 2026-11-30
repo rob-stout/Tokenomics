@@ -122,8 +122,11 @@ async function grabAndSend(): Promise<void> {
  * that also started a new billing month read 0 at +8s and 572 later, so read
  * again at +45s. Sending the token makes the service worker poll right away.
  */
-const GENERATION_URL = /elevenlabs\.io\/v1\/(text-to-speech|speech-to-speech|sound-generation|text-to-sound-effects|music|text-to-voice|voice-generation|audio-isolation|speech-to-text|dubbing)\b/;
-const AFTER_GENERATION_MS = [8_000, 45_000];
+// Any generation endpoint. The text-to-speech page moved from /v1/text-to-speech
+// to /v1/text-to-dialogue/stream (seen 2026-11-30), so match the families, not names.
+const GENERATION_URL = /elevenlabs\.io\/v1\/(text-to-[a-z-]+|speech-to-[a-z-]+|sound-generation|music|voice-generation|audio-isolation|dubbing)\b/;
+// The charge reaches the balance 40-60s+ after the request (seen 2026-11-30), so keep checking.
+const AFTER_GENERATION_MS = [10_000, 60_000, 120_000];
 let generationTimers: number[] = [];
 try {
   new PerformanceObserver((list) => {
