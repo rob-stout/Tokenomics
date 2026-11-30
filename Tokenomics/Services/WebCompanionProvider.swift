@@ -84,7 +84,8 @@ actor WebCompanionProvider: UsageProvider {
                 utilization: min(max(w.utilization * 100, 0), 999),
                 resetsAt: w.resetsAt,
                 windowDuration: w.windowDurationSec,
-                sublabelOverride: w.sublabelOverride
+                sublabelOverride: w.sublabelOverride,
+                showsResetWithOverride: w.showsResetWithOverride
             )
         }
         let isLive = WebPoolFreshness.isLive(snap, id: id, now: now)

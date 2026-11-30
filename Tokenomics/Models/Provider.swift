@@ -555,13 +555,19 @@ struct WindowUsage: Codable, Sendable {
     let resetsAt: Date
     let windowDuration: TimeInterval
     let sublabelOverride: String?
+    /// When true, the sublabel shows the override AND a live reset countdown
+    /// ("3 / 1,500 credits used · resets in 9h 40m"). Off by default because some
+    /// overrides already describe the reset, and some reset dates are only estimates.
+    let showsResetWithOverride: Bool?
 
-    init(label: String, utilization: Double, resetsAt: Date, windowDuration: TimeInterval, sublabelOverride: String? = nil) {
+    init(label: String, utilization: Double, resetsAt: Date, windowDuration: TimeInterval,
+         sublabelOverride: String? = nil, showsResetWithOverride: Bool? = nil) {
         self.label = label
         self.utilization = utilization
         self.resetsAt = resetsAt
         self.windowDuration = windowDuration
         self.sublabelOverride = sublabelOverride
+        self.showsResetWithOverride = showsResetWithOverride
     }
 
     /// Pace: how far through the window we are (0–1).
@@ -584,7 +590,12 @@ struct WindowUsage: Codable, Sendable {
 
     /// Formatted time remaining until reset
     var timeUntilReset: String {
-        if let override = sublabelOverride { return override }
+        if let override = sublabelOverride {
+            guard showsResetWithOverride == true, resetsAt != .distantFuture else { return override }
+            let reset = WindowUsage(label: label, utilization: utilization, resetsAt: resetsAt,
+                                    windowDuration: windowDuration).timeUntilReset
+            return "\(override) · \(reset.prefix(1).lowercased())\(reset.dropFirst())"
+        }
 
         let interval = resetsAt.timeIntervalSinceNow
         guard interval > 0 else { return "Resetting now" }

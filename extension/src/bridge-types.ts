@@ -27,6 +27,8 @@ export interface BridgeWindow {
   resetsAt: string;
   windowDurationSec: number;
   sublabelOverride?: string;
+  /** Show a live reset countdown after the override. Optional; older apps don't send it. */
+  showsResetWithOverride?: boolean;
 }
 
 export interface BridgeSnapshot {

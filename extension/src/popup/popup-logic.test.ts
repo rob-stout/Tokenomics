@@ -252,3 +252,16 @@ test('buildVisibleProviders: Codex CLI is omitted until the Mac sends it; ChatGP
   assert.ok(result.some((v) => v.providerId === 'chatgpt'));
   assert.ok(!result.some((v) => v.providerId === 'codex'));
 });
+
+import { formatTimeUntilReset } from '../snapshot';
+
+test('override + showsResetWithOverride → usage line with a live countdown (Copilot AI credits)', () => {
+  const now = Date.UTC(2026, 10, 30, 21, 20);
+  const w = bridgeWindowToWindowUsage({
+    label: 'AI Credits', utilization: 0.002, resetsAt: '2026-12-01T00:00:00Z', windowDurationSec: 2592000,
+    sublabelOverride: '3 / 1,500 credits used', showsResetWithOverride: true,
+  });
+  assert.equal(formatTimeUntilReset(w, now), '3 / 1,500 credits used · resets in 2h 40m');
+  // Without the flag the override stands alone, as before.
+  assert.equal(formatTimeUntilReset({ ...w, showsResetWithOverride: false }, now), '3 / 1,500 credits used');
+});

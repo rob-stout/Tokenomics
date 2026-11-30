@@ -125,6 +125,7 @@ function toBridgeWindow(w: WindowUsage): BridgeWindow {
     resetsAt: w.resetsAt,
     windowDurationSec: w.windowDurationSec,
     ...(w.sublabelOverride !== undefined ? { sublabelOverride: w.sublabelOverride } : {}),
+    ...(w.showsResetWithOverride ? { showsResetWithOverride: true } : {}),
   };
 }
 

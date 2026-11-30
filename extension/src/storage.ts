@@ -61,6 +61,8 @@ const KEYS = {
   udioBackoff: 'udioBackoff',
   // UI preference: show site names instead of vendor logos
   showSiteNames: 'showSiteNames',
+  // UI preference: one tab per company (ChatGPT + Codex, Gemini + Gemini CLI)
+  groupByCompany: 'groupByCompany',
 } as const;
 
 const ORG_ID_TTL_MS = 24 * 60 * 60 * 1000;
@@ -474,6 +476,16 @@ export async function getShowSiteNames(): Promise<boolean | null> {
 
 export async function setShowSiteNames(value: boolean): Promise<void> {
   await browser.storage.local.set({ [KEYS.showSiteNames]: value });
+}
+
+/** Group by company: on unless the user turned it off (matches the Mac app's default). */
+export async function getGroupByCompany(): Promise<boolean> {
+  const result = await browser.storage.local.get(KEYS.groupByCompany);
+  return result[KEYS.groupByCompany] !== false;
+}
+
+export async function setGroupByCompany(value: boolean): Promise<void> {
+  await browser.storage.local.set({ [KEYS.groupByCompany]: value });
 }
 
 // ── Suno snapshot ───────────────────────────────────────────

@@ -319,6 +319,14 @@ body {
   flex: 1;
   min-height: 140px;
   padding: var(--s-3) var(--s-4);
+  /* A column, so source notes ("Tracked by Tokenomics on macOS") can sit at the
+     bottom of the panel, just above the footer bar, however short the bars are. */
+  display: flex;
+  flex-direction: column;
+}
+
+.popup__body > .usage-stack {
+  flex: 1;
 }
 
 .usage-stack {
@@ -375,6 +383,8 @@ body {
 /* ── NativeFooter ────────────────────────────────────── */
 
 .native-footer {
+  /* Pushed to the bottom of the usage stack (see .popup__body). */
+  margin-top: auto;
   display: flex;
   align-items: center;
   gap: 5px;

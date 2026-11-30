@@ -11,6 +11,8 @@ export interface WindowUsage {
   resetsAt: string;
   windowDurationSec: number;
   sublabelOverride?: string;
+  /** Show a live reset countdown after the override ("3 / 1,500 used · resets in 9h"). */
+  showsResetWithOverride?: boolean;
 }
 
 export interface UsageCredits {
@@ -71,7 +73,11 @@ export function computePace(usage: WindowUsage, now: number = Date.now()): numbe
 }
 
 export function formatTimeUntilReset(usage: WindowUsage, now: number = Date.now()): string {
-  if (usage.sublabelOverride) return usage.sublabelOverride;
+  if (usage.sublabelOverride) {
+    if (!usage.showsResetWithOverride) return usage.sublabelOverride;
+    const reset = formatTimeUntilReset({ ...usage, sublabelOverride: undefined, showsResetWithOverride: false }, now);
+    return reset ? `${usage.sublabelOverride} · ${reset.charAt(0).toLowerCase()}${reset.slice(1)}` : usage.sublabelOverride;
+  }
 
   const resetsAtMs = new Date(usage.resetsAt).getTime();
   if (Number.isNaN(resetsAtMs)) return '';

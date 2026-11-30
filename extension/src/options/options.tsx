@@ -8,7 +8,9 @@ import {
   getApiKey,
   getChatGPTPlanAuto,
   getChatGPTPlanOverride,
+  getGroupByCompany,
   getShowSiteNames,
+  setGroupByCompany,
   grantConsent,
   hasConsent,
   revokeConsentAndClear,
@@ -503,6 +505,50 @@ function LabelModeSection() {
   );
 }
 
+// ── GroupByCompanySection ─────────────────────────────
+
+/** "Group by company": ChatGPT + Codex CLI and Gemini + Gemini CLI share one tab. */
+function GroupByCompanySection() {
+  const [isOn, setIsOn] = useState<boolean>(true);
+
+  useEffect(() => {
+    void getGroupByCompany().then(setIsOn);
+  }, []);
+
+  const handleToggle = () => {
+    setIsOn(!isOn);
+    void setGroupByCompany(!isOn);
+  };
+
+  return (
+    <section class="options-section">
+      <div class="options-section__header">
+        <h2 class="options-section__title">Tabs</h2>
+      </div>
+      <div class="toggle-group">
+        <label class="toggle-row">
+          <span class="toggle-row__body">
+            <span class="toggle-row__label">Group by company</span>
+            <span class="toggle-row__helper">
+              One tab per company: ChatGPT and Codex CLI together, Gemini and Gemini CLI together
+            </span>
+          </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={isOn}
+            class={`toggle-switch${isOn ? ' toggle-switch--on' : ''}`}
+            aria-label="Group by company"
+            onClick={handleToggle}
+          >
+            <span class="toggle-switch__thumb" />
+          </button>
+        </label>
+      </div>
+    </section>
+  );
+}
+
 // ── Component ────────────────────────────────────────
 
 function Options({ onStop }: { onStop: () => void }) {
@@ -572,6 +618,7 @@ function Options({ onStop }: { onStop: () => void }) {
 
       <ProviderVisibilitySection />
 
+      <GroupByCompanySection />
       <LabelModeSection />
 
       <section class="options-section">

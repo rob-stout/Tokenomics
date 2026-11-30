@@ -1075,7 +1075,8 @@ final class UsageViewModel {
                 utilization: window.utilization / 100.0,
                 resetsAt: window.resetsAt,
                 windowDurationSec: window.windowDuration,
-                sublabelOverride: window.sublabelOverride
+                sublabelOverride: window.sublabelOverride,
+                showsResetWithOverride: window.showsResetWithOverride
             )
         }
 

@@ -58,6 +58,9 @@ struct BridgeWindow: Codable, Sendable {
     let resetsAt: Date
     let windowDurationSec: TimeInterval
     let sublabelOverride: String?
+    /// Show a live reset countdown after the override (see `WindowUsage`). Optional: older
+    /// extensions and apps neither send nor read it.
+    var showsResetWithOverride: Bool? = nil
 }
 
 // MARK: - Settings sync

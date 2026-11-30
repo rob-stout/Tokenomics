@@ -40,9 +40,11 @@ import { NativeFooter } from './components/NativeFooter';
 import { ProviderTabBar } from './components/ProviderTabBar';
 import { SyncFooter } from './components/SyncFooter';
 import { UsageBar } from './components/UsageBar';
+import { getGroupByCompany } from '../storage';
 import {
   buildVisibleProviders,
   bridgeWindowToWindowUsage,
+  COMPANY_GROUPS,
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
@@ -185,6 +187,18 @@ function UsageApp() {
   const [visibility, setVisibility] = useState<Record<string, ProviderVisibilitySetting>>({});
   const [tabOrder, setTabOrder] = useState<string[] | undefined>(undefined);
   const [bridgeState, setBridgeState] = useState<BridgeState | null>(null);
+  const [groupByCompany, setGroupByCompanyState] = useState<boolean>(true);
+
+  useEffect(() => {
+    void getGroupByCompany().then(setGroupByCompanyState);
+    const handler = (changes: Record<string, browser.Storage.StorageChange>, area: string) => {
+      if (area === 'local' && 'groupByCompany' in changes) {
+        setGroupByCompanyState(changes['groupByCompany']?.newValue !== false);
+      }
+    };
+    browser.storage.onChanged.addListener(handler);
+    return () => browser.storage.onChanged.removeListener(handler);
+  }, []);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const textLabels = useTextLabels();
 
@@ -308,19 +322,23 @@ function UsageApp() {
     order: tabOrder,
   });
 
-  // Google is one tab on the Mac ("Gemini": web first, then the Gemini CLI pool).
-  // When both are present, fold Google AI into the Gemini tab so the tabs match.
-  const googleAI = visibleProviders.find((vp) => vp.providerId === 'gemini');
-  const foldGoogle =
-    googleAI !== undefined && visibleProviders.some((vp) => vp.providerId === 'geminiConsumer');
-  const tabProviders = foldGoogle
-    ? visibleProviders.filter((vp) => vp.providerId !== 'gemini')
-    : visibleProviders;
+  // Group by company (on by default, like the Mac app): a company's Mac-only pool
+  // (Codex CLI, Gemini CLI) shows inside its web tab (ChatGPT, Gemini) under its own
+  // header, instead of as a separate tab. Only when both are present.
+  const folded = groupByCompany
+    ? COMPANY_GROUPS.filter(
+        (g) =>
+          visibleProviders.some((vp) => vp.providerId === g.tab) &&
+          visibleProviders.some((vp) => vp.providerId === g.member),
+      )
+    : [];
+  const foldedMembers = new Set<ProviderId>(folded.map((g) => g.member));
+  const tabProviders = visibleProviders.filter((vp) => !foldedMembers.has(vp.providerId));
 
   const visibleProviderIds: readonly ProviderId[] = tabProviders.map((vp) => vp.providerId);
 
   // Guard selected tab — if visibility changes remove the current tab, fall back.
-  const wanted: ProviderId = foldGoogle && selected === 'gemini' ? 'geminiConsumer' : selected;
+  const wanted: ProviderId = folded.find((g) => g.member === selected)?.tab ?? selected;
   const safeSelected: ProviderId = visibleProviderIds.includes(wanted)
     ? wanted
     : (visibleProviderIds[0] ?? WEB_PROVIDERS[0]);
@@ -415,21 +433,24 @@ function UsageApp() {
       return renderNativeBars(currentNativeSnap);
     }
 
-    const googleAISnap = foldGoogle && safeSelected === 'geminiConsumer' ? googleAI?.nativeSnapshot : null;
-    if (currentEntry.source === 'web' && currentWebSnap && googleAISnap) {
-      // Same as the Mac's Google tab: a labelled group per pool, in the saved order.
+    const group = folded.find((g) => g.tab === safeSelected);
+    const memberSnap = group
+      ? visibleProviders.find((vp) => vp.providerId === group.member)?.nativeSnapshot
+      : null;
+    if (group && currentEntry.source === 'web' && currentWebSnap && memberSnap) {
+      // Same as the Mac's company tab: a labelled group per pool, in the saved order.
       const order = effectiveOrder(tabOrder);
-      const cliFirst = order.indexOf('gemini') < order.indexOf('geminiConsumer');
+      const cliFirst = order.indexOf(group.member) < order.indexOf(group.tab);
       const web = (
         <section class="pool-group">
-          <div class="pool-group__header">Gemini (app)</div>
+          <div class="pool-group__header">{group.tabTitle}</div>
           {renderUsageBars(currentWebSnap)}
         </section>
       );
       const cli = (
         <section class="pool-group">
-          <div class="pool-group__header">Gemini CLI</div>
-          {renderNativeBars(googleAISnap)}
+          <div class="pool-group__header">{group.memberTitle}</div>
+          {renderNativeBars(memberSnap)}
         </section>
       );
       return (

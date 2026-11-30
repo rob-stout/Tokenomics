@@ -289,7 +289,9 @@ actor CopilotProvider: UsageProvider {
                 utilization: min(utilization, 999),
                 resetsAt: resetsAt,
                 windowDuration: cycleDuration,
-                sublabelOverride: sublabel
+                sublabelOverride: sublabel,
+                // The used count takes the reset line's place; keep the countdown with it.
+                showsResetWithOverride: true
             ),
             longWindow: nil,
             planLabel: info.planLabel,

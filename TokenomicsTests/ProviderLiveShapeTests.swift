@@ -92,3 +92,15 @@ final class ProviderLiveShapeTests: XCTestCase {
         XCTAssertFalse(GeminiProvider.isPersonalGoogleLogin(settingsFile: dir.appendingPathComponent("missing.json")))
     }
 }
+
+extension ProviderLiveShapeTests {
+    func testOverrideCanCarryALiveResetCountdown() {
+        let resets = Date().addingTimeInterval(2 * 3600 + 40 * 60 + 30)
+        let w = WindowUsage(label: "AI Credits", utilization: 0.2, resetsAt: resets, windowDuration: 30 * 86400,
+                            sublabelOverride: "3 / 1,500 credits used", showsResetWithOverride: true)
+        XCTAssertEqual(w.timeUntilReset, "3 / 1,500 credits used · resets in 2h 40m")
+        let plain = WindowUsage(label: "AI Credits", utilization: 0.2, resetsAt: resets, windowDuration: 30 * 86400,
+                                sublabelOverride: "3 / 1,500 credits used")
+        XCTAssertEqual(plain.timeUntilReset, "3 / 1,500 credits used")
+    }
+}

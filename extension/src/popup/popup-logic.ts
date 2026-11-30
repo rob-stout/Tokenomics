@@ -33,6 +33,20 @@ export const WEB_PROVIDERS: readonly ProviderId[] = [
 
 // Native-only providers — rendered from Mac-bridge snapshots only.
 // Order here drives the display order for native providers (appended after web).
+/**
+ * Company groups, as the Mac app's "Group by Company" shows them: the web tab
+ * (`tab`) also shows the company's Mac-only pool (`member`) under its own header.
+ */
+export const COMPANY_GROUPS: ReadonlyArray<{
+  tab: ProviderId;
+  tabTitle: string;
+  member: ProviderId;
+  memberTitle: string;
+}> = [
+  { tab: 'chatgpt', tabTitle: 'ChatGPT', member: 'codex', memberTitle: 'Codex CLI' },
+  { tab: 'geminiConsumer', tabTitle: 'Gemini (app)', member: 'gemini', memberTitle: 'Gemini CLI' },
+];
+
 // 'codex' is the Codex CLI (Mac-only). It must NOT share a key with the ChatGPT web
 // reading: they are separate usage meters, and keying both as 'codex' let the newer one
 // replace the other in the OpenAI tab.
@@ -168,6 +182,7 @@ export function bridgeWindowToWindowUsage(w: BridgeSnapshot['shortWindow']): {
   resetsAt: string;
   windowDurationSec: number;
   sublabelOverride?: string;
+  showsResetWithOverride?: boolean;
 } {
   return {
     label: w.label,
@@ -175,6 +190,7 @@ export function bridgeWindowToWindowUsage(w: BridgeSnapshot['shortWindow']): {
     resetsAt: w.resetsAt,
     windowDurationSec: w.windowDurationSec,
     ...(w.sublabelOverride !== undefined ? { sublabelOverride: w.sublabelOverride } : {}),
+    ...(w.showsResetWithOverride ? { showsResetWithOverride: true } : {}),
   };
 }
 
