@@ -83,6 +83,7 @@ const contentCtx = await esbuild.context({
     'content/leonardo-main': 'src/content/leonardo-main.ts',
     'content/leonardo-watch': 'src/content/leonardo-watch.ts',
     'content/suno-watch': 'src/content/suno-watch.ts',
+    'content/activity-watch': 'src/content/activity-watch.ts',
   },
   format: 'iife',
 });

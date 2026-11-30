@@ -19,6 +19,8 @@ export type ExtensionMessage =
   | { kind: 'GEMINI_USAGE'; snapshot: ProviderUsageSnapshot }
   /** Firebase ID token grabbed from IndexedDB on elevenlabs.io by the content script. */
   | { kind: 'ELEVENLABS_TOKEN'; token: string }
+  /** A content script saw you send or generate something on this site: refresh it now. */
+  | { kind: 'SITE_ACTIVITY'; provider: string }
   /** Cognito ID token + userSub grabbed from localStorage on app.leonardo.ai. */
   | { kind: 'LEONARDO_TOKEN'; idToken: string; userSub: string }
   /** Options page: verify a pasted API key, then store it. */

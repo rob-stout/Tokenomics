@@ -575,7 +575,7 @@ final class UsageViewModel {
             // Tell the extension to re-poll its web-fetched providers on its
             // next heartbeat (~60s). Fire-and-forget — native refresh is already done.
             if let exporter = macSideStateExporter {
-                await exporter.enqueueCommand(BridgeCommand(kind: "refreshWebProviders"))
+                await exporter.enqueueCommand(BridgeCommand(kind: "refreshWebProviders", issuedAt: Date()))
             }
         }
     }

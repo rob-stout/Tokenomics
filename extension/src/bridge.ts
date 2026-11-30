@@ -322,7 +322,16 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   // Dispatch commands
   for (const cmd of response.commands ?? []) {
     if (cmd.kind === 'refreshWebProviders') {
-      if (refreshWebProvidersHandler) {
+      // A command stays in the Mac's file until it expires and comes back on every
+      // exchange; act on each issue once. Older Mac apps (no issuedAt) never clear
+      // it, so for them refresh at most every 10 minutes instead of every exchange.
+      const key = cmd.issuedAt ?? '';
+      const last = (await storageGet(['lastBridgeRefresh']))['lastBridgeRefresh'] as
+        | { key: string; at: number }
+        | undefined;
+      const due = key !== '' ? last?.key !== key : !last || Date.now() - last.at > 10 * 60_000;
+      if (due && refreshWebProvidersHandler) {
+        await storageSet({ lastBridgeRefresh: { key, at: Date.now() } });
         refreshWebProvidersHandler();
       }
     } else {

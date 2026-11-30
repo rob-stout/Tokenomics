@@ -1,3 +1,4 @@
+import { watchActivity } from './after-activity';
 /**
  * MAIN-world content script for Gemini consumer usage.
  *
@@ -208,6 +209,8 @@ if (!w[GUARD_KEY]) {
   }
 
   startWhenReady(0);
+  // Refresh right after you send a prompt (StreamGenerate).
+  watchActivity(/StreamGenerate/, () => void fetchAndPost());
   const timerId = window.setInterval(() => void fetchAndPost(), POLL_INTERVAL_MS);
 
   // Clean up on SPA navigations so we don't accumulate ghost timers.

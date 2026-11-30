@@ -194,10 +194,10 @@ final class BridgeCoreTests: XCTestCase {
         let t0 = makeDate("2026-05-14T15:00:00Z")
         let macSide = makeMacState(
             nativeSnapshots: ["codex": makeSnapshot(provider: "codex", capturedAt: t0)],
-            commands: [BridgeCommand(kind: "refreshWebProviders")]
+            commands: [BridgeCommand(kind: "refreshWebProviders", issuedAt: t0)]
         )
         let request = makeRequest()
-        let response = BridgeResponseComposer.compose(macSide: macSide, request: request, macAppVersion: "2.9.0")
+        let response = BridgeResponseComposer.compose(macSide: macSide, request: request, macAppVersion: "2.9.0", now: t0.addingTimeInterval(30))
 
         XCTAssertTrue(response.ok)
         XCTAssertEqual(response.nativeSnapshots.count, 1)
@@ -205,6 +205,20 @@ final class BridgeCoreTests: XCTestCase {
         XCTAssertEqual(response.commands.count, 1)
         XCTAssertEqual(response.commands.first?.kind, "refreshWebProviders")
         XCTAssertEqual(response.macAppVersion, "2.9.0")
+    }
+
+    /// A command is handed out only while it's fresh, and never without a date —
+    /// a command left in mac-side.json used to be re-sent on every exchange (refresh loop).
+    func testComposerDropsStaleAndUndatedCommands() {
+        let t0 = makeDate("2026-11-30T22:00:00Z")
+        let macSide = makeMacState(nativeSnapshots: [:], commands: [
+            BridgeCommand(kind: "refreshWebProviders", issuedAt: t0),
+            BridgeCommand(kind: "ping"),
+        ])
+        let fresh = BridgeResponseComposer.compose(macSide: macSide, request: makeRequest(), macAppVersion: "2.10.5", now: t0.addingTimeInterval(60))
+        XCTAssertEqual(fresh.commands.map(\.kind), ["refreshWebProviders"])
+        let stale = BridgeResponseComposer.compose(macSide: macSide, request: makeRequest(), macAppVersion: "2.10.5", now: t0.addingTimeInterval(6 * 60))
+        XCTAssertTrue(stale.commands.isEmpty)
     }
 
     /// Test 10: composer with nil mac-side returns empty nativeSnapshots and commands.

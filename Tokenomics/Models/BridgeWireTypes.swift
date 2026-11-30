@@ -93,6 +93,18 @@ struct BridgeRequestedActions: Codable, Sendable {
 /// Unknown `kind` values are silently ignored by the receiver.
 struct BridgeCommand: Codable, Sendable {
     let kind: String
+    /// When the Mac issued it. The extension acts on each issue once, and the bridge
+    /// stops handing out commands older than `BridgeCommand.lifetime`: a command left
+    /// in mac-side.json used to be re-delivered on every exchange, so one click on
+    /// refresh made the extension re-poll every site every few seconds, indefinitely.
+    var issuedAt: Date? = nil
+
+    static let lifetime: TimeInterval = 5 * 60
+
+    func isCurrent(at now: Date) -> Bool {
+        guard let issuedAt else { return false }
+        return now.timeIntervalSince(issuedAt) < Self.lifetime
+    }
 }
 
 // MARK: - JSON coding helpers

@@ -68,7 +68,8 @@ export interface BridgeResponse {
   ackedAt: string;
   nativeSnapshots: BridgeSnapshot[];
   settings?: BridgeSettings;
-  commands: { kind: string }[];
+  /** `issuedAt` (ISO) lets the extension act on each command once; older apps omit it. */
+  commands: { kind: string; issuedAt?: string }[];
   error?: string;
 }
 

@@ -199,7 +199,8 @@ enum BridgeResponseComposer {
         now: Date = Date()
     ) -> BridgeResponse {
         let nativeSnapshots = macSide.map { Array($0.nativeSnapshots.values) } ?? []
-        let commands = macSide?.pendingCommands ?? []
+        // Only recent commands: undated ones (older apps) and stale ones are never re-sent.
+        let commands = (macSide?.pendingCommands ?? []).filter { $0.isCurrent(at: now) }
         let mergedVisibility = mergeVisibility(
             macSide: macSide?.providerVisibility ?? [:],
             requestSettings: request.settings

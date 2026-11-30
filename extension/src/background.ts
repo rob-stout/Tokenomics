@@ -236,6 +236,21 @@ browser.runtime.onMessage.addListener(
       return { kind: 'ACK' };
     }
 
+    if (msg.kind === 'SITE_ACTIVITY') {
+      // The content script already waited (5 s / 30 s / 90 s after the send), so
+      // refresh now. 'manual' skips backoff like the refresh button does.
+      const refresh: Record<string, () => Promise<unknown>> = {
+        chatgpt: () => recomputeChatGPTSnapshot(),
+        claude: () => pollClaude('manual'),
+        grok: () => pollGrok('manual'),
+        perplexity: () => pollPerplexity('manual'),
+        midjourney: () => pollMidjourney('manual'),
+        udio: () => pollUdio('manual'),
+      };
+      void refresh[msg.provider]?.().catch(() => undefined);
+      return { kind: 'ACK' };
+    }
+
     if (msg.kind === 'ELEVENLABS_TOKEN') {
       // With an API key set we never keep the site's token.
       if (await getApiKey('elevenlabs')) return { kind: 'ACK' };

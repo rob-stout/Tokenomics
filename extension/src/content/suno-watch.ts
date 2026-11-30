@@ -18,6 +18,7 @@
  */
 
 import browser from 'webextension-polyfill';
+import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { pickBilling, readSessionToken } from '../suno';
@@ -76,6 +77,8 @@ if (!w[GUARD_KEY]) {
   }
 
   startWithRetries(0);
+  // Refresh right after a Create (studio-api …/api/generate…).
+  watchActivity(/studio-api[^/]*\/api\/generate/, () => void fetchAndSend());
   const timerId = window.setInterval(() => void fetchAndSend(), POLL_INTERVAL_MS);
 
   // Coming back to a long-idle tab: refresh promptly (rate-limited).

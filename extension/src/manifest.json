@@ -26,6 +26,18 @@
   },
   "content_scripts": [
     {
+      "matches": [
+        "https://chatgpt.com/*",
+        "https://claude.ai/*",
+        "https://grok.com/*",
+        "https://www.perplexity.ai/*",
+        "https://www.midjourney.com/*",
+        "https://www.udio.com/*"
+      ],
+      "js": ["content/activity-watch.js"],
+      "run_at": "document_start"
+    },
+    {
       "matches": ["https://chatgpt.com/*"],
       "js": ["content/chatgpt-watch.js"],
       "run_at": "document_start"

@@ -537,3 +537,30 @@ test('extra bars and usage credits ride along on the wire (Perplexity Pro)', () 
   assert.equal(wire?.extraWindows?.[0]?.utilization, 0);
   assert.deepEqual(wire?.credits, { used: 2.15, limit: 40, currency: 'USD' });
 });
+
+// ── A refresh command is acted on once, however often it comes back ──
+
+test('refreshWebProviders: each issue runs once; undated (old Mac) at most every 10 min', async () => {
+  let runs = 0;
+  mock = installMockChrome({
+    nativeMessageResponse: makeNativeResponse({
+      commands: [{ kind: 'refreshWebProviders', issuedAt: '2026-11-30T22:00:00Z' }],
+    }),
+  });
+  (globalThis as any).chrome = mock;
+  registerRefreshWebProvidersHandler(() => { runs += 1; });
+  await sendBridgeBatch('ping');
+  await sendBridgeBatch('ping');
+  await sendBridgeBatch('ping');
+  assert.equal(runs, 1, 'the same issued command must not loop');
+
+  mock = installMockChrome({
+    nativeMessageResponse: makeNativeResponse({ commands: [{ kind: 'refreshWebProviders' }] }),
+  });
+  (globalThis as any).chrome = mock;
+  runs = 0;
+  registerRefreshWebProvidersHandler(() => { runs += 1; });
+  await sendBridgeBatch('ping');
+  await sendBridgeBatch('ping');
+  assert.equal(runs, 1, 'an undated command from an older Mac app is rate-limited');
+});
