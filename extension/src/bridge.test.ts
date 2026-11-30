@@ -518,3 +518,22 @@ test('toBridgeSnapshotSafe: perplexity paid placeholder reset passes through unc
   assert.equal(wire.shortWindow.resetsAt, reset);
   assert.equal(wire.estimated, true);
 });
+
+test('extra bars and usage credits ride along on the wire (Perplexity Pro)', () => {
+  const later = new Date(Date.now() + 7 * 86400_000).toISOString();
+  const wire = toBridgeSnapshotSafe({
+    provider: 'perplexity',
+    shortWindow: { label: 'Weekly usage', utilization: 100, resetsAt: later, windowDurationSec: 604800 },
+    longWindow: { label: 'Pro Searches', utilization: 0, resetsAt: later, windowDurationSec: 0, sublabelOverride: '200 left · resets weekly' },
+    extras: {
+      scopedWeekly: [{ label: 'Deep Research', utilization: 0, resetsAt: later, windowDurationSec: 0, sublabelOverride: '20 left · recovers monthly' }],
+      usageCredits: { used: 2.15, limit: 40, currency: 'USD' },
+    },
+    planLabel: 'Pro',
+    capturedAt: Date.now(),
+    estimated: false,
+  });
+  assert.equal(wire?.extraWindows?.[0]?.label, 'Deep Research');
+  assert.equal(wire?.extraWindows?.[0]?.utilization, 0);
+  assert.deepEqual(wire?.credits, { used: 2.15, limit: 40, currency: 'USD' });
+});

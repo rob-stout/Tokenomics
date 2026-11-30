@@ -19,13 +19,19 @@
  *   { plan: "free", isActive: false, proPlan: false, paidPlan: false, ... }
  *
  * ── MAPPING ──────────────────────────────────────────────────────────────────
- *  shortWindow = Monthly  (monthly_used / monthly_limit, reset = renew_time)
- *  longWindow  = Daily    (daily_used / daily_throttle_limit,
+ *  shortWindow = Daily    (daily_used / daily_throttle_limit,
  *                          reset = start_day + 24h)
- * Monthly goes first because it is the real allowance: the Mac app, widgets and
- * toolbar badge all key off shortWindow, and every other monthly-credit
- * provider (Suno, Leonardo, ElevenLabs) is shown the same way. The daily cap is
- * a throttle layered on top; it still gets its own bar in the popup.
+ *  longWindow  = Monthly  (the monthly credit pool, reset = renew_time)
+ *
+ * The monthly pool is `monthly_discretionary`: credits LEFT (live test
+ * 2026-11-30: 100 → 92 after a generation, matching Udio's "92 / 100 Monthly
+ * Credits"). `monthly_used / monthly_limit` (x / 310) is an internal counter
+ * Udio never shows and that didn't move. The API doesn't give the pool's size:
+ * Free is 100 (Udio's own popup); for paid plans we use the most left we've
+ * seen this cycle (MonthlyPool), and mark the reading estimated.
+ * Shorter limit first, like every other provider (5-hour over weekly). Udio
+ * spends the daily credits before the monthly pool, so the daily cap is also
+ * the one you hit first; the toolbar badge and Mac app key off shortWindow.
  *
  * Neither window sets sublabelOverride, so the popup shows a live reset
  * countdown computed from the real dates.
@@ -60,6 +66,8 @@ export interface UdioUsage {
   daily_throttle_limit?: number;
   monthly_used?: number;
   monthly_limit?: number;
+  /** Monthly credit pool: credits left. */
+  monthly_discretionary?: number;
   start_day?: string;
   start_month?: string;
   renew_time?: string;
@@ -83,7 +91,27 @@ async function getJson(url: string): Promise<unknown> {
  * Fetch Udio usage + plan. The plan lookup is best-effort: if it fails the
  * usage numbers still show, with the plan taken from `tier`.
  */
-export async function fetchUdioUsage(): Promise<ProviderUsageSnapshot> {
+/** Largest monthly pool balance seen in one billing cycle (keyed by renew_time). */
+export interface MonthlyPool {
+  renewTime: string;
+  size: number;
+}
+
+const FREE_MONTHLY_POOL = 100;
+
+/** Pool size for this cycle: 100 on Free, else the most left we've seen since the last renewal. */
+export function learnPool(usage: UdioUsage, prev: MonthlyPool | null): MonthlyPool | null {
+  const left = usage.monthly_discretionary;
+  const renewTime = usage.renew_time ?? '';
+  if (typeof left !== 'number' || !Number.isFinite(left)) return null;
+  const seen = prev && prev.renewTime === renewTime ? prev.size : 0;
+  const floor = (usage.tier ?? 'free') === 'free' ? FREE_MONTHLY_POOL : 0;
+  return { renewTime, size: Math.max(left, seen, floor) };
+}
+
+export async function fetchUdioUsage(
+  prevPool: MonthlyPool | null = null,
+): Promise<{ snapshot: ProviderUsageSnapshot; pool: MonthlyPool | null }> {
   const [usageBody, subscription] = await Promise.all([
     getJson(USAGE_URL),
     getJson(SUBSCRIPTIONS_URL).catch((err: unknown) => {
@@ -93,7 +121,9 @@ export async function fetchUdioUsage(): Promise<ProviderUsageSnapshot> {
   ]);
   const usage = isRecord(usageBody) && isRecord(usageBody.data) ? (usageBody.data as UdioUsage) : null;
   if (!usage) throw new Error('udio api-usage: unexpected response shape');
-  return mapToSnapshot(usage, isRecord(subscription) ? (subscription as UdioSubscription) : null, Date.now());
+  const pool = learnPool(usage, prevPool);
+  const sub = isRecord(subscription) ? (subscription as UdioSubscription) : null;
+  return { snapshot: mapToSnapshot(usage, sub, Date.now(), pool), pool };
 }
 
 // ── Mapper ───────────────────────────────────────────────────
@@ -109,21 +139,23 @@ export function mapToSnapshot(
   usage: UdioUsage,
   subscription: UdioSubscription | null,
   now: number = Date.now(),
+  pool: MonthlyPool | null = learnPool(usage, null),
 ): ProviderUsageSnapshot {
-  const monthly = monthlyWindow(usage, now);
+  const monthly = monthlyWindow(usage, now, pool);
   const daily = dailyWindow(usage, now);
   return {
     provider: 'udio',
-    shortWindow: monthly,
-    longWindow: daily,
+    shortWindow: daily,
+    longWindow: monthly,
     extras: {},
     planLabel: planLabel(subscription?.plan ?? usage.tier),
     capturedAt: now,
-    estimated: false,
+    // A paid plan's pool size is learned, not reported.
+    estimated: pool !== null && (usage.tier ?? 'free') !== 'free',
   };
 }
 
-function monthlyWindow(usage: UdioUsage, now: number): WindowUsage {
+function monthlyWindow(usage: UdioUsage, now: number, pool: MonthlyPool | null): WindowUsage {
   const renewMs = parseMs(usage.renew_time);
   const startMs = parseMs(usage.start_month);
   const durationSec =
@@ -132,7 +164,9 @@ function monthlyWindow(usage: UdioUsage, now: number): WindowUsage {
       : DEFAULT_MONTH_SEC;
   return {
     label: 'Monthly',
-    utilization: percent(usage.monthly_used, usage.monthly_limit),
+    utilization: pool
+      ? percent(pool.size - (usage.monthly_discretionary ?? pool.size), pool.size)
+      : percent(usage.monthly_used, usage.monthly_limit),
     resetsAt: new Date(renewMs ?? now + DEFAULT_MONTH_SEC * 1000).toISOString(),
     windowDurationSec: durationSec,
   };

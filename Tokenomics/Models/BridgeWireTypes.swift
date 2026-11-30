@@ -35,6 +35,19 @@ struct BridgeSnapshot: Codable, Sendable {
     let shortWindow: BridgeWindow
     let longWindow: BridgeWindow?
     let planLabel: String
+    /// Extra bars under the two main ones (Perplexity Deep Research, Claude per-model
+    /// weekly limits). Optional: extensions before 1.1.4 don't send it.
+    var extraWindows: [BridgeWindow]? = nil
+    /// Pay-as-you-go balance (Perplexity / Claude usage credits), in major units.
+    var credits: BridgeCredits? = nil
+}
+
+/// A credit balance as exchanged on the wire.
+struct BridgeCredits: Codable, Sendable, Equatable {
+    let used: Double
+    /// Nil when the account has no cap.
+    let limit: Double?
+    let currency: String
 }
 
 /// A single usage window as exchanged on the wire.

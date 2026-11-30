@@ -272,3 +272,56 @@ test('Deep Research used up (0 left, cap seen) → full bar, not hidden', () => 
   const snap = mapToSnapshot({ remaining_research: 0 }, { research: 3 }, NOW);
   assert.equal(snap.longWindow?.utilization, 100);
 });
+
+import { fetchPerplexityUsage } from './perplexity';
+
+test('live 2026-11-30: new Pro sub — plan from session ("pro"), not settings ("monthly"); stale Free cache dropped', async () => {
+  const real = globalThis.fetch;
+  const bodies: Record<string, unknown> = {
+    'https://www.perplexity.ai/rest/rate-limit/all': { remaining_pro: 200, remaining_research: 20, remaining_labs: 25, remaining_agentic_research: 2 },
+    'https://www.perplexity.ai/api/auth/session': { user: { subscription_tier: 'pro', subscription_status: 'active' } },
+    'https://www.perplexity.ai/rest/user/settings': { subscription_tier: 'monthly', subscription_status: 'active' },
+  };
+  globalThis.fetch = (async (url: string) => new Response(JSON.stringify(bodies[url] ?? {}), { status: url in bodies ? 200 : 404 })) as typeof fetch;
+  try {
+    const cachedFree = { value: { kind: 'free' } as PerplexityPlan, at: Date.now() - 60_000 }; // fresh, but wrong
+    const { snapshot, plan } = await fetchPerplexityUsage({}, cachedFree);
+    assert.deepEqual(plan.value, { kind: 'paid', label: 'Pro' });
+    assert.equal(snapshot.planLabel, 'Pro');
+  } finally {
+    globalThis.fetch = real;
+  }
+});
+
+import { parseBilling } from './perplexity';
+
+test('live 2026-11-30 Pro: weekly pool is the main bar (exact), counts below, credits shown', () => {
+  const raw = { remaining_pro: 200, remaining_research: 20, remaining_labs: 25, remaining_agentic_research: 2 };
+  const billing = parseBilling(
+    { percent_used: 100, reset_date: '2026-12-07T19:11:48.858000Z' },
+    { balance_cents: 3865.18, current_period_purchased_cents: 0, credit_grants: [{ amount_cents: 4000 }] },
+  );
+  const snap = mapToSnapshot(raw, { pro: 200, research: 20, labs: 25 }, Date.UTC(2026, 10, 30, 19, 40), { kind: 'paid', label: 'Pro' }, billing);
+  assert.equal(snap.shortWindow.label, 'Weekly usage');
+  assert.equal(snap.shortWindow.utilization, 100);
+  assert.equal(snap.shortWindow.resetsAt, '2026-12-07T19:11:48.858000Z');
+  assert.equal(snap.shortWindow.windowDurationSec, 7 * 86400);
+  assert.equal(snap.longWindow?.label, 'Pro Searches');
+  assert.equal(snap.extras.scopedWeekly?.[0]?.label, 'Deep Research');
+  assert.deepEqual(snap.extras.usageCredits, { used: (4000 - 3865.18) / 100, limit: 40, currency: 'USD' });
+  assert.equal(snap.estimated, false);
+});
+
+test('Pro before the first task of the week: 0%, no countdown, says when it starts', () => {
+  const billing = parseBilling({ percent_used: 0, reset_date: null }, null);
+  const snap = mapToSnapshot({ remaining_pro: 200 }, {}, Date.UTC(2026, 10, 30, 19, 0), { kind: 'paid', label: 'Pro' }, billing);
+  assert.equal(snap.shortWindow.utilization, 0);
+  assert.equal(snap.shortWindow.windowDurationSec, 0);
+  assert.equal(snap.shortWindow.sublabelOverride, 'Week starts with your next task');
+});
+
+test('no billing data (endpoints missing) keeps the old estimated count view', () => {
+  const snap = mapToSnapshot({ remaining_pro: 150, remaining_research: 10 }, { pro: 200, research: 20 }, Date.UTC(2026, 10, 30), { kind: 'paid', label: 'Pro' }, {});
+  assert.equal(snap.shortWindow.label, 'Pro Searches');
+  assert.equal(snap.estimated, true);
+});
