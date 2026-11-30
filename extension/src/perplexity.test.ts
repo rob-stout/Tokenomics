@@ -325,3 +325,22 @@ test('no billing data (endpoints missing) keeps the old estimated count view', (
   assert.equal(snap.shortWindow.label, 'Pro Searches');
   assert.equal(snap.estimated, true);
 });
+
+test('live 2026-11-30: Pro cancelled — cached paid plan dropped, old 200 cap forgotten', async () => {
+  const real = globalThis.fetch;
+  const bodies: Record<string, unknown> = {
+    'https://www.perplexity.ai/rest/rate-limit/all': { remaining_pro: 3, remaining_research: 0, remaining_labs: 0, remaining_agentic_research: 0 },
+    'https://www.perplexity.ai/api/auth/session': { user: { subscription_status: 'none', subscription_source: 'none' } },
+    'https://www.perplexity.ai/rest/user/settings': { subscription_status: 'none' },
+  };
+  globalThis.fetch = (async (url: string) => new Response(JSON.stringify(bodies[url] ?? {}), { status: url in bodies ? 200 : 403 })) as typeof fetch;
+  try {
+    const cachedPro = { value: { kind: 'paid', label: 'Pro' } as PerplexityPlan, at: Date.now() - 60_000 };
+    const { snapshot, plan, caps } = await fetchPerplexityUsage({ pro: 200, research: 20, labs: 25 }, cachedPro);
+    assert.equal(plan.value.kind, 'free');
+    assert.equal(caps.pro, 3);
+    assert.equal(snapshot.shortWindow.utilization, 0);
+  } finally {
+    globalThis.fetch = real;
+  }
+});

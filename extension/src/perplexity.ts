@@ -266,11 +266,19 @@ export async function fetchPerplexityUsage(
   const raw = await fetchRateLimitAll();
   // Only ask the session endpoint when the numbers could mean "signed out".
   if (looksSignedOut(raw)) await assertSignedIn();
-  // A cached "free" can't be right once the counts are paid-sized (Free has 5
-  // Pro searches); look the plan up again instead of waiting out the cache.
-  const stale = priorPlan?.value.kind === 'free' && num(raw.remaining_pro) > FREE_PRO_MAX;
+  // A cached plan can't be right once the counts say otherwise: paid-sized counts
+  // on a cached "free" (an upgrade), or free-sized counts on a cached paid plan (a
+  // cancellation: live 2026-11-30, 200 -> 3). Look the plan up again instead of
+  // waiting out the cache.
+  const pro = num(raw.remaining_pro);
+  const stale =
+    (priorPlan?.value.kind === 'free' && pro > FREE_PRO_MAX) ||
+    (priorPlan?.value.kind === 'paid' && pro <= FREE_PRO_MAX);
   const plan = await resolvePlan(stale ? null : priorPlan, now);
-  const caps = mergeCaps(raw, priorCaps);
+  // Totals are learned per plan: after a plan change the old highs (200 Pro
+  // searches) would make 3 left on Free read as 99% used.
+  const planChanged = priorPlan !== null && priorPlan.value.kind !== plan.value.kind;
+  const caps = mergeCaps(raw, planChanged ? {} : priorCaps);
   const billing = plan.value.kind === 'free' ? {} : await fetchBilling();
   const snapshot = mapToSnapshot(raw, caps, now, plan.value, billing);
   return { snapshot, caps, plan };
