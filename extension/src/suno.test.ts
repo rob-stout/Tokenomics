@@ -177,3 +177,9 @@ test('renewal: a refill bigger than the 50 daily amount still anchors', () => {
   s = trackRenewal(s, 2500, 0, NOW, 50);
   assert.equal(s.anchorMs, NOW);
 });
+
+test('live 2026-11-30, Free: monthly_usage stays 0 but credits left drop 100 → 90 = 10%', () => {
+  const snap = mapToSnapshot({ totalCreditsLeft: 90, monthlyLimit: 100, monthlyUsage: 0, credits: 0 }, NOW);
+  assert.equal(snap.shortWindow.utilization, 10);
+  assert.equal(snap.shortWindow.sublabelOverride, '90 credits left');
+});

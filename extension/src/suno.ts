@@ -104,8 +104,8 @@ export function pickBilling(raw: unknown): SunoBilling {
  * Pure mapper from picked billing fields to a ProviderUsageSnapshot.
  * Exported for unit testing. Never throws.
  *
- * utilization = monthly_usage / monthly_limit. If monthly_usage is absent but
- * credits-left and the limit are known, usage = limit - left. With no usable
+ * utilization = usage / monthly_limit, where usage is the larger of
+ * monthly_usage and (limit - credits left). With no usable
  * limit the ring stays at 0 and the sublabel shows credits left (or nothing).
  *
  * resetsAt is a placeholder (now + 30d) because the API gives no reset date;
@@ -117,9 +117,13 @@ export function mapToSnapshot(
 ): ProviderUsageSnapshot {
   const limit = positive(billing.monthlyLimit);
   const left = nonNegative(billing.totalCreditsLeft);
-  const usage =
-    nonNegative(billing.monthlyUsage) ??
-    (limit !== undefined && left !== undefined ? Math.max(0, limit - left) : undefined);
+  // Free accounts never move monthly_usage (live 2026-11-30: a Create took
+  // 100 → 90 credits left while monthly_usage stayed 0), so also derive usage
+  // from what's left and take the larger. With top-ups (left > limit) the
+  // derived value is 0 and monthly_usage wins.
+  const reported = nonNegative(billing.monthlyUsage);
+  const derived = limit !== undefined && left !== undefined ? Math.max(0, limit - left) : undefined;
+  const usage = reported !== undefined && derived !== undefined ? Math.max(reported, derived) : reported ?? derived;
 
   const utilization =
     limit !== undefined && usage !== undefined
