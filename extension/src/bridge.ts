@@ -150,7 +150,12 @@ function hasValidReset(w: WindowUsage): boolean {
 export function toBridgeSnapshotSafe(snap: ProviderUsageSnapshot): BridgeSnapshot | null {
   if (!hasValidReset(snap.shortWindow)) return null;
   const longWindow = snap.longWindow && hasValidReset(snap.longWindow) ? snap.longWindow : null;
-  return toBridgeSnapshot({ ...snap, longWindow });
+  const wire = toBridgeSnapshot({ ...snap, longWindow });
+  const extraWindows = (snap.extras?.scopedWeekly ?? []).filter(hasValidReset).map(toBridgeWindow);
+  if (extraWindows.length > 0) wire.extraWindows = extraWindows;
+  const c = snap.extras?.usageCredits;
+  if (c) wire.credits = { used: c.used, limit: c.limit, currency: c.currency };
+  return wire;
 }
 
 function toBridgeSnapshot(snap: ProviderUsageSnapshot): BridgeSnapshot {

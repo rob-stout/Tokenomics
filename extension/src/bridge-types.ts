@@ -37,6 +37,11 @@ export interface BridgeSnapshot {
   shortWindow: BridgeWindow;
   longWindow: BridgeWindow | null;
   planLabel: string;
+  /** Optional extra bars under the two main ones (Perplexity Deep Research, Claude
+   *  per-model weekly limits). Older Mac apps ignore it. */
+  extraWindows?: BridgeWindow[];
+  /** Optional pay-as-you-go balance (Perplexity / Claude usage credits), in major units. */
+  credits?: { used: number; limit: number | null; currency: string };
 }
 
 export interface BridgeSettings {

@@ -517,6 +517,11 @@ struct ProviderUsageSnapshot: Codable, Sendable {
     /// True when the extension derived the numbers from a local counter rather than
     /// the provider's usage endpoint (ChatGPT fallback). Nil = not applicable / exact.
     let estimated: Bool?
+    /// Extra bars shown under the two main ones, relayed from the browser extension
+    /// (Perplexity Deep Research, Claude per-model weekly limits). Nil for most pools.
+    let extraWindows: [WindowUsage]?
+    /// Pay-as-you-go balance relayed from the extension (Perplexity / Claude usage credits).
+    let usageCredits: BridgeCredits?
 
     /// Optional trailing fields default to nil so every existing call site (and every
     /// cached/widget JSON written before these fields existed) keeps working.
@@ -527,7 +532,9 @@ struct ProviderUsageSnapshot: Codable, Sendable {
         extraUsage: ExtraUsage?,
         creditsBalance: String?,
         capturedAt: Date? = nil,
-        estimated: Bool? = nil
+        estimated: Bool? = nil,
+        extraWindows: [WindowUsage]? = nil,
+        usageCredits: BridgeCredits? = nil
     ) {
         self.shortWindow = shortWindow
         self.longWindow = longWindow
@@ -536,6 +543,8 @@ struct ProviderUsageSnapshot: Codable, Sendable {
         self.creditsBalance = creditsBalance
         self.capturedAt = capturedAt
         self.estimated = estimated
+        self.extraWindows = extraWindows
+        self.usageCredits = usageCredits
     }
 }
 

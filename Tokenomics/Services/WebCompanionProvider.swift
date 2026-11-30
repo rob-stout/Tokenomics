@@ -98,7 +98,12 @@ actor WebCompanionProvider: UsageProvider {
             extraUsage: nil,
             creditsBalance: nil,
             capturedAt: snap.capturedAt,
-            estimated: snap.estimated
+            estimated: snap.estimated,
+            // Same rule as the long window: drop an extra bar whose reset has passed on a stale reading.
+            extraWindows: snap.extraWindows.map { ws in
+                ws.filter { isLive || $0.resetsAt > now }.map(window)
+            }.flatMap { $0.isEmpty ? nil : $0 },
+            usageCredits: snap.credits
         )
     }
 }

@@ -480,6 +480,32 @@ struct PopoverView: View {
                 )
             }
 
+            // Extra bars relayed by the browser extension (e.g. Perplexity Deep Research)
+            ForEach(Array((usage.extraWindows ?? []).enumerated()), id: \.offset) { _, extra in
+                Divider()
+                UsageBarView(
+                    label: extra.label,
+                    utilization: extra.utilization,
+                    pace: extra.pace,
+                    sublabel: extra.timeUntilReset,
+                    replayTrigger: viewModel.refreshCount
+                )
+            }
+
+            if let credits = usage.usageCredits {
+                Divider()
+                HStack {
+                    Text("Usage credits")
+                        .scaledFont(.subheadline)
+                    Spacer()
+                    Text(Self.creditsText(credits))
+                        .scaledFont(.subheadline)
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+
             if let note = Self.webReadingNote(for: usage, providerId: providerId) {
                 Text(note)
                     .scaledFont(.caption)
@@ -510,6 +536,14 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    /// "$2.15 of $40.00" (or just "$2.15" with no cap), matching the extension popup.
+    static func creditsText(_ c: BridgeCredits) -> String {
+        let style = FloatingPointFormatStyle<Double>.Currency(code: c.currency.count == 3 ? c.currency : "USD")
+        let used = c.used.formatted(style)
+        guard let limit = c.limit else { return used }
+        return "\(used) of \(limit.formatted(style))"
     }
 
     /// Caption under a browser-fed pool: how old the reading is when the browser has
