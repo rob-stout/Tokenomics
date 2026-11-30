@@ -265,3 +265,13 @@ test('override + showsResetWithOverride → usage line with a live countdown (Co
   // Without the flag the override stands alone, as before.
   assert.equal(formatTimeUntilReset({ ...w, showsResetWithOverride: false }, now), '3 / 1,500 credits used');
 });
+
+import { memberHasNothingCurrent } from './popup-logic';
+
+test('Codex CLI with no recent session (Mac "no date" reset) has nothing current; a live window does', () => {
+  const none = { provider: 'codex', capturedAt: '2026-11-30T21:00:00Z', planLabel: 'Free', longWindow: null,
+    shortWindow: { label: 'Monthly', utilization: 0, resetsAt: '4001-01-01T00:00:00Z', windowDurationSec: 2592000, sublabelOverride: 'No recent Codex session' } };
+  assert.equal(memberHasNothingCurrent(none), true);
+  const live = { ...none, shortWindow: { ...none.shortWindow, resetsAt: '2026-12-01T03:00:00Z', sublabelOverride: undefined } };
+  assert.equal(memberHasNothingCurrent(live), false);
+});

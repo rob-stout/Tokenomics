@@ -45,6 +45,7 @@ import {
   buildVisibleProviders,
   bridgeWindowToWindowUsage,
   COMPANY_GROUPS,
+  memberHasNothingCurrent,
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
@@ -437,7 +438,7 @@ function UsageApp() {
     const memberSnap = group
       ? visibleProviders.find((vp) => vp.providerId === group.member)?.nativeSnapshot
       : null;
-    if (group && currentEntry.source === 'web' && currentWebSnap && memberSnap) {
+    if (group && currentEntry.source === 'web' && currentWebSnap && memberSnap && !memberHasNothingCurrent(memberSnap)) {
       // Same as the Mac's company tab: a labelled group per pool, in the saved order.
       const order = effectiveOrder(tabOrder);
       const cliFirst = order.indexOf(group.member) < order.indexOf(group.tab);

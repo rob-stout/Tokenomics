@@ -104,3 +104,19 @@ extension ProviderLiveShapeTests {
         XCTAssertEqual(plain.timeUntilReset, "3 / 1,500 credits used")
     }
 }
+
+extension ProviderLiveShapeTests {
+    func testEmptyCodexIsDroppedNextToALiveChatGPTReading() {
+        let empty = ProviderUsageSnapshot(
+            shortWindow: WindowUsage(label: "Monthly", utilization: 0, resetsAt: .distantFuture, windowDuration: 2_592_000,
+                                     sublabelOverride: "No recent Codex session"),
+            longWindow: nil, planLabel: "Free", extraUsage: nil, creditsBalance: nil)
+        let live = ProviderUsageSnapshot(
+            shortWindow: WindowUsage(label: "Thinking", utilization: 0, resetsAt: Date().addingTimeInterval(3600), windowDuration: 0),
+            longWindow: nil, planLabel: "Free", extraUsage: nil, creditsBalance: nil)
+        let pairs: [(ProviderId, ProviderUsageSnapshot?)] = [(.chatgpt, live), (.codex, empty)]
+        XCTAssertEqual(PopoverView.withoutEmptyCodex(pairs, usage: { $0 }).map(\.0), [.chatgpt])
+        // Alone, Codex stays (it's all there is to show).
+        XCTAssertEqual(PopoverView.withoutEmptyCodex([(.codex, empty)], usage: { $0 }).map(\.0), [.codex])
+    }
+}

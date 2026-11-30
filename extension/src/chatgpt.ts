@@ -180,6 +180,134 @@ export function mapWhamUsageToSnapshot(
   };
 }
 
+// ── Chat limits: /backend-api/conversation/init → limits_progress ───────────
+//
+// The chat app's own allowances (live 2026-11-30, Free): remaining counts with
+// reset times and no totals —
+//   reason (Thinking)  20 left, rolling ~5 h      image_gen      5 left, daily
+//   deep_research       5 left, monthly           file_upload    3 left, daily
+// Totals are learned as the most ever seen left (like Perplexity's caps). The
+// call is the same one chatgpt.com makes when it opens a new chat; it creates
+// nothing.
+
+export interface ChatLimit {
+  feature_name?: string;
+  remaining?: number;
+  reset_after?: string;
+}
+
+/** Largest "remaining" ever seen per feature — the inferred total. */
+export type ChatGPTCaps = Record<string, number>;
+
+const CHAT_FEATURES: ReadonlyArray<{ key: string; label: string }> = [
+  { key: 'reason', label: 'Thinking' },
+  { key: 'image_gen', label: 'Image Generation' },
+  { key: 'deep_research', label: 'Deep Research' },
+];
+
+async function fetchChatLimits(token: string): Promise<ChatLimit[] | null> {
+  try {
+    const res = await fetch('https://chatgpt.com/backend-api/conversation/init', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        gizmo_id: null,
+        requested_default_model: null,
+        conversation_id: null,
+        timezone_offset_min: new Date().getTimezoneOffset(),
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { limits_progress?: ChatLimit[] };
+    return Array.isArray(data.limits_progress) ? data.limits_progress : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Pure: fold this response's remaining counts into the learned totals. */
+export function mergeChatCaps(limits: readonly ChatLimit[], prior: ChatGPTCaps = {}): ChatGPTCaps {
+  const next: ChatGPTCaps = { ...prior };
+  for (const l of limits) {
+    if (!l.feature_name || typeof l.remaining !== 'number' || !Number.isFinite(l.remaining)) continue;
+    next[l.feature_name] = Math.max(next[l.feature_name] ?? 0, l.remaining);
+  }
+  return next;
+}
+
+/** Pure: one bar per chat feature we track, in CHAT_FEATURES order. */
+export function chatLimitWindows(limits: readonly ChatLimit[], caps: ChatGPTCaps, now: number): WindowUsage[] {
+  const out: WindowUsage[] = [];
+  for (const f of CHAT_FEATURES) {
+    const l = limits.find((x) => x.feature_name === f.key);
+    if (!l || typeof l.remaining !== 'number') continue;
+    const cap = caps[f.key] ?? l.remaining;
+    const resetMs = l.reset_after ? Date.parse(l.reset_after) : NaN;
+    const used = Math.max(0, cap - l.remaining);
+    out.push({
+      label: f.label,
+      utilization: cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0,
+      resetsAt: new Date(Number.isFinite(resetMs) ? resetMs : now + 86_400_000).toISOString(),
+      // No published window length: no pace dot.
+      windowDurationSec: 0,
+      sublabelOverride: `${l.remaining} of ${cap} left`,
+      ...(Number.isFinite(resetMs) ? { showsResetWithOverride: true } : {}),
+    });
+  }
+  return out;
+}
+
+/**
+ * Pure: the ChatGPT tab = the chat app's limits first (Thinking is the main bar),
+ * then the Codex allowance included with the plan. Either half may be missing.
+ */
+export function combineChatGPTReading(
+  codex: ProviderUsageSnapshot | null,
+  chat: WindowUsage[],
+  now: number,
+): ProviderUsageSnapshot | null {
+  const codexWindows = codex ? [codex.shortWindow, ...(codex.longWindow ? [codex.longWindow] : [])] : [];
+  const all = [...chat, ...codexWindows];
+  const [shortWindow, longWindow, ...rest] = all;
+  if (!shortWindow) return null;
+  return {
+    provider: 'chatgpt',
+    shortWindow,
+    longWindow: longWindow ?? null,
+    extras: rest.length > 0 ? { scopedWeekly: rest } : {},
+    planLabel: codex?.planLabel ?? 'ChatGPT',
+    capturedAt: now,
+    estimated: false,
+  };
+}
+
+/** Exact reading: chat limits + Codex allowance. Null when neither could be read. */
+export async function fetchExactChatGPTReading(
+  priorCaps: ChatGPTCaps = {},
+  now: number = Date.now(),
+): Promise<{ snapshot: ProviderUsageSnapshot; caps: ChatGPTCaps } | null> {
+  const token = await fetchSessionAccessToken();
+  if (!token) return null;
+  const [codex, limits] = await Promise.all([
+    (async () => {
+      try {
+        const res = await fetch('https://chatgpt.com/backend-api/wham/usage', {
+          credentials: 'include',
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        return res.ok ? mapWhamUsageToSnapshot((await res.json()) as WhamUsageResponse, now) : null;
+      } catch {
+        return null;
+      }
+    })(),
+    fetchChatLimits(token),
+  ]);
+  const caps = limits ? mergeChatCaps(limits, priorCaps) : priorCaps;
+  const snapshot = combineChatGPTReading(codex, limits ? chatLimitWindows(limits, caps, now) : [], now);
+  return snapshot ? { snapshot, caps } : null;
+}
+
 const CODEX_PREFIX = 'Codex';
 
 function whamWindow(w: WhamWindow, now: number): WindowUsage {

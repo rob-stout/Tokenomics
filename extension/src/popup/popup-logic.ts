@@ -47,6 +47,18 @@ export const COMPANY_GROUPS: ReadonlyArray<{
   { tab: 'geminiConsumer', tabTitle: 'Gemini (app)', member: 'gemini', memberTitle: 'Gemini CLI' },
 ];
 
+/**
+ * A company member pool with nothing current to say: every window's reset is the
+ * Mac's "no date" placeholder (e.g. Codex CLI with no recent session). The web tab
+ * already shows that allowance live, so the empty duplicate is left out.
+ */
+export function memberHasNothingCurrent(snap: BridgeSnapshot | null | undefined): boolean {
+  if (!snap) return true;
+  const windows = [snap.shortWindow, ...(snap.longWindow ? [snap.longWindow] : [])];
+  const farFuture = Date.UTC(3000, 0, 1);
+  return windows.every((w) => Date.parse(w.resetsAt) > farFuture);
+}
+
 // 'codex' is the Codex CLI (Mac-only). It must NOT share a key with the ChatGPT web
 // reading: they are separate usage meters, and keying both as 'codex' let the newer one
 // replace the other in the OpenAI tab.

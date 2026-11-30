@@ -2,7 +2,8 @@ import browser from 'webextension-polyfill';
 import {
   deriveSnapshot,
   detectChatGPTPlan,
-  fetchExactChatGPTSnapshot,
+  fetchExactChatGPTReading,
+  type ChatGPTCaps,
   pruneEvents,
   type ChatGPTMessageEvent,
 } from './chatgpt';
@@ -680,9 +681,14 @@ async function recordChatGPTMessage(model: string | null, ts: number): Promise<v
 }
 
 export async function recomputeChatGPTSnapshot(): Promise<void> {
-  // Exact first: real usage from /wham/usage via the web session token.
-  const exact = await fetchExactChatGPTSnapshot();
-  if (exact) {
+  // Exact first: chat limits (conversation/init) + Codex allowance (/wham/usage)
+  // via the web session token.
+  const stored = await browser.storage.local.get('chatgptCaps');
+  const prior = (stored.chatgptCaps as ChatGPTCaps | undefined) ?? {};
+  const exactReading = await fetchExactChatGPTReading(prior);
+  if (exactReading) {
+    await browser.storage.local.set({ chatgptCaps: exactReading.caps });
+    const exact = exactReading.snapshot;
     await setChatGPTSnapshot(exact);
     scheduleBridgeSend('snapshot');
     await updateBadge();

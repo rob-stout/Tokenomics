@@ -249,7 +249,7 @@ struct PopoverView: View {
     /// show each pool's section separated by a hairline divider + pool label.
     @ViewBuilder
     private func brandBody(for brand: BrandId) -> some View {
-        let pairs = viewModel.poolPairs(for: brand)
+        let pairs = Self.withoutEmptyCodex(viewModel.poolPairs(for: brand), usage: { $0.usage })
 
         if pairs.isEmpty {
             LoginView(viewModel: viewModel)
@@ -279,6 +279,21 @@ struct PopoverView: View {
                     }
                 }
             }
+        }
+    }
+
+    /// Codex CLI's numbers come from its local session files; with no recent session it
+    /// has nothing current (every reset is the "no date" placeholder). ChatGPT's tab
+    /// already shows that same Codex allowance live, so drop the empty duplicate when
+    /// another pool in the brand has a reading.
+    static func withoutEmptyCodex<S>(_ pairs: [(ProviderId, S)], usage: (S) -> ProviderUsageSnapshot?) -> [(ProviderId, S)] {
+        guard pairs.count > 1 else { return pairs }
+        let others = pairs.filter { $0.0 != .codex }
+        guard others.contains(where: { usage($0.1) != nil }) else { return pairs }
+        return pairs.filter { id, state in
+            guard id == .codex, let u = usage(state) else { return true }
+            let windows = [u.shortWindow] + (u.longWindow.map { [$0] } ?? [])
+            return !windows.allSatisfy { $0.resetsAt == .distantFuture }
         }
     }
 
