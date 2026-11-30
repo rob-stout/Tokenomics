@@ -52,12 +52,12 @@ final class WindowUsageTests: XCTestCase {
             resetsAt: .distantFuture,
             windowDuration: 5 * 3600
         )
-        // distantFuture's weekday depends on the time zone (Sunday in US zones,
-        // Monday in UTC as on CI), so compare against the local weekday.
-        let weekday = DateFormatter()
-        weekday.dateFormat = "EEEE"
-        XCTAssertEqual(window.timeUntilReset, "Resets \(weekday.string(from: .distantFuture))",
-            "distantFuture formats as a weekday — this is why every nil-resetsAt window must set sublabelOverride")
+        // distantFuture is years away, so it formats as a date ("Resets Dec 31"),
+        // still a confident-looking wrong reset when there is none.
+        let date = DateFormatter()
+        date.setLocalizedDateFormatFromTemplate("MMM d")
+        XCTAssertEqual(window.timeUntilReset, "Resets \(date.string(from: .distantFuture))",
+            "distantFuture formats as a real date — this is why every nil-resetsAt window must set sublabelOverride")
     }
 
     /// With the override in place, no weekday name can leak into the sublabel —

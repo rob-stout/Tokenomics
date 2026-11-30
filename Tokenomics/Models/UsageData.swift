@@ -9,6 +9,9 @@ struct UsageData: Decodable, Sendable {
     let sevenDaySonnet: UsagePeriod?
     let sevenDayCowork: UsagePeriod?
     let extraUsage: ExtraUsage?
+    /// Newer responses list every limit here, including per-model weekly caps
+    /// (`weekly_scoped`, e.g. Fable) that have no top-level field. Nil on older responses.
+    var limits: [UsageLimit]? = nil
 
     /// Inferred plan type based on available usage data.
     /// Max plans include the `extra_usage` field (even when not opted in).
@@ -31,6 +34,29 @@ struct UsageData: Decodable, Sendable {
         case sevenDaySonnet = "seven_day_sonnet"
         case sevenDayCowork = "seven_day_cowork"
         case extraUsage = "extra_usage"
+        case limits
+    }
+}
+
+/// One entry of `limits` (live 2026-11-30):
+/// `{"kind":"weekly_scoped","percent":0,"resets_at":"…","scope":{"model":{"display_name":"Fable"}}}`.
+struct UsageLimit: Decodable, Sendable {
+    let kind: String
+    let percent: Double?
+    let resetsAt: Date?
+    let scope: Scope?
+
+    struct Scope: Decodable, Sendable {
+        let model: Model?
+        struct Model: Decodable, Sendable {
+            let displayName: String?
+            enum CodingKeys: String, CodingKey { case displayName = "display_name" }
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case kind, percent, scope
+        case resetsAt = "resets_at"
     }
 }
 

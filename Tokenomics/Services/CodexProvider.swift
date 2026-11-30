@@ -214,6 +214,21 @@ actor CodexProvider: UsageProvider {
         return [windows[sessionIndex]] + windows.enumerated().filter { $0.offset != sessionIndex }.map(\.element)
     }
 
+    /// One bar from a session-file window. Codex only writes these during a session, so
+    /// the last file can be weeks old: once its reset has passed, that window has started
+    /// over and the old percentage is wrong. Show it empty instead of, say, a stuck 86%.
+    nonisolated static func window(_ w: CodexRateLimitWindow, now: Date) -> WindowUsage {
+        let resetsAt = Date(timeIntervalSince1970: w.resetsAt)
+        let expired = resetsAt <= now
+        return WindowUsage(
+            label: windowLabel(minutes: w.windowMinutes),
+            utilization: expired ? 0 : w.usedPercent,
+            resetsAt: expired ? .distantFuture : resetsAt,
+            windowDuration: Double(w.windowMinutes) * 60,
+            sublabelOverride: expired ? "No recent Codex session" : nil
+        )
+    }
+
     private func mapToSnapshot(_ data: SessionData) -> ProviderUsageSnapshot {
         let windows = Self.orderedWindows(data.rateLimits)
 
@@ -221,12 +236,7 @@ actor CodexProvider: UsageProvider {
         // there is one, otherwise whatever single window the plan reports.
         let shortWindow: WindowUsage
         if let primary = windows.first {
-            shortWindow = WindowUsage(
-                label: Self.windowLabel(minutes: primary.windowMinutes),
-                utilization: primary.usedPercent,
-                resetsAt: Date(timeIntervalSince1970: primary.resetsAt),
-                windowDuration: Double(primary.windowMinutes) * 60
-            )
+            shortWindow = Self.window(primary, now: Date())
         } else {
             // No session data yet — .distantFuture is only a pace sentinel; without
             // an override timeUntilReset would format it as a real calendar date.
@@ -244,12 +254,7 @@ actor CodexProvider: UsageProvider {
         let longWindow: WindowUsage?
         if windows.count > 1 {
             let secondary = windows[1]
-            longWindow = WindowUsage(
-                label: Self.windowLabel(minutes: secondary.windowMinutes),
-                utilization: secondary.usedPercent,
-                resetsAt: Date(timeIntervalSince1970: secondary.resetsAt),
-                windowDuration: Double(secondary.windowMinutes) * 60
-            )
+            longWindow = Self.window(secondary, now: Date())
         } else {
             longWindow = nil
         }

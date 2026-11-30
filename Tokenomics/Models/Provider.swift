@@ -599,8 +599,10 @@ struct WindowUsage: Codable, Sendable {
             } else if calendar.isDateInTomorrow(resetsAt) {
                 return "Resets tomorrow"
             } else {
+                // A weekday only names a day within the coming week; a monthly window
+                // 20 days out would otherwise read "Resets Sunday".
                 let formatter = DateFormatter()
-                formatter.dateFormat = "EEEE"
+                formatter.setLocalizedDateFormatFromTemplate(hours < 6 * 24 ? "EEEE" : "MMM d")
                 return "Resets \(formatter.string(from: resetsAt))"
             }
         } else if hours > 0 {

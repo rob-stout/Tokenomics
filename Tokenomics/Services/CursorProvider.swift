@@ -7,7 +7,8 @@ import os
 /// Auth flow: reads JWT from `state.vscdb` (Cursor's local storage), extracts the user ID
 /// from the JWT `sub` claim, then builds a session cookie for the cursor.com API.
 ///
-/// API: `GET https://cursor.com/api/usage-summary` — returns premium request usage,
+/// API: `GET https://cursor.com/api/usage-summary` — returns premium request counts (legacy plans)
+/// or included-usage percentages (newer and free plans),
 /// billing cycle dates, and plan type.
 actor CursorProvider: UsageProvider {
     let id = ProviderId.cursor
@@ -289,7 +290,9 @@ actor CursorProvider: UsageProvider {
 
         return ProviderUsageSnapshot(
             shortWindow: WindowUsage(
-                label: "Premium Requests",
+                // Legacy plans count premium requests (used / limit); newer and free
+                // plans only report a percentage of their included usage.
+                label: limit > 0 ? "Premium Requests" : "Included Usage",
                 utilization: min(utilization, 999),
                 resetsAt: resetsAt,
                 windowDuration: cycleDuration,
