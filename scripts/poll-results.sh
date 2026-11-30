@@ -23,10 +23,12 @@ q "SELECT poll, choice, count FROM poll_counts $WHERE ORDER BY poll, (choice = '
   | python3 -c 'import sys,json
 for r in json.load(sys.stdin)[0]["results"]:
     name = "people who voted" if r["choice"] == "_voters" else r["choice"]
-    print(f"  {r[\"poll\"]:<16} {name:<20} {r[\"count\"]:>5}")'
+    poll, count = r["poll"], r["count"]
+    print(f"  {poll:<16} {name:<20} {count:>5}")'
 echo
 echo "== Ideas (newest first)"
 q "SELECT day, poll, text FROM poll_ideas $WHERE ORDER BY id DESC LIMIT 200" \
   | python3 -c 'import sys,json
 rows = json.load(sys.stdin)[0]["results"]
-print("  (none yet)" if not rows else "\n".join(f"  {r[\"day\"]}  [{r[\"poll\"]}]  {r[\"text\"]}" for r in rows))'
+lines = ["  %s  [%s]  %s" % (r["day"], r["poll"], r["text"]) for r in rows]
+print("\n".join(lines) if lines else "  (none yet)")'
