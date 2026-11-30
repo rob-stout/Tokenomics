@@ -40,7 +40,11 @@ import { isFresh, type CachedValue, type ProviderUsageSnapshot, type WindowUsage
 const RATE_LIMIT_URL = 'https://www.perplexity.ai/rest/rate-limit/all';
 const SESSION_URL = 'https://www.perplexity.ai/api/auth/session';
 const SETTINGS_URL = 'https://www.perplexity.ai/rest/user/settings';
+const QUOTA_URL = 'https://www.perplexity.ai/rest/billing/quota';
+const CREDITS_URL = 'https://www.perplexity.ai/rest/billing/credits';
 const DAY_SEC = 86400;
+/** Free accounts get a handful of Pro searches; anything above this means a paid plan. */
+const FREE_PRO_MAX = 10;
 
 /**
  * 'free' = confirmed no paid subscription (Pro Searches are 3/day, so a daily
@@ -130,13 +134,25 @@ async function assertSignedIn(): Promise<void> {
 }
 
 async function fetchPlan(): Promise<PerplexityPlan | null> {
-  try {
-    const res = await fetch(SETTINGS_URL, { credentials: 'include' });
-    if (!res.ok) return null;
-    return parsePlan((await res.json()) as UserSettingsResponse);
-  } catch {
-    return null;
+  // The session's user.subscription_tier names the plan ("pro" / "max"). Since
+  // late 2026 /rest/user/settings' subscription_tier holds the billing interval
+  // ("monthly"), so it's only a fallback.
+  for (const url of [SESSION_URL, SETTINGS_URL]) {
+    try {
+      const res = await fetch(url, { credentials: 'include' });
+      if (!res.ok) continue;
+      const body = (await res.json()) as { user?: UserSettingsResponse } & UserSettingsResponse;
+      const fields = url === SESSION_URL ? body?.user : body;
+      if (!fields) continue;
+      const plan = parsePlan(fields);
+      // A tier name we don't recognise ("monthly") isn't an answer; try the next source.
+      if (plan.kind === 'paid' && plan.label === '' && url === SESSION_URL) continue;
+      return plan;
+    } catch {
+      /* try the next source */
+    }
   }
+  return null;
 }
 
 /**
@@ -175,6 +191,60 @@ async function fetchRateLimitAll(): Promise<RateLimitAllResponse> {
   return (await res.json()) as RateLimitAllResponse;
 }
 
+// ── Billing (Pro / Max) ───────────────────────────────────────
+
+/**
+ * Paid accounts have two meters the search counts don't show (live 2026-11-30,
+ * Pro): a WEEKLY usage pool (`/rest/billing/quota` → percent_used, reset_date;
+ * the week starts at the first task) and a credit balance that takes over when
+ * the pool runs out (`/rest/billing/credits`). One long agent task took the
+ * pool 0 → 100% in 11 minutes, then spent credits, while remaining_pro stayed
+ * at 200. Free accounts get 403 / 404 here.
+ */
+export interface PerplexityBilling {
+  weekly?: { percentUsed: number; resetsAt: string | null };
+  credits?: { balanceCents: number; totalCents: number };
+}
+
+interface QuotaResponse { percent_used?: number; reset_date?: string | null }
+interface CreditsResponse {
+  balance_cents?: number;
+  current_period_purchased_cents?: number;
+  credit_grants?: ReadonlyArray<{ amount_cents?: number }>;
+}
+
+/** Pure (exported for tests). */
+export function parseBilling(quota: QuotaResponse | null, credits: CreditsResponse | null): PerplexityBilling {
+  const out: PerplexityBilling = {};
+  if (quota && typeof quota.percent_used === 'number' && Number.isFinite(quota.percent_used)) {
+    const reset = typeof quota.reset_date === 'string' && quota.reset_date ? quota.reset_date : null;
+    out.weekly = { percentUsed: Math.min(100, Math.max(0, Math.round(quota.percent_used))), resetsAt: reset };
+  }
+  if (credits && typeof credits.balance_cents === 'number' && Number.isFinite(credits.balance_cents)) {
+    const granted = (credits.credit_grants ?? []).reduce((sum, g) => sum + num(g?.amount_cents), 0);
+    const total = Math.max(granted + num(credits.current_period_purchased_cents), credits.balance_cents);
+    if (total > 0) out.credits = { balanceCents: Math.max(0, credits.balance_cents), totalCents: total };
+  }
+  return out;
+}
+
+async function getOptionalJson<T>(url: string): Promise<T | null> {
+  try {
+    const res = await fetch(url, { credentials: 'include' });
+    return res.ok ? ((await res.json()) as T) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchBilling(): Promise<PerplexityBilling> {
+  const [quota, credits] = await Promise.all([
+    getOptionalJson<QuotaResponse>(QUOTA_URL),
+    getOptionalJson<CreditsResponse>(CREDITS_URL),
+  ]);
+  return parseBilling(quota, credits);
+}
+
 // ── Public API ────────────────────────────────────────────────
 
 /**
@@ -196,9 +266,13 @@ export async function fetchPerplexityUsage(
   const raw = await fetchRateLimitAll();
   // Only ask the session endpoint when the numbers could mean "signed out".
   if (looksSignedOut(raw)) await assertSignedIn();
-  const plan = await resolvePlan(priorPlan, now);
+  // A cached "free" can't be right once the counts are paid-sized (Free has 5
+  // Pro searches); look the plan up again instead of waiting out the cache.
+  const stale = priorPlan?.value.kind === 'free' && num(raw.remaining_pro) > FREE_PRO_MAX;
+  const plan = await resolvePlan(stale ? null : priorPlan, now);
   const caps = mergeCaps(raw, priorCaps);
-  const snapshot = mapToSnapshot(raw, caps, now, plan.value);
+  const billing = plan.value.kind === 'free' ? {} : await fetchBilling();
+  const snapshot = mapToSnapshot(raw, caps, now, plan.value, billing);
   return { snapshot, caps, plan };
 }
 
@@ -241,8 +315,9 @@ export function mapToSnapshot(
   caps: PerplexityCaps = {},
   now: number = Date.now(),
   plan: PerplexityPlan = { kind: 'free' },
+  billing: PerplexityBilling = {},
 ): ProviderUsageSnapshot {
-  if (plan.kind !== 'free') return mapPaid(raw, caps, plan, now);
+  if (plan.kind !== 'free') return mapPaid(raw, caps, plan, now, billing);
 
   const remainingPro = num(raw.remaining_pro);
   const remainingResearch = num(raw.remaining_research);
@@ -319,6 +394,7 @@ function mapPaid(
   caps: PerplexityCaps,
   plan: PerplexityPlan,
   now: number,
+  billing: PerplexityBilling = {},
 ): ProviderUsageSnapshot {
   const countWindow = (
     label: string,
@@ -339,13 +415,48 @@ function mapPaid(
     extras.labsRemaining = countWindow('Labs', raw.remaining_labs, caps.labs, RESEARCH_CADENCE, MONTH_MS);
   }
 
+  const proSearches = countWindow('Pro Searches', num(raw.remaining_pro), caps.pro, PRO_CADENCE, WEEK_MS);
+  const deepResearch =
+    typeof raw.remaining_research === 'number'
+      ? countWindow('Deep Research', raw.remaining_research, caps.research, RESEARCH_CADENCE, MONTH_MS)
+      : null;
+  if (billing.credits) {
+    extras.usageCredits = {
+      used: (billing.credits.totalCents - billing.credits.balanceCents) / 100,
+      limit: billing.credits.totalCents / 100,
+      currency: 'USD',
+    };
+  }
+
+  // The weekly pool is the limit people actually hit, and it's exact: make it
+  // the main bar. The counts move down a slot.
+  if (billing.weekly) {
+    const w = billing.weekly;
+    const weekly: WindowUsage = w.resetsAt
+      ? { label: 'Weekly usage', utilization: w.percentUsed, resetsAt: w.resetsAt, windowDurationSec: WEEK_MS / 1000 }
+      : {
+          label: 'Weekly usage',
+          utilization: w.percentUsed,
+          resetsAt: new Date(now + WEEK_MS).toISOString(),
+          windowDurationSec: 0,
+          sublabelOverride: 'Week starts with your next task',
+        };
+    if (deepResearch) extras.scopedWeekly = [deepResearch];
+    return {
+      provider: 'perplexity',
+      shortWindow: weekly,
+      longWindow: proSearches,
+      extras,
+      planLabel: planName(plan) || 'Perplexity',
+      capturedAt: now,
+      estimated: false,
+    };
+  }
+
   return {
     provider: 'perplexity',
-    shortWindow: countWindow('Pro Searches', num(raw.remaining_pro), caps.pro, PRO_CADENCE, WEEK_MS),
-    longWindow:
-      typeof raw.remaining_research === 'number'
-        ? countWindow('Deep Research', raw.remaining_research, caps.research, RESEARCH_CADENCE, MONTH_MS)
-        : null,
+    shortWindow: proSearches,
+    longWindow: deepResearch,
     extras,
     planLabel: planName(plan) || 'Perplexity',
     capturedAt: now,
