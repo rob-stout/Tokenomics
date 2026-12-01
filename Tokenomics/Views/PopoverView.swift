@@ -956,6 +956,29 @@ struct PopoverView: View {
 
                 sectionLabel("Extras")
 
+                // Tip jar — opens Rob's Buy Me a Coffee page
+                Button {
+                    if let url = URL(string: "https://buymeacoffee.com/robstout") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cup.and.saucer")
+                            .scaledFont(.caption)
+                            .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
+                            .foregroundStyle(.secondary)
+                        Text("Buy Me a Coffee")
+                            .scaledFont(.caption)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+
+                Divider().padding(.horizontal, 16)
+
                 // Report Bugs — opens external link
                 Button {
                     if let url = URL(string: "https://github.com/rob-stout/Tokenomics/issues") {
