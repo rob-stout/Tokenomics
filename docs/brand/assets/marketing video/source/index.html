@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Tokenomics intro</title>
+<style>
+  @font-face { font-family: "DM Sans"; src: url(fonts/dm-sans-normal-latin.woff2) format("woff2"); font-weight: 100 1000; }
+  @font-face { font-family: "Hedvig Letters Serif"; src: url(fonts/hedvig-letters-serif-normal-latin.woff2) format("woff2"); }
+  :root { --cream: #F3EFE5; --navy: #0E334D; --blue: #367CAF; --sky: #4BA6D2; --deep: #286195; --orange: #EC7655; --hair: rgba(14,51,77,.35); }
+  html, body { margin: 0; height: 100%; background: var(--cream); overflow: hidden; }
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; background: var(--cream); font-family: "DM Sans", system-ui, sans-serif; color: var(--navy); }
+  .abs { position: absolute; left: 0; top: 0; }
+  .center { position: absolute; left: 960px; top: 445px; width: 0; height: 0; }
+  #dot { position: absolute; left: -18px; top: -18px; width: 36px; height: 36px; border-radius: 50%; background: var(--orange); }
+  svg { overflow: visible; }
+  #cap4 span { display: inline-block; opacity: 0; }
+  #cap3 span { display: inline-block; opacity: 0; }
+  .caption { position: absolute; left: 0; width: 1920px; top: 900px; text-align: center; font-size: 40px; letter-spacing: -0.01em; font-weight: 400; opacity: 0; }
+  .slot, .pop { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+  .icon { position: absolute; left: -28px; top: -28px; width: 56px; height: 56px; }
+  .meter { position: absolute; left: -50px; top: -50px; width: 100px; height: 100px; }
+  .meter .track { fill: none; stroke: rgba(14,51,77,.10); stroke-width: 3; }
+  .meter .fill { fill: none; stroke: var(--blue); stroke-width: 3; stroke-linecap: round; }
+  #menubar { position: absolute; left: 280px; top: 36px; width: 1360px; height: 68px; border-radius: 20px; background: rgba(14,51,77,.06); box-shadow: inset 0 0 0 1px rgba(14,51,77,.06); transform-origin: 50% 50%; opacity: 0; }
+  #limit { position: absolute; left: 0; width: 1920px; top: 600px; text-align: center; font-size: 30px; font-weight: 500; color: var(--orange); opacity: 0; }
+  #reset { position: absolute; left: 960px; top: 445px; width: 0; height: 0; }
+  #reset .big { position: absolute; left: -130px; top: -130px; width: 260px; height: 260px; }
+  #reset .icon { left: -60px; top: -60px; width: 120px; height: 120px; }
+  .confetti { position: absolute; left: 0; top: 0; border-radius: 2px; }
+  #notif { position: absolute; right: 48px; top: 40px; width: 560px; padding: 18px 20px; border-radius: 20px; background: rgba(255,255,255,.92); box-shadow: 0 18px 50px rgba(14,51,77,.18), 0 2px 8px rgba(14,51,77,.08); display: flex; gap: 16px; align-items: center; opacity: 0; }
+  #notif img { width: 52px; height: 52px; border-radius: 12px; }
+  #notif .app { font-size: 18px; color: rgba(14,51,77,.55); }
+  #notif .title { font-size: 22px; font-weight: 600; margin-top: 2px; }
+  #notif .body { font-size: 20px; color: rgba(14,51,77,.78); margin-top: 2px; }
+  .focus, .shake { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+  #wordmark { position: absolute; left: 0; width: 1920px; top: 640px; text-align: center; font-family: "Hedvig Letters Serif", Georgia, serif; font-size: 96px; letter-spacing: -0.02em; opacity: 0; }
+  #sub { position: absolute; left: 0; width: 1920px; top: 780px; text-align: center; font-size: 32px; color: rgba(14,51,77,.72); opacity: 0; }
+  #url { position: absolute; left: 0; width: 1920px; top: 840px; text-align: center; font-size: 28px; color: var(--blue); letter-spacing: .01em; opacity: 0; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="menubar"></div>
+  <div class="center" id="c">
+    <svg class="abs" width="1" height="1"><circle id="hairring" cx="0" cy="0" r="150" fill="none" stroke="var(--hair)" stroke-width="1.5"/></svg>
+    <svg class="abs" width="1" height="1" id="bigring">
+      <circle cx="0" cy="0" r="210" fill="none" stroke="rgba(14,51,77,.10)" stroke-width="24"/>
+      <circle id="bigfill" cx="0" cy="0" r="210" fill="none" stroke="var(--blue)" stroke-width="24" stroke-linecap="round" transform="rotate(-90)"/>
+    </svg>
+    <div id="paceorbit" class="abs" style="width:0;height:0"><div id="pacedot" style="position:absolute;left:-12px;top:-222px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 3px 12px rgba(14,51,77,.38), 0 0 0 1.5px rgba(14,51,77,.22);opacity:0"></div></div>
+    <svg id="logo" class="abs" width="1" height="1" viewBox="0 0 1 1">
+      <g transform="translate(-480,-536)">
+        <path class="arc" d="M480 306C607.026 306 710 408.975 710 536C710 663.025 607.026 766 480 766C431.973 766 387.385 751.28 350.5 726.105C330.531 712.618 301.5 714 287.5 732.5C273.015 751.641 277.599 781.696 298.914 795C350.196 830.921 412.636 852 480 852C654.522 852 796 710.522 796 536C796 361.478 654.522 220 480 220C429.926 220 382.572 231.647 340.5 252.38L380 328.818C410.237 314.197 444.161 306 480 306Z" fill="#286195"/>
+        <path class="arc" d="M480 220C654.522 220 796 361.478 796 536C796 710.522 654.522 852 480 852C444.149 852 426 869.5 426 894.5C426 919.5 444.5 938 480 938C702.018 938 882 758.018 882 536C882 313.982 702.018 134 480 134C415.887 134 355.28 149.008 301.5 175.704L340.5 252.5C382.447 231.921 430.124 220 480 220Z" fill="#367CAF"/>
+        <path class="arc" d="M480 135C701.466 135 881 314.534 881 536C881 688.721 795.626 821.501 670 889.219C650.5 899.73 631.929 922.5 644.5 950C657.071 977.5 690.5 975.812 709.5 965.642C862.75 883.609 967 721.979 967 536C967 267.037 748.963 49 480 49C401.831 49 327.964 67.4168 262.5 100.148L302 176.572C355.632 149.961 416.069 135 480 135Z" fill="#4BA6D2"/>
+        <circle id="logodot" cx="483" cy="537" r="137" fill="#EC7655"/>
+      </g>
+    </svg>
+    <div id="dot"></div>
+    <div id="icons"></div>
+  </div>
+  <div class="caption" id="cap1">You use a lot of AI.</div>
+  <div class="caption" id="cap2">And there are a lot of limits to track.</div>
+  <div class="caption" id="cap3"><span>Hours.</span> <span>Credits.</span> <span>Messages.</span> <span>Tokens.</span></div>
+  <div class="caption" id="cap4"><span>Then you hit a wall,</span> <span>mid-thought.</span></div>
+  <div class="caption" id="cap5">Tokenomics keeps every limit in one place.</div>
+  <div class="caption" id="cap5b">We track your usage in real time,</div>
+  <div class="caption" id="cap6">while the pace dot shows if you’re on track,</div>
+  <div id="reset">
+    <div class="pop" id="resetClaude">
+      <svg class="big" viewBox="-130 -130 260 260"><circle r="112" fill="none" stroke="rgba(14,51,77,.10)" stroke-width="8"/><circle id="resetFill" r="112" fill="none" stroke="#EC7655" stroke-width="8" stroke-linecap="round" transform="rotate(-90)"/></svg>
+      <img class="icon" src="icons/Claude-d.blue.svg" alt="">
+    </div>
+    <div id="confetti"></div>
+  </div>
+  <div id="notif"><img src="Tokenomics-logo.svg" alt=""><div><div class="app">Tokenomics · now</div><div class="title">Claude 5-Hour Window is ready again</div><div class="body">Your usage reset. Ready to build!</div></div></div>
+  <div class="caption" id="cap7">with alerts when it’s time to build again.</div>
+  <div id="limit">Usage limit reached · resets in 4h 12m</div>
+  <div id="wordmark">Tokenomics</div>
+  <div id="sub">Free for your Mac and your browser</div>
+  <div id="url">trytokenomics.com</div>
+</div>
+<script>
+// Every motion is a Web Animation with an absolute delay, so the whole film is a
+// function of one clock: window.__seek(ms) pauses everything at that moment
+// (used to render frames); without it the page just plays.
+const $ = (s) => document.querySelector(s);
+const SPRING = 'cubic-bezier(.34,1.56,.64,1)';
+const EASE = 'cubic-bezier(.2,.7,.2,1)';
+const IN = 'cubic-bezier(.4,0,1,1)';
+const POP = 'cubic-bezier(.2,1.7,.45,1)';   // a pop is quick: ~200 ms, tiny overshoot
+// Entrances fill 'both' (hidden before they start); a later animation of the same
+// property must fill only 'forwards', or its start state would override the earlier one.
+const D_METERS = 3800, D_GAP = -600, D_PACE = 900;   // breathing room for the captions
+const sh = (t) => t >= 19400 ? t + D_METERS + D_GAP + D_PACE : t >= 17800 ? t + D_METERS + D_GAP : t >= 9500 ? t + D_METERS : t;
+const Araw = (el, kf, at, dur, easing = EASE, fill = 'both') => el.animate(kf, { delay: at, duration: dur, easing, fill });
+const A = (el, kf, at, dur, easing = EASE, fill = 'both') => Araw(el, kf, sh(at), dur, easing, fill);
+const F = 'forwards';
+const fadeText = (el, inAt, outAt) => {
+  A(el, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], inAt, 450);
+  A(el, [{ opacity: 1 }, { opacity: 0 }], outAt, 350, EASE, F);
+};
+
+// Sound cues, read by the audio renderer so sound and picture share one clock.
+const CUES = [];
+const cueRaw = (t, type, extra = {}) => CUES.push({ t, type, ...extra });
+const cue = (t, type, extra = {}) => cueRaw(sh(t), type, extra);
+
+// 1 · the dot and the hairline circle
+A($('#dot'), [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], 200, 210, POP); cue(200, 'bloop');
+const hr = $('#hairring'), hrC = 2 * Math.PI * 150;
+hr.style.strokeDasharray = hrC;
+A(hr, [{ strokeDashoffset: hrC }, { strokeDashoffset: 0 }], 600, 1300, 'cubic-bezier(.45,0,.55,1)'); cue(1900, 'close');
+fadeText($('#cap1'), 1900, 6300);
+
+// 2 · icons pop out of the dot into a ring
+const NAMES = ['Claude', 'Codex', 'Gemini', 'Copilot', 'Cursor', 'grok', 'perplexity', 'midjourney', 'suno', 'udio', 'elevenlabs', 'leonardo', 'runway', 'stability'];
+const FILLS = [0.62, 0.35, 0.8, 0.22, 0.5, 0.15, 0.68, 0.42, 0.9, 0.3, 0.56, 0.25, 0.74, 0.4];
+const R = 330, icons = [];
+NAMES.forEach((n, i) => {
+  const ang = (i / NAMES.length) * 2 * Math.PI - Math.PI / 2;
+  const x = Math.cos(ang) * R, y = Math.sin(ang) * R;
+  // slot: moves to the menu bar · focus: Claude's close-up / dimming · shake · pop: entrance
+  const slot = document.createElement('div'); slot.className = 'slot';
+  const focus = document.createElement('div'); focus.className = 'focus';
+  const shake = document.createElement('div'); shake.className = 'shake';
+  const pop = document.createElement('div'); pop.className = 'pop';
+  const C = 2 * Math.PI * 44;
+  pop.innerHTML = `<svg class="meter" viewBox="-50 -50 100 100"><circle class="track" r="44"/><circle class="fill" r="44" transform="rotate(-90)" stroke-dasharray="${C}" stroke-dashoffset="${C}"/></svg><img class="icon" src="icons/${n}-d.blue.svg" alt="">`;
+  shake.appendChild(pop); focus.appendChild(shake); slot.appendChild(focus); $('#icons').appendChild(slot);
+  const at = 3100 + i * 70;
+  A(pop, [{ transform: 'translate(0,0) scale(0)', opacity: 0 }, { transform: `translate(${x}px,${y}px) scale(1)`, opacity: 1 }], at, 380, 'cubic-bezier(.2,1.3,.4,1)');
+  cue(at + 20, 'pluck', { note: i });
+  icons.push({ slot, focus, shake, pop, x, y, C, fill: pop.querySelector('.fill'), i });
+});
+A($('#dot'), [{ transform: 'scale(1)' }, { transform: 'scale(.55)' }], 3100, 500, EASE, F);
+
+// 3 · each gets its own meter
+icons.forEach((ic) => Araw(ic.fill, [{ strokeDashoffset: ic.C }, { strokeDashoffset: ic.C * (1 - FILLS[ic.i]) }], 6700 + ic.i * 200, 2400, 'cubic-bezier(.4,.15,.5,1)'));
+cueRaw(6700, 'settle', { dur: 2400 + 13 * 200 });
+Araw($('#cap2'), [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 6700, 450);
+Araw($('#cap2'), [{ opacity: 1 }, { opacity: 0 }], 9300, 400, EASE, F);
+Araw($('#cap3'), [{ opacity: 0 }, { opacity: 1 }], 9700, 10);
+document.querySelectorAll('#cap3 span').forEach((w, k) =>
+  Araw(w, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 9750 + k * 550, 400));
+Araw($('#cap3'), [{ opacity: 1 }, { opacity: 0 }], 13000, 400, EASE, F);
+
+// 4 · close-up: Claude runs out
+const claude = icons[0], ZOOM = 2.5;
+icons.slice(1).forEach((ic) => {
+  A(ic.focus, [{ opacity: 1 }, { opacity: 0.07 }], 9600, 500, EASE, F);
+  A(ic.focus, [{ opacity: 0.07 }, { opacity: 1 }], 13200, 500, EASE, F);
+});
+A($('#hairring'), [{ opacity: 1 }, { opacity: 0.05 }], 9600, 500, EASE, F);
+A($('#dot'), [{ opacity: 1 }, { opacity: 0 }], 9600, 400, EASE, F);
+// translate(T) scale(s) puts the icon at T + s·(x,y); the center is (0,0).
+const inFocus = `translate(${-ZOOM * claude.x}px,${-ZOOM * claude.y}px) scale(${ZOOM})`;
+A(claude.focus, [{ transform: 'none' }, { transform: inFocus }], 9700, 700, EASE, F); cue(9700, 'whoosh', { dur: 700 });
+A($('#cap4'), [{ opacity: 0 }, { opacity: 1 }], 10000, 10);
+const [c4a, c4b] = document.querySelectorAll('#cap4 span');
+A(c4a, [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }], 10000, 450);
+A(c4b, [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], 11400, 200, POP);
+A($('#cap4'), [{ opacity: 1 }, { opacity: 0 }], 13100, 350, EASE, F);
+A(claude.fill, [{ strokeDashoffset: claude.C * (1 - FILLS[0]) }, { strokeDashoffset: 0 }], 10500, 900, IN, F); cue(10500, 'rise', { dur: 900 });
+A(claude.fill, [{ stroke: '#367CAF' }, { stroke: '#EC7655' }], 11400, 200, EASE, F); cue(11400, 'denied');
+A(claude.shake, [
+  { transform: 'translateX(0)' }, { transform: 'translateX(-9px)' }, { transform: 'translateX(8px)' },
+  { transform: 'translateX(-6px)' }, { transform: 'translateX(4px)' }, { transform: 'translateX(0)' },
+], 11450, 500, EASE, F); cue(11450, 'rattle');
+A($('#limit'), [{ opacity: 0, transform: 'scale(.9)' }, { opacity: 1, transform: 'none' }], 11650, 220, POP);
+A($('#limit'), [{ opacity: 1 }, { opacity: 0 }], 12950, 300, EASE, F);
+A(claude.focus, [{ transform: inFocus }, { transform: 'none' }], 13100, 700, EASE, F); cue(13100, 'whoosh', { dur: 700, down: true });
+A($('#hairring'), [{ opacity: 0.05 }, { opacity: 1 }], 13200, 400, EASE, F);
+
+// 5 · everything snaps into one menu bar
+// ?square: a 1080×1080 cut taken from the middle of the stage (x 420–1500) — tighter menu bar, notification moved in
+const SQUARE = location.search.includes('square');
+if (SQUARE) {
+  const mb = $('#menubar'); mb.style.left = '480px'; mb.style.width = '960px';
+  $('#notif').style.right = '450px'; $('#notif').style.width = '540px';
+}
+const BAR_Y = 70 - 445, step = SQUARE ? 64 : 92, x0 = -((NAMES.length - 1) * step) / 2;
+// They leave one by one but arrive together, so the landing is a single snap.
+const LAND = 14200 + 13 * 35 + 800;
+icons.forEach((ic) => {
+  const tx = x0 + ic.i * step - 0.55 * ic.x, ty = BAR_Y - 0.55 * ic.y;
+  const at = 14200 + ic.i * 35;
+  A(ic.slot, [{ transform: 'translate(0,0) scale(1)' }, { transform: `translate(${tx}px,${ty}px) scale(.55)` }], at, LAND - at, 'cubic-bezier(.5,0,.9,.55)', F);
+});
+cue(14200, 'zip', { dur: LAND - 14200 - 150 });
+// …then the bar builds in behind them, and that completion is the click
+A($('#menubar'), [{ opacity: 0 }, { opacity: 1 }], LAND + 80, 60, 'linear');
+cue(LAND + 100, 'land');
+A($('#hairring'), [{ opacity: 1 }, { opacity: 0 }], 14100, 500, EASE, F);
+fadeText($('#cap5'), 13800, 16900);
+
+// 6 · the pace dot
+const bf = $('#bigfill'), bigC = 2 * Math.PI * 210;
+bf.style.strokeDasharray = bigC;
+// usage: ONE pop as the track and the blue fill start together; a click when the fill stops
+A($('#bigring'), [{ opacity: 0, transform: 'scale(.92)' }, { opacity: 1, transform: 'none' }], 17900, 200, POP);
+A(bf, [{ strokeDashoffset: bigC }, { strokeDashoffset: bigC * (1 - 0.48) }], 17900, 1900, 'cubic-bezier(.3,0,.25,1)'); cue(17900, 'bloop'); cueRaw(sh(17900) + 1900, 'close');
+// pace dot: a pop as it appears, a glide, a click as it locks
+A($('#pacedot'), [{ opacity: 0, transform: 'scale(0)' }, { opacity: 1, transform: 'scale(1)' }], 19500, 200, POP); cue(19500, 'bloop');
+A($('#paceorbit'), [{ transform: 'rotate(0deg)' }, { transform: `rotate(${0.6 * 360}deg)` }], 19700, 2000, 'cubic-bezier(.35,0,.6,1)'); cue(21700, 'close');
+fadeText($('#cap5b'), 17900, 19450);
+fadeText($('#cap6'), 19500, 22100);
+A($('#bigring'), [{ opacity: 1 }, { opacity: 0 }], 22800, 500, EASE, F);
+A($('#pacedot'), [{ opacity: 1 }, { opacity: 0 }], 22800, 400, EASE, F);
+A($('#menubar'), [{ opacity: 1 }, { opacity: 0 }], 23300, 500, EASE, F);
+icons.forEach((ic) => A(ic.pop, [{ opacity: 1 }, { opacity: 0 }], ic.i === 0 ? 23200 : 23300 + ic.i * 15, ic.i === 0 ? 30 : 400, EASE, F));
+
+// 6b · the reset — Claude leaves its spot in the menu bar and comes forward (whoosh),
+// the notification pops in, the spent ring unwinds (whoosh), celebration pop + confetti, confetti falls (whoosh)
+const RS = 23200;
+const rc = $('#resetClaude'), rf = $('#resetFill'), rC = 2 * Math.PI * 112;
+rf.style.strokeDasharray = rC;
+// Claude in the bar: x0 from center, y 70 (stage); its ring there is ~55px across vs 232px here.
+const fromBar = `translate(${x0}px,${70 - 445}px) scale(.24)`;
+A(rc, [{ opacity: 0 }, { opacity: 1 }], RS, 30);   // hidden until the hand-off
+A(rc, [{ transform: fromBar }, { transform: 'none' }], RS, 750, 'cubic-bezier(.5,0,.2,1)'); cue(RS, 'whoosh', { dur: 750 });
+A(rf, [{ strokeDashoffset: 0 }, { strokeDashoffset: 0 }], RS, 10);
+fadeText($('#cap7'), RS + 500, RS + 4600);
+const NOTIF_AT = RS + 1000;
+A($('#notif'), [{ opacity: 0, transform: 'translateX(140px) scale(.94)' }, { opacity: 1, transform: 'none' }], NOTIF_AT, 240, POP); cue(NOTIF_AT, 'bloop');
+A(rf, [{ strokeDashoffset: 0 }, { strokeDashoffset: rC }], RS + 1600, 800, 'cubic-bezier(.4,0,.2,1)', F); cue(RS + 1600, 'drain', { dur: 800 });
+const POP_AT = RS + 2500;
+A(rc, [{ transform: 'scale(1)' }, { transform: 'scale(1.12)' }, { transform: 'scale(1)' }], POP_AT, 260, EASE, F); cue(POP_AT, 'bloop', { party: true });
+const COLORS = ['#EC7655', '#4BA6D2', '#367CAF', '#286195', '#F2C14E'];
+for (let k = 0; k < 46; k++) {
+  const el = document.createElement('div'); el.className = 'confetti';
+  const w = 8 + (k % 3) * 4, h = k % 2 ? w : w * 0.5;
+  el.style.cssText = `width:${w}px;height:${h}px;background:${COLORS[k % COLORS.length]};left:${-w / 2}px;top:${-h / 2}px;${k % 4 === 0 ? 'border-radius:50%' : ''}`;
+  $('#confetti').appendChild(el);
+  const ang = (k / 46) * Math.PI * 2 + (k % 5) * 0.13, dist = 190 + (k * 37) % 170;
+  const x = Math.cos(ang) * dist, y = Math.sin(ang) * dist - 60;
+  const spin = ((k % 2) ? 1 : -1) * (200 + (k * 53) % 360);
+  // burst out fast (the pop), then drift down (the falling whoosh)
+  A(el, [
+    { transform: 'translate(0,0) rotate(0deg) scale(.4)', opacity: 0 },
+    { transform: `translate(${x * 0.8}px,${y * 0.8}px) rotate(${spin * 0.3}deg) scale(1)`, opacity: 1, offset: 0.12 },
+    { transform: `translate(${x}px,${y + 300}px) rotate(${spin}deg) scale(.9)`, opacity: 0 },
+  ], POP_AT, 1700 + (k % 5) * 100, 'cubic-bezier(.15,.7,.4,1)');
+}
+A($('#notif'), [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translateX(140px)' }], RS + 4700, 300, EASE, F);
+A(rc, [{ opacity: 1 }, { opacity: 0 }], RS + 4700, 400, EASE, F);
+
+// 7 · the logo assembles, then the name
+const logo = $('#logo');
+logo.style.transform = 'scale(.32)';
+const L0 = 23200 + 5400;
+// Each arc is revealed by a thick stroke drawn clockwise along its centre line (a mask),
+// so it reads as a line drawing itself; a click when each one completes.
+const NS = 'http://www.w3.org/2000/svg', defs = document.createElementNS(NS, 'defs');
+$('#logo').prepend(defs);
+const ARC_R = [273, 359, 444];
+let ARC_END = 0;
+document.querySelectorAll('#logo .arc').forEach((p, i) => {
+  const R = ARC_R[i], C = 2 * Math.PI * R;
+  const m = document.createElementNS(NS, 'mask'); m.id = 'arcmask' + i; m.setAttribute('maskUnits', 'userSpaceOnUse');
+  m.setAttribute('x', '-200'); m.setAttribute('y', '-200'); m.setAttribute('width', '1400'); m.setAttribute('height', '1400');
+  const c = document.createElementNS(NS, 'circle');
+  c.setAttribute('cx', '480'); c.setAttribute('cy', '536'); c.setAttribute('r', R); c.setAttribute('fill', 'none');
+  c.setAttribute('stroke', '#fff'); c.setAttribute('stroke-width', '150'); c.setAttribute('transform', 'rotate(-128 480 536)');
+  c.setAttribute('stroke-dasharray', C); c.setAttribute('stroke-dashoffset', C);
+  m.appendChild(c); defs.appendChild(m); p.setAttribute('mask', `url(#arcmask${i})`);
+  const at = L0 + i * 650, dur = 600;   // click · click · click · pop, evenly spaced 650 ms
+  A(c, [{ strokeDashoffset: C }, { strokeDashoffset: C * (1 - 0.74) }], at, dur, 'cubic-bezier(.45,0,.3,1)');
+  cue(at + dur, 'close');
+  ARC_END = at + dur;
+});
+const ld = $('#logodot'); ld.style.transformOrigin = '483px 537px';
+const DOT_AT = ARC_END + 650;
+// the orange dot pops in exactly like the opening dot
+A(ld, [{ transform: 'scale(0)' }, { transform: 'scale(1)' }], DOT_AT, 210, POP); cue(DOT_AT, 'bloop');
+A(logo, [{ transform: 'translateY(0) scale(.32)' }, { transform: 'translateY(-90px) scale(.26)' }], DOT_AT + 700, 700, EASE);
+A($('#wordmark'), [{ opacity: 0, transform: 'translateY(12px)' }, { opacity: 1, transform: 'none' }], DOT_AT + 900, 600);
+A($('#sub'), [{ opacity: 0 }, { opacity: 1 }], DOT_AT + 1400, 500);
+A($('#url'), [{ opacity: 0 }, { opacity: 1 }], DOT_AT + 1800, 500);
+
+window.__CUES = CUES;
+window.__DURATION = 40000;
+window.__seek = (ms) => document.getAnimations().forEach((a) => { a.pause(); a.currentTime = ms; });
+
+// Fit the 1920×1080 stage to the window when viewing.
+const fit = () => { const s = Math.min(innerWidth / 1920, innerHeight / 1080); const st = $('#stage'); st.style.transform = `translate(${(innerWidth - 1920 * s) / 2}px,${(innerHeight - 1080 * s) / 2}px) scale(${s})`; };
+if (!location.hash.includes('render')) { addEventListener('resize', fit); fit(); }
+</script>
+</body>
+</html>

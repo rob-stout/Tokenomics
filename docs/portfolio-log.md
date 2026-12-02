@@ -590,3 +590,35 @@ C wins because it gets B's separate beat for the dot at 0.8s instead of 1s, in o
 **Story Thread**: This belongs in "The Craft" arc. The point is judgment: motion that earns its place, a spec questioned instead of copied, and a design system updated with the decision instead of left to drift. The designer-led moment is the reframe from "cut the wiggle" to "keep the intent, change the motion."
 
 ---
+
+## 2026-11-30 — The Intro Film: Three Sounds That Tell the Whole Story
+
+**Phase**: The Brand — a launch film for the website, the portfolio and LinkedIn
+
+**What Changed**: I made a roughly 40-second intro film for Tokenomics in the spirit of Apple's short product films: the brand's cream, navy, blue and orange, the real provider icons, and the real logo. It tells the product's whole story with no voiceover. You use a lot of AI, and there are a lot of limits to track. Then you hit a wall, mid-thought. Tokenomics keeps every limit in one place. It tracks your usage in real time, while the pace dot shows if you're on track, with alerts when it's time to build again. It ends on the logo. The film went through 15 versions over one session, each one reviewed frame by frame and by ear.
+
+**Why It Matters**: The film explains the product in the time it takes to scroll past it, and it doesn't depend on any one version of the app, so it can live on the site and in posts for a long time. It is also a brand artifact: motion, sound and copy designed as one system, not stock music laid over a screen recording.
+
+**Key Decision — only three sounds**: The first sound pass had too many effects, and the story got lost in them. I cut it down to three: a **pop**, a **click** and a **whoosh**. Then I gave them a grammar: **pops initiate, clicks conclude**, and a whoosh means something travels far. Every sound had to land exactly on its visual and mean something. The opening dot pops in and the circle clicks closed. Each meter pops as it starts filling and clicks as it stops. The pace dot pops in, glides, and clicks into place. Claude's meter races up on accelerating clicks and ends on one heavy, low click: out of usage. The logo draws in as click, click, click, then the orange dot pops in, evenly spaced, the same pop that opened the film. With only three sounds, every one carries meaning, and a viewer learns the language without noticing.
+
+**Craft details that came out of the reviews**:
+- **A pop has to look like a pop.** Early versions eased elements in slowly while a 40ms pop sound played. Every pop animation became about 200ms with a tiny snap past full size, so picture and sound match.
+- **Sound sets the pace, and the picture follows.** When the meters looked finished before their clicks ended, the fix wasn't the audio. The easing finished 95% of the motion in the first half, so the fills got a gentler curve that keeps moving until the last click.
+- **Copy and motion are one beat.** "mid-thought." pops in on the exact heavy click where Claude's ring turns orange, the "oh no" moment. The how-it-works captions became one sentence across three scenes, ending on the reset celebration.
+- **Reading time is a design constraint.** Two moments felt rushed, so the animations under them were slowed, not the text, until each line had about 2.5 seconds on screen.
+- **Separate moves stay separate.** The icons fly up first, then the menu bar locks in behind them on one click. Before, the two motions blurred into what sounded like a ratchet.
+
+**Story beat (found, then kept)**: As the 14 AI tools burst out of the orange dot, the dot shrinks. It began as a compositional choice to hand focus to the ring. In review it became the story: the dot is you, made small by everything you're juggling. The same orange dot pops back as the center of the Tokenomics logo at the end, putting you back in the middle.
+
+**Technical approach**: The film is a web page animated with the Web Animations API, captured frame by frame through Chrome DevTools and encoded with ffmpeg. The soundtrack is synthesized from the page's own cue list (numpy: a hollow-cavity pop, a wood-block click, filtered-noise whooshes), so picture and sound share one clock and nothing needs a music license. A square 1080×1080 cut for LinkedIn renders from the same source.
+
+**What I Learned**: Constraint made the sound design better. Limiting it to three sounds forced every sound to mean something, and the "pops initiate, clicks conclude" rule settled dozens of small timing questions on its own. Directing the film was mostly an exercise in noticing where picture, sound and words disagreed by a fraction of a second, and deciding which one should move.
+
+**Artifacts to Capture**:
+- `docs/brand/assets/marketing video/tokenomics-intro.mp4` (16:9) and the square LinkedIn cut
+- The source folder (`docs/brand/assets/marketing video/source/`), with the sound rules in its README
+- Before/after clips: the early many-sounds version vs. the three-sound version; the slow-eased pop vs. the 200ms pop
+
+**Story Thread**: "The Brand" arc. It shows art direction, sound design and copy working as one system, and a designer setting the rules ("pops initiate, clicks conclude") that let an AI collaborator execute dozens of precise timing decisions.
+
+---
