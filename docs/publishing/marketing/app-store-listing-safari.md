@@ -23,53 +23,39 @@ The name already carries "Safari", so the subtitle spends its words on what the 
 ### Promotional text (170 max, editable any time without a new build)
 
 ```
-See how much of your AI limits you've used, right in Safari. Turn it on once, then check before you start a long chat or a big render.
+Other trackers show what you've used. Tokenomics shows your pace, so you know if you'll run out before it resets. Pairs with the free Tokenomics app for Mac.
 ```
 
-Count: 134 of 170.
+Count: 157 of 170. Leads with pacing, the thing other usage trackers don't show.
 
 ### Description (4,000 max)
 
-Count: about 3,200. Plain text. The first three lines show before "more", so they carry the whole pitch.
+Count: about 2,100. Plain text. Rewritten for 1.1 to read less like a template: prose first, one short list, no all-caps section headers. The first three lines show before "more", so they carry the whole pitch.
 
 ```
-Tokenomics shows how much of your AI limits you've used, right in Safari. Click the toolbar icon to see what you've used, when it resets, and whether you're going too fast.
+Out of AI by Wednesday? Tokenomics shows how fast you're going through your plan, so you can slow down before you hit the limit, not after.
 
-Turn it on once. Then it just sits in your toolbar.
+Click the icon in Safari's toolbar. You'll see how much you've used on each site, when it resets, and a small marker for where you'd be at an even pace. If your bar is past the marker, you're using it up early.
 
-WORKS WITH
-Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity and Leonardo. Sign in to a site the way you normally do, and its meter appears in the popup. Safari asks you to allow Tokenomics on each site, so you choose which ones it can read.
+It works with Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity, Leonardo, Suno and Udio. Sign in to a site the way you normally do and its numbers show up. Safari asks before Tokenomics can read a site, so you decide which ones it sees.
 
-WHAT YOU GET
-• One popup, one tab per site
-• Usage bars with a pace marker. If your bar is ahead of the marker, you're using your allowance faster than an even pace.
-• Reset times, so you know when you're back
-• A toolbar badge showing the site you're closest to running out on
-• Hide the sites you don't use
+A few more things:
+• The toolbar badge shows whichever site you're closest to running out on.
+• Hide the sites you don't use, and Command-drag the tabs into any order.
+• For ElevenLabs and Leonardo, you can paste your own API key instead of using your sign-in.
+• When a site doesn't share exact numbers, you get an estimate, and it's labeled as one.
 
-HONEST ABOUT NUMBERS
-Tokenomics shows the usage numbers each site reports. Some sites only allow estimates. When a reading is an estimate, the popup says so. Numbers refresh every few minutes.
+Your data stays on your Mac. There's no account, no analytics and no tracking. Tokenomics talks only to the AI sites you already use, and to the Tokenomics Mac app if you have it. It never stores your prompts or chats.
 
-PRIVACY
-• No analytics. No telemetry. No account to create.
-• Tokenomics sends nothing to us. It talks only to the AI sites you use, with the sign-in you already have, and to the Mac app on your own computer if you have it.
-• It saves your settings and usage numbers on your Mac, in Safari's extension storage. It does not store your prompts or conversations.
+Have the Mac app? The free Tokenomics app for Mac (trytokenomics.com) adds menu bar rings and desktop widgets, and puts your web usage next to Claude Code, Codex, Gemini CLI, GitHub Copilot and Cursor. The two stay in sync, tab order included.
 
-GO FURTHER WITH THE MAC APP (OPTIONAL)
-This app works on its own. If you also install the free Tokenomics app for Mac from trytokenomics.com, they sync. Your web usage then shows up in the menu bar and in desktop widgets, next to Claude Code, Codex CLI, Gemini CLI, GitHub Copilot and Cursor.
+It's free. No subscription, ads or in-app purchases.
 
-FREE
-Tokenomics for Safari is free. No subscription, no ads, no in-app purchases.
+To turn it on, open Tokenomics for Safari, click "Open Safari Extensions…", switch Tokenomics on, and allow it on the sites you want. Then click its icon in the toolbar.
 
-HOW TO TURN IT ON
-1. Open Tokenomics for Safari.
-2. Click "Open Safari Extensions…" and switch Tokenomics on.
-3. Allow it on the sites you want it to read.
-4. Visit a supported site and click the Tokenomics icon in the Safari toolbar.
+Questions? trytokenomics.com/faq
 
-Need help? https://trytokenomics.com/faq
-
-Tokenomics is an independent tool and is not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google, Midjourney, ElevenLabs, xAI, Perplexity, Leonardo.Ai, or any other AI service it works with. Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity, Leonardo, and all related names and marks are the property of their respective owners and are used here only to identify the services Tokenomics works with.
+Tokenomics is an independent tool and is not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google, Midjourney, ElevenLabs, xAI, Perplexity, Leonardo.Ai, Suno, Udio, or any other AI service it works with. Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity, Leonardo, Suno, Udio, and all related names and marks are the property of their respective owners and are used here only to identify the services Tokenomics works with.
 ```
 
 (Disclaimer is the verbatim standard text from `docs/publishing/legal/trademark-and-claims-guide.md` section 3. Apple Guideline 5.2 applies; brand names stay out of the name, subtitle, keywords and promotional text.)
@@ -85,10 +71,10 @@ Checks:
 ### Keywords (100 max, comma-separated, no spaces)
 
 ```
-quota,tracker,monitor,meter,credits,tokens,LLM,chatbot,generative,rate,dashboard,toolbar,rings
+extension,tracker,quota,monitor,credit,token,reset,pace,counter,chatbot,chat,LLM,assistant,plan,rate
 ```
 
-Count: 94.
+Count: 100. (1.1 revision: added "extension", the top Mac App Store term for Safari add-ons, plus pacing/reset words; dropped words nobody searches — rings, toolbar, dashboard, generative; singular forms. Apple combines keyword words with the name and subtitle, so "rate" + "limits" matches "rate limits" and "plan" + "usage" matches "plan usage".)
 
 Rules I followed:
 - No words already in the name or subtitle (Tokenomics, Safari, AI, usage, limits, glance).
@@ -129,6 +115,18 @@ Use the legal agent's answers: `docs/publishing/legal/app-store-privacy-label.md
 - Price: Free. Availability: all regions you're comfortable supporting; English-only listing at launch.
 - EU trader status (DSA): decide deliberately; it shows contact details publicly (their section 1, last bullets).
 
+### What's New in 1.1
+
+```
+• Now works with Suno and Udio
+• Paste your own ElevenLabs or Leonardo API key in Settings, if you prefer it over your sign-in
+• Learns when monthly credits renew for sites that don't say
+• Reorder tabs by Command-dragging, and the order matches the Tokenomics Mac app
+• Gemini app and Gemini CLI now share one Gemini tab
+• Cleaner tab bar with smooth scrolling
+• Fixes a cut-off heading in the setup window
+```
+
 ### What's New in 1.0
 
 ```
@@ -168,7 +166,7 @@ Check first: **there is no demo mode** in the extension or the Safari app. Searc
 Paste into App Review Information > Notes:
 
 ```
-Tokenomics for Safari is a companion app that contains a Safari Web Extension. The extension shows the signed-in user's own usage and limits for AI websites (Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity, Leonardo). It has no accounts of its own and collects no data.
+Tokenomics for Safari is a companion app that contains a Safari Web Extension. The extension shows the signed-in user's own usage and limits for AI websites (Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity, Leonardo, Suno, Udio). It has no accounts of its own and collects no data.
 
 HOW TO TEST WITHOUT AN ACCOUNT
 1. Launch Tokenomics for Safari. The window says "Turn on Tokenomics in Safari". After turning the extension on in Safari, its settings page opens with a consent screen; nothing is read until "Agree and turn on" is clicked.

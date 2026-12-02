@@ -55,12 +55,12 @@ Notes:
 Limit: 16,000 characters, plain text only (no Markdown rendering; bullets use the "•" character). Count: about 3,300.
 
 ```
-Know how much of your AI plan you've used before you hit the wall.
+Out of AI by Wednesday? See how fast you're using your plan, and pace yourself before you hit the limit.
 
 Tokenomics puts your usage and limits for the AI sites you pay for into one popup. Click the toolbar icon. See what you've used, when it resets, and whether you're going through it faster than an even pace.
 
 WORKS WITH
-Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity and Leonardo. Sign in to a site the way you normally do, and its meter shows up in the popup.
+The AI chat, image, voice and music sites you already use. Sign in to a site the way you normally do, and its meter shows up in the popup. Full list of supported sites: https://trytokenomics.com/faq#ext-sites
 
 WHAT YOU GET
 • One popup, one tab per site
@@ -73,17 +73,17 @@ HONEST ABOUT NUMBERS
 Tokenomics shows the usage numbers each site reports. Some sites only allow estimates. When a reading is an estimate, the popup labels it "estimated". We'd rather show you less than guess quietly. Numbers refresh every few minutes.
 
 WITH THE TOKENOMICS MAC APP (OPTIONAL)
-The extension works on its own. If you also install the free Tokenomics app for Mac, the two sync. Your web usage then shows in the menu bar and in desktop widgets, next to Claude Code, Codex CLI, Gemini CLI, GitHub Copilot and Cursor. One glance covers everything.
+The extension works on its own. If you also install the free Tokenomics app for Mac, the two sync. Your web usage then shows in the menu bar and in desktop widgets, next to your coding tools. One glance covers everything.
 
 PRIVACY
 • No analytics. No telemetry. No account to create.
 • Tokenomics sends nothing to us. It talks only to the AI sites you use, with the sign-in you already have, and to the Mac app on your own computer if you have it.
-• It saves your settings and usage numbers in your browser's extension storage on your device. For a couple of sites it also saves the access token the site gives your browser, unencrypted, so numbers can keep refreshing. It does not store your prompts or conversations.
+• It saves your settings and usage numbers in your browser's extension storage on your device. For a couple of sites it also saves the access token the site gives your browser, or an API key you paste in Settings, unencrypted, so numbers can keep refreshing. It does not store your prompts or conversations.
 • You can delete everything by uninstalling the extension.
 Full policy: https://trytokenomics.com/privacy
 
 PERMISSIONS, IN PLAIN WORDS
-• Access to the AI sites listed above: so it can read your usage on those sites and nowhere else.
+• Access to the supported AI sites: so it can read your usage on those sites and nowhere else.
 • Storage: to remember your settings and your latest numbers.
 • Alarms: to refresh your numbers every few minutes.
 • Native messaging: only used to talk to the Tokenomics Mac app if you have it. Chrome describes this as "communicate with cooperating native applications". Without the Mac app, nothing happens.
@@ -94,10 +94,10 @@ Tokenomics is free. No subscription, no ads.
 SUPPORT
 Questions or something broken? https://trytokenomics.com/faq
 
-Tokenomics is an independent tool and is not affiliated with, endorsed by, or sponsored by Anthropic, OpenAI, Google, Midjourney, ElevenLabs, xAI, Perplexity, Leonardo.Ai, or any other AI service it works with. Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity, Leonardo, and all related names and marks are the property of their respective owners and are used here only to identify the services Tokenomics works with.
+Tokenomics is an independent tool. It is not affiliated with, endorsed by, or sponsored by any of the AI services it works with. All product names and marks belong to their owners and are used only to identify those services.
 ```
 
-(The disclaimer is the legal agent's verbatim standard text, from `trademark-and-claims-guide.md` section 3. If that file changes, change this paragraph to match.)
+(2026-11-23: Chrome rejected v1 for "excessive keywords" (violation Yellow Argon), citing the WORKS WITH list and both brand lists in the disclaimer. This version names each service exactly once (one WORKS WITH block covering the browser sites and the Mac app's tools) and uses a generic disclaimer with no brand names. Don't add brand lists back to the store description; keep the full list and the long disclaimer on the website. Rejected AGAIN for the single list of 8 names; 1.1.0 description names no services at all and links to the FAQ list instead. Don't put service names back in.)
 
 Decisions behind this copy:
 - First line is the benefit, not the feature list. The store truncates after a few lines.
@@ -227,7 +227,7 @@ Already in `extension/src/icons/icon-128.png`. Chrome wants the artwork at 96×9
 - [ ] Test instructions and video link.
 - [ ] Submit with "Publish manually after approval" so you control the moment.
 
-Review time is calendar time you can't compress. An extension with nativeMessaging, ten host permissions and main-world scripts will likely get a slower, closer review than a simple one. Submit early, as Unlisted if you want to test first.
+Review time is calendar time you can't compress. An extension with nativeMessaging, thirteen host permissions and main-world scripts will likely get a slower, closer review than a simple one. Submit early, as Unlisted if you want to test first.
 
 ---
 
