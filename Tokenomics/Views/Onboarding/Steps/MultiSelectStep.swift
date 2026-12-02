@@ -225,7 +225,7 @@ struct MultiSelectStep: View {
                     lineWidth: 1.5
                 )
             if isSelected {
-                // On-accent foreground must contrast the accent fill. accentInk
+                // On-accent foreground must contrast the accent fill. actionPrimary
                 // is the same cyan as the fill in dark mode (invisible), so mirror
                 // the primary button's label color instead: ink900 / white.
                 Image(systemName: "checkmark")

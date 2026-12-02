@@ -37,7 +37,7 @@ struct NotificationsView: View {
                     if connected.isEmpty {
                         Text("No providers connected.")
                             .scaledFont(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                             .padding(.vertical, 10)
                     } else {
                         ForEach(connected) { providerId in
@@ -51,7 +51,7 @@ struct NotificationsView: View {
 
                 Text("Notify when usage crosses this threshold.")
                     .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                     .padding(.top, 6)
                     .padding(.bottom, 12)
 
@@ -74,7 +74,7 @@ struct NotificationsView: View {
 
                 Text("Which usage window triggers alerts.")
                     .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                     .padding(.top, 6)
             }
             .padding(.horizontal, 16)
@@ -101,7 +101,7 @@ struct NotificationsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
 
             Spacer()
 
@@ -152,7 +152,7 @@ struct NotificationsView: View {
         Text(title)
             .scaledFont(.caption2)
             .fontWeight(.semibold)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
             .padding(.bottom, 4)
     }
 

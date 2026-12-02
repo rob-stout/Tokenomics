@@ -39,7 +39,7 @@ struct SyncFooterView: View {
             TimelineView(.periodic(from: .now, by: 60)) { _ in
                 Text(syncText)
                     .scaledFont(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Tokens.Popover.textSubtle)
                     .help(isStale ? "Rate limited — showing most recent available data." : "")
             }
 
@@ -58,7 +58,7 @@ struct SyncFooterView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
             .onChange(of: viewModel.refreshCount) { _, _ in
                 guard !reduceMotion else { return }
                 withAnimation(Tokens.Motion.refreshSpin) { spinDegrees += 360 }
@@ -93,7 +93,7 @@ struct SyncFooterView: View {
                     }
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
 
             // Debug button — only rendered in beta/debug builds (never in stable releases)
             if BuildInfo.showsDebugTools, let onDebug {

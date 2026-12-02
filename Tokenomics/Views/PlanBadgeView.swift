@@ -28,7 +28,7 @@ struct PlanBadgeView: View {
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(.tertiary, in: Capsule())
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
     }
 }
 

@@ -74,10 +74,10 @@ struct APIKeyPasteStep: View {
                     if isSubmitting {
                         // Branded spinner, sized to fit the button's primary
                         // text height. Color matches the primary button's
-                        // foreground (`accentInk` — light cream on dark
+                        // foreground (`actionPrimary` — light cream on dark
                         // button in light mode, cyan in dark mode) so it's
                         // legible against the dark fill.
-                        CircularSpinner(size: 16, color: Tokens.Color.accentInk(scheme))
+                        CircularSpinner(size: 16, color: Tokens.Color.actionPrimary(scheme))
                     } else {
                         Text("Save & connect")
                     }

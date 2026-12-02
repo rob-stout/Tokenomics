@@ -526,7 +526,7 @@ struct ConnectorView: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
     }
 
@@ -550,7 +550,7 @@ struct ConnectorView: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
     }
 

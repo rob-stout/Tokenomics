@@ -57,7 +57,7 @@ struct AwaitExtensionView: View {
         .padding(.horizontal, Tokens.Spacing.s4)       // 16pt
         .padding(.vertical, Tokens.Spacing.s4 - 2)     // 14pt
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.Radius.sm)
                 .stroke(

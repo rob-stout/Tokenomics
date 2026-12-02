@@ -22,7 +22,7 @@ struct GeminiPlanSetupView: View {
         VStack(spacing: 8) {
             Image(systemName: "chart.bar.doc.horizontal")
                 .scaledFont(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
             Text(isEditing ? "Change Gemini plan" : "Choose your Gemini plan")
                 .scaledFont(.caption)
@@ -30,7 +30,7 @@ struct GeminiPlanSetupView: View {
 
             Text("Tokenomics uses your plan to calculate daily limits.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
 
             Picker("Plan", selection: $selectedPlan) {
@@ -43,7 +43,7 @@ struct GeminiPlanSetupView: View {
 
             Text(selectedPlan.limitSummary)
                 .scaledFont(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .animation(.none, value: selectedPlan)
 
             Button(isEditing ? "Update" : "Start Tracking") {
@@ -59,7 +59,7 @@ struct GeminiPlanSetupView: View {
                 }
                 .buttonStyle(.plain)
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
             }
         }
         .padding(24)

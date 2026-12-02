@@ -67,13 +67,13 @@ struct UsageBarView: View {
             HStack {
                 Text(label)
                     .scaledFont(.subheadline)
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(Tokens.Popover.text)
                 Spacer()
                 CountUpPercent(value: displayedPercent)
                     .scaledFont(.title2)
                     .fontWeight(.semibold)
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
             }
 
             // Progress bar with pace indicator
@@ -104,7 +104,7 @@ struct UsageBarView: View {
 
             Text(sublabel)
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(label): \(Int(utilization)) percent, \(sublabel)")

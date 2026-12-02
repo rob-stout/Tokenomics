@@ -35,32 +35,33 @@ struct WidgetTheme {
 
     // MARK: Full Color Presets
 
+    // Colors come from design tokens (semantic.widget in design-tokens/tokens.json).
     static let dark = WidgetTheme(
-        labelColor: Color(red: 117/255, green: 203/255, blue: 245/255).opacity(0.5),
-        shortColor: Color(red: 117/255, green: 203/255, blue: 245/255),
-        longColor: Color(red: 51/255, green: 137/255, blue: 199/255),
-        barTrack: Color(red: 75/255, green: 166/255, blue: 210/255).opacity(0.25),
+        labelColor: Tokens.Widget.dark.label,
+        shortColor: Tokens.Widget.dark.barShort,
+        longColor: Tokens.Widget.dark.barLong,
+        barTrack: Tokens.Widget.dark.barTrack,
         barFillOpacity: 1.0,
         gradientStops: [
-            .init(color: Color(red: 14/255, green: 51/255, blue: 77/255), location: 0.103),
-            .init(color: Color(red: 5/255, green: 25/255, blue: 40/255), location: 0.881)
+            .init(color: Tokens.Widget.dark.bgStart, location: 0.103),
+            .init(color: Tokens.Widget.dark.bgEnd, location: 0.881)
         ],
         iconSuffix: "-white",
-        paceDotColor: .white
+        paceDotColor: Tokens.Widget.dark.paceDot
     )
 
     static let light = WidgetTheme(
-        labelColor: Color(red: 47/255, green: 132/255, blue: 191/255).opacity(0.67),
-        shortColor: Color(red: 47/255, green: 132/255, blue: 191/255),
-        longColor: Color(red: 86/255, green: 162/255, blue: 214/255),
-        barTrack: Color(red: 40/255, green: 97/255, blue: 149/255).opacity(0.12),
+        labelColor: Tokens.Widget.light.label,
+        shortColor: Tokens.Widget.light.barShort,
+        longColor: Tokens.Widget.light.barLong,
+        barTrack: Tokens.Widget.light.barTrack,
         barFillOpacity: 1.0,
         gradientStops: [
-            .init(color: Color(red: 243/255, green: 239/255, blue: 229/255), location: 0.016),
-            .init(color: Color(red: 230/255, green: 224/255, blue: 212/255), location: 0.845)
+            .init(color: Tokens.Widget.light.bgStart, location: 0.016),
+            .init(color: Tokens.Widget.light.bgEnd, location: 0.845)
         ],
         iconSuffix: "-d.blue",
-        paceDotColor: Color(red: 14/255, green: 51/255, blue: 77/255)
+        paceDotColor: Tokens.Widget.light.paceDot
     )
 
     // MARK: Accented / Vibrant Preset (system semantic colors)

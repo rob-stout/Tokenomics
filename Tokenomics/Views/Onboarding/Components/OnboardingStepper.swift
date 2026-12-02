@@ -170,7 +170,7 @@ struct OnboardingStepper: View {
         switch state {
         case .completed, .active: return Tokens.Color.accent(scheme)
         case .error:              return Tokens.Color.danger(scheme)
-        case .upcoming:           return Tokens.Color.surface2(scheme)
+        case .upcoming:           return Tokens.Color.surfaceHover(scheme)
         }
     }
 

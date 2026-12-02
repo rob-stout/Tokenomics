@@ -156,6 +156,8 @@ targets:
       - path: TokenomicsWidgets
       - path: Tokenomics/Services/WidgetDataStore.swift
         type: file
+      - path: Tokenomics/Views/DesignSystem/Tokens+Generated.swift
+        type: file
       - path: Tokenomics/Resources/Provider Icons/PNG/1x
         buildPhase: resources
       - path: Tokenomics/Resources/Provider Icons/PNG/2x
@@ -254,6 +256,8 @@ targets:
       - path: Tokenomics/Models/ProviderVisibilitySetting.swift
         type: file
       - path: Tokenomics/Views/DesignSystem/Tokens.swift
+        type: file
+      - path: Tokenomics/Views/DesignSystem/Tokens+Generated.swift
         type: file
       - path: Tokenomics/Views/DesignSystem/TokenButtonStyle.swift
         type: file

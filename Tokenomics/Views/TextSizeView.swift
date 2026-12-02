@@ -24,7 +24,7 @@ struct TextSizeView: View {
 
                 Text("The popover resizes to fit.")
                     .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                     .padding(.horizontal, 16)
                     .padding(.top, 12)
                     .padding(.bottom, 12)
@@ -47,7 +47,7 @@ struct TextSizeView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
 
             Spacer()
 

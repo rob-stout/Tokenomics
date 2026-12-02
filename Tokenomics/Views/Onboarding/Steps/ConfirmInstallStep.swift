@@ -151,7 +151,7 @@ struct ConfirmInstallStep: View {
     // MARK: - Command card
 
     /// Dashed-border monospaced card with a `$` prompt prefix.
-    /// mockup .cmd-preview (line 480): bg surface-2, dashed border-strong, r-sm, padding 12×14, mono 13px
+    /// mockup .cmd-preview (line 480): bg surface-hover, dashed border-strong, r-sm, padding 12×14, mono 13px
     private func commandCard(_ command: String) -> some View {
         HStack(alignment: .top, spacing: Tokens.Spacing.s2 + 2) { // 10pt
             Text("$")
@@ -169,7 +169,7 @@ struct ConfirmInstallStep: View {
         .padding(.horizontal, Tokens.Spacing.s4 - 2) // 14pt
         .padding(.vertical, Tokens.Spacing.s3)        // 12pt
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.Radius.sm)
                 .stroke(

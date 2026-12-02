@@ -26,7 +26,7 @@ struct GeminiConsumerPlanSetupView: View {
         VStack(spacing: 8) {
             Image(systemName: "sparkles")
                 .scaledFont(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
             Text(isEditing ? "Change Gemini plan" : "Choose your Gemini plan")
                 .scaledFont(.caption)
@@ -34,7 +34,7 @@ struct GeminiConsumerPlanSetupView: View {
 
             Text("Names your Gemini app plan. Usage comes straight from the web — this only labels the badge.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
 
             Picker("Plan", selection: $selectedPlan) {
@@ -47,7 +47,7 @@ struct GeminiConsumerPlanSetupView: View {
 
             Text(selectedPlan.blurb)
                 .scaledFont(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .animation(.none, value: selectedPlan)
 
             Button(isEditing ? "Update" : "Save") {
@@ -63,7 +63,7 @@ struct GeminiConsumerPlanSetupView: View {
                 }
                 .buttonStyle(.plain)
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
             }
         }
         .padding(24)

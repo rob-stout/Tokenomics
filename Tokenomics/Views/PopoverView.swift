@@ -282,7 +282,7 @@ struct PopoverView: View {
             Text(providerId.poolLabel)
                 .font(.system(size: 10, weight: .semibold))
                 .tracking(0.5)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Tokens.Popover.textSubtle)
             Spacer()
             if let planLabel {
                 PlanBadgeView(label: planLabel, onTap: planTapHandler(for: providerId))
@@ -391,7 +391,7 @@ struct PopoverView: View {
                 Image(systemName: "square.and.arrow.up")
                     .scaledFont(.caption)
                     .bounceOnHover()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
             }
             .buttonStyle(.plain)
         }
@@ -487,7 +487,7 @@ struct PopoverView: View {
                         .scaledFont(.subheadline)
                         .fontWeight(.semibold)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                 }
             }
         }
@@ -576,7 +576,7 @@ struct PopoverView: View {
 
             Text("macOS may ask twice. Enter your Mac password\nand choose \"Always Allow\" each time.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -629,7 +629,7 @@ struct PopoverView: View {
 
             Text("Tap to walk through reconnecting.\nTokenomics will detect it automatically.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
@@ -646,7 +646,7 @@ struct PopoverView: View {
         return VStack(spacing: 8) {
             Image(systemName: "link.badge.plus")
                 .scaledFont(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
             Text(isInstalled
                  ? "\(provider.displayName) isn't signed in"
@@ -659,7 +659,7 @@ struct PopoverView: View {
                  ? "Sign in so Tokenomics can read your usage."
                  : "Install the CLI or paste a token to start tracking usage.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
 
             Button("Set Up \(provider.tabLabel)") {
@@ -672,7 +672,7 @@ struct PopoverView: View {
             if let setupURL = URL(string: "https://trytokenomics.com/setup.html\(provider.setupGuideAnchor)") {
                 Link("View setup guide →", destination: setupURL)
                     .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
             }
         }
         .padding(24)
@@ -684,7 +684,7 @@ struct PopoverView: View {
         VStack(spacing: 8) {
             Image(systemName: "chart.bar.doc.horizontal")
                 .scaledFont(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
             Text("Usage tracking coming soon")
                 .scaledFont(.caption)
@@ -692,7 +692,7 @@ struct PopoverView: View {
 
             Text("\(provider.displayName) doesn't expose rate-limit data yet. We'll add support as soon as it's available.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
@@ -705,7 +705,7 @@ struct PopoverView: View {
             CircularSpinner(size: 24, lineWidth: 3)
             Text("Loading usage data...")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
         }
         .padding(24)
     }
@@ -719,7 +719,7 @@ struct PopoverView: View {
 
             Text(error.localizedDescription)
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
 
             Button(error.isTokenExpired ? "Refresh" : "Check Now") {
@@ -748,7 +748,7 @@ struct PopoverView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
                 Spacer()
 
@@ -862,7 +862,7 @@ struct PopoverView: View {
                         Image(systemName: "ladybug")
                             .scaledFont(.caption)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text("Report Bugs / Feedback")
                             .scaledFont(.caption)
                         Spacer()
@@ -886,7 +886,7 @@ struct PopoverView: View {
                             .scaledFont(.caption)
                             .attentionOnAppear(updaterService.updateAvailable)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text(updaterService.updateAvailable ? "Update Available" : "Check for Updates")
                             .scaledFont(.caption)
                         if updaterService.updateAvailable {
@@ -920,7 +920,7 @@ struct PopoverView: View {
                         Image(systemName: "trash")
                             .scaledFont(.caption)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text("Uninstall Tokenomics…")
                             .scaledFont(.caption)
                         Spacer()
@@ -945,7 +945,7 @@ struct PopoverView: View {
                         Image(systemName: "power")
                             .scaledFont(.caption)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text("Quit Tokenomics")
                             .scaledFont(.caption)
                         Spacer()
@@ -998,7 +998,7 @@ struct PopoverView: View {
 
         Text("Groups ChatGPT chat + Codex CLI (and Gemini chat + CLI) under one brand tab in the popover, with stacked progress sections inside. Affects medium / large widgets and the Pin Tracker dropdown too. Off = today's per-provider layout.")
             .scaledFont(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.bottom, 9)
@@ -1134,7 +1134,7 @@ struct PopoverView: View {
             Image(systemName: icon)
                 .scaledFont(.caption)
                 .frame(width: iconSide, height: iconSide)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
             Text(label)
                 .scaledFont(.caption)
             Spacer()
@@ -1151,14 +1151,14 @@ struct PopoverView: View {
                 Image(systemName: icon)
                     .scaledFont(.caption)
                     .frame(width: iconSide, height: iconSide)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                 Text(label)
                     .scaledFont(.caption)
                 Spacer()
                 if let detail {
                     Text(detail)
                         .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                 }
                 Image(systemName: "chevron.right")
                     .scaledFont(.caption2)
@@ -1183,13 +1183,13 @@ struct PopoverView: View {
                 Image(systemName: icon)
                     .scaledFont(.caption)
                     .frame(width: iconSide, height: iconSide)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
                         .scaledFont(.caption)
                     Text(subtitle)
                         .scaledFont(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                 }
                 Spacer()
             }

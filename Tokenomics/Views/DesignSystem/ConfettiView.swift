@@ -40,10 +40,10 @@ struct ConfettiView: View {
     /// navy background, so cream 50 takes its place.
     private var palette: [Color] {
         scheme == .dark
-            ? [Tokens.Color.brand200, Tokens.Color.brand300, Tokens.Color.brand500,
-               Tokens.Color.cream50, Tokens.Color.cream200, Tokens.Color.successDark]
-            : [Tokens.Color.brand200, Tokens.Color.brand300, Tokens.Color.brand600,
-               Tokens.Color.ink700, Tokens.Color.cream200, Tokens.Color.successLight]
+            ? [Tokens.Color.brand200, Tokens.Color.brand400, Tokens.Color.brand500,
+               Tokens.Color.cream50, Tokens.Color.cream200, Tokens.Color.green300]
+            : [Tokens.Color.brand200, Tokens.Color.brand400, Tokens.Color.brand600,
+               Tokens.Color.ink700, Tokens.Color.cream200, Tokens.Color.green600]
     }
 
     private func draw(_ piece: ConfettiPiece, colors: [Color], center: CGPoint, in context: inout GraphicsContext) {
