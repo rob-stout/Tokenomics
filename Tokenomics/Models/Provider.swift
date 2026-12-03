@@ -103,20 +103,6 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         }
     }
 
-    /// Terminal command to authenticate (CLI-based providers only)
-    var loginCommand: String {
-        switch self {
-        case .claude: return "claude"
-        case .copilot: return "gh auth login"
-        case .cursor: return "open -a Cursor"
-        case .codex: return "codex login"
-        case .gemini: return "gemini login"
-        // Browser-session and API-key providers have no CLI auth
-        case .chatgpt, .geminiConsumer, .stableDiffusion, .midjourney, .leonardo,
-             .runway, .elevenlabs, .suno, .udio, .grok, .perplexity: return ""
-        }
-    }
-
     /// Whether this provider exposes rate-limit / usage data
     var supportsUsageTracking: Bool {
         switch self {
@@ -125,11 +111,10 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         // chatgpt and geminiConsumer data arrives via the NMH bridge (browser-session)
         case .chatgpt, .geminiConsumer: return true
         // Web-companion readers via NMH bridge
-        case .midjourney, .grok, .perplexity, .leonardo: return true
-        // When flipping any of these to `true`, update docs/PRIVACY.md —
-        // the placeholder note currently tells users Tokenomics makes no
-        // network calls or credential reads for these providers.
-        case .suno, .udio: return false
+        case .midjourney, .grok, .perplexity, .leonardo, .suno, .udio: return true
+        // If a provider is ever flipped back to a placeholder, update
+        // docs/PRIVACY.md. (.suno and .udio are read by the browser extension;
+        // PRIVACY.md describes both.)
         }
     }
 
@@ -146,22 +131,6 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         default: return false
         }
     }
-
-    /// Install command for CLI-based providers
-    var installCommand: String {
-        switch self {
-        case .claude: return "npm install -g @anthropic-ai/claude-code"
-        case .copilot: return "brew install gh"
-        case .cursor: return "brew install --cask cursor"
-        case .codex: return "npm install -g @openai/codex"
-        case .gemini: return "npm install -g @google/gemini-cli"
-        // Browser-session and API-key providers don't need installation
-        case .chatgpt, .geminiConsumer, .stableDiffusion, .midjourney, .leonardo,
-             .runway, .elevenlabs, .suno, .udio, .grok, .perplexity: return ""
-        }
-    }
-
-
 }
 
 // MARK: - Provider Categories
@@ -194,45 +163,52 @@ extension ProviderId {
     var hasAPI: Bool {
         // geminiConsumer data comes via the NMH bridge — counts as "has API"
         // for the purposes of showing the setup CTA in the chooser.
-        switch self {
-        case .suno, .udio: return false
-        default: return true
-        }
+        // Every provider now has a data path (.suno and .udio via the extension).
+        return true
     }
 
-    /// Subtitle clarifying what this row actually tracks. Anthropic's row covers the
-    /// full subscription pool; Codex/Gemini rows are scoped to their CLI tool only
-    /// (chat/image/video usage on those platforms is a separate quota with no public
-    /// read API).
+    /// One plain line on what this AI does and what's tracked, shown under the name
+    /// in onboarding and Connections. Same-brand pools (Codex CLI vs ChatGPT, Gemini CLI
+    /// vs the Gemini app) are separate quotas, so their lines say which is which.
     var scopeDescription: String? {
         switch self {
-        case .claude: return "Claude · Claude Code"
-        case .chatgpt: return "ChatGPT · via browser session"
-        case .geminiConsumer: return "Gemini · via browser session"
-        case .codex: return "Codex CLI"
-        case .gemini: return "Gemini CLI"
-        case .stableDiffusion: return "Stable Diffusion · Stable Image · Stable Video"
-        case .grok: return "Grok · via browser session"
-        case .perplexity: return "Perplexity · via browser session"
-        case .leonardo: return "Leonardo · via browser session"
-        default: return nil
+        case .claude: return "Chats and Claude Code share these limits"
+        case .chatgpt: return "Chats on chatgpt.com"
+        case .geminiConsumer: return "Chats on gemini.google.com"
+        case .codex: return "OpenAI's coding agent, in Terminal"
+        case .gemini: return "Google's coding agent, in Terminal"
+        case .copilot: return "Coding assistant in your editor"
+        case .cursor: return "AI code editor"
+        case .stableDiffusion: return "Image and video generation credits"
+        case .midjourney: return "Image generation (Fast hours)"
+        case .runway: return "Video generation credits"
+        case .elevenlabs: return "Voice generation credits"
+        case .grok: return "Chats on grok.com"
+        case .perplexity: return "Pro searches and research"
+        case .leonardo: return "Image generation credits"
+        case .suno, .udio: return "Music generation credits"
         }
     }
 
-    /// Anchor fragment that deep-links to the matching section of trytokenomics.com/setup.html
+    /// Anchor fragment for a section id on trytokenomics.com/setup. The ids are
+    /// owned by the website; keep this in sync with the setup page.
     var setupGuideAnchor: String {
         switch self {
-        case .claude: return "#anthropic"
-        case .chatgpt: return "#chatgpt"
-        case .geminiConsumer: return "#google"
-        case .codex: return "#openai"
-        case .gemini: return "#google"
+        case .claude: return "#claude"
+        case .codex: return "#codex"
+        case .gemini: return "#gemini-cli"
         case .copilot: return "#copilot"
         case .cursor: return "#cursor"
-        case .stableDiffusion, .runway, .elevenlabs: return "#api-key"
-        case .midjourney, .grok, .perplexity, .leonardo: return "#browser-extension"
-        case .suno, .udio: return ""
+        case .stableDiffusion, .runway: return "#api-keys"
+        // Web-only tools (and ElevenLabs, read via the browser) share one section.
+        case .chatgpt, .geminiConsumer, .elevenlabs,
+             .midjourney, .grok, .perplexity, .leonardo, .suno, .udio: return "#browser-extension"
         }
+    }
+
+    /// Extensionless URL — the .html form redirects and can drop the fragment.
+    var setupGuideURL: URL {
+        URL(string: "https://trytokenomics.com/setup\(setupGuideAnchor)")!
     }
 
     /// Whether this provider authenticates via an API key stored in Keychain
@@ -534,6 +510,42 @@ struct ProviderUsageSnapshot: Codable, Sendable {
     let planLabel: String
     let extraUsage: ExtraUsage?
     let creditsBalance: String?
+    /// When the numbers were read. Nil for the Mac's own live reads; set for readings
+    /// relayed by the browser extension, which can be older than "now" (browser closed,
+    /// tab idle). Drives the popover's "Last read 3h ago" note and notification gating.
+    let capturedAt: Date?
+    /// True when the extension derived the numbers from a local counter rather than
+    /// the provider's usage endpoint (ChatGPT fallback). Nil = not applicable / exact.
+    let estimated: Bool?
+    /// Extra bars shown under the two main ones, relayed from the browser extension
+    /// (Perplexity Deep Research, Claude per-model weekly limits). Nil for most pools.
+    let extraWindows: [WindowUsage]?
+    /// Pay-as-you-go balance relayed from the extension (Perplexity / Claude usage credits).
+    let usageCredits: BridgeCredits?
+
+    /// Optional trailing fields default to nil so every existing call site (and every
+    /// cached/widget JSON written before these fields existed) keeps working.
+    init(
+        shortWindow: WindowUsage,
+        longWindow: WindowUsage?,
+        planLabel: String,
+        extraUsage: ExtraUsage?,
+        creditsBalance: String?,
+        capturedAt: Date? = nil,
+        estimated: Bool? = nil,
+        extraWindows: [WindowUsage]? = nil,
+        usageCredits: BridgeCredits? = nil
+    ) {
+        self.shortWindow = shortWindow
+        self.longWindow = longWindow
+        self.planLabel = planLabel
+        self.extraUsage = extraUsage
+        self.creditsBalance = creditsBalance
+        self.capturedAt = capturedAt
+        self.estimated = estimated
+        self.extraWindows = extraWindows
+        self.usageCredits = usageCredits
+    }
 }
 
 /// A single usage window (e.g. 5-hour or 7-day)
@@ -543,13 +555,19 @@ struct WindowUsage: Codable, Sendable {
     let resetsAt: Date
     let windowDuration: TimeInterval
     let sublabelOverride: String?
+    /// When true, the sublabel shows the override AND a live reset countdown
+    /// ("3 / 1,500 credits used · resets in 9h 40m"). Off by default because some
+    /// overrides already describe the reset, and some reset dates are only estimates.
+    let showsResetWithOverride: Bool?
 
-    init(label: String, utilization: Double, resetsAt: Date, windowDuration: TimeInterval, sublabelOverride: String? = nil) {
+    init(label: String, utilization: Double, resetsAt: Date, windowDuration: TimeInterval,
+         sublabelOverride: String? = nil, showsResetWithOverride: Bool? = nil) {
         self.label = label
         self.utilization = utilization
         self.resetsAt = resetsAt
         self.windowDuration = windowDuration
         self.sublabelOverride = sublabelOverride
+        self.showsResetWithOverride = showsResetWithOverride
     }
 
     /// Pace: how far through the window we are (0–1).
@@ -572,7 +590,12 @@ struct WindowUsage: Codable, Sendable {
 
     /// Formatted time remaining until reset
     var timeUntilReset: String {
-        if let override = sublabelOverride { return override }
+        if let override = sublabelOverride {
+            guard showsResetWithOverride == true, resetsAt != .distantFuture else { return override }
+            let reset = WindowUsage(label: label, utilization: utilization, resetsAt: resetsAt,
+                                    windowDuration: windowDuration).timeUntilReset
+            return "\(override) · \(reset.prefix(1).lowercased())\(reset.dropFirst())"
+        }
 
         let interval = resetsAt.timeIntervalSinceNow
         guard interval > 0 else { return "Resetting now" }
@@ -587,8 +610,10 @@ struct WindowUsage: Codable, Sendable {
             } else if calendar.isDateInTomorrow(resetsAt) {
                 return "Resets tomorrow"
             } else {
+                // A weekday only names a day within the coming week; a monthly window
+                // 20 days out would otherwise read "Resets Sunday".
                 let formatter = DateFormatter()
-                formatter.dateFormat = "EEEE"
+                formatter.setLocalizedDateFormatFromTemplate(hours < 6 * 24 ? "EEEE" : "MMM d")
                 return "Resets \(formatter.string(from: resetsAt))"
             }
         } else if hours > 0 {

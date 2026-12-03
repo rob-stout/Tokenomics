@@ -114,6 +114,30 @@ async function grabAndSend(): Promise<void> {
   }
 }
 
+/**
+ * Refresh soon after a generation instead of waiting for the 10-minute poll.
+ * Resource-timing entries are shared with the isolated world, so we can see
+ * the page's own generation requests finish without touching them. ElevenLabs
+ * usually posts the charge within seconds, but live (2026-11-27) a generation
+ * that also started a new billing month read 0 at +8s and 572 later, so read
+ * again at +45s. Sending the token makes the service worker poll right away.
+ */
+// Any generation endpoint. The text-to-speech page moved from /v1/text-to-speech
+// to /v1/text-to-dialogue/stream (seen 2026-11-30), so match the families, not names.
+const GENERATION_URL = /elevenlabs\.io\/v1\/(text-to-[a-z-]+|speech-to-[a-z-]+|sound-generation|music|voice-generation|audio-isolation|dubbing)\b/;
+// The charge reaches the balance 40-60s+ after the request (seen 2026-11-30), so keep checking.
+const AFTER_GENERATION_MS = [10_000, 60_000, 120_000];
+let generationTimers: number[] = [];
+try {
+  new PerformanceObserver((list) => {
+    if (!list.getEntries().some((e) => GENERATION_URL.test(e.name))) return;
+    generationTimers.forEach((t) => window.clearTimeout(t));
+    generationTimers = AFTER_GENERATION_MS.map((ms) => window.setTimeout(() => void grabAndSend(), ms));
+  }).observe({ type: 'resource', buffered: false });
+} catch {
+  // PerformanceObserver unavailable — the periodic poll still covers it.
+}
+
 // Initial grab + periodic refresh to catch token renewals.
 void grabAndSend();
 const timerId = window.setInterval(() => void grabAndSend(), POLL_INTERVAL_MS);

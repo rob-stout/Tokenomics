@@ -155,9 +155,34 @@ body {
 [data-theme='dark'] .toggle-row__icon--cursor    { background-image: url(../icons/providers/Cursor-white.svg); }
 [data-theme='dark'] .toggle-row__icon--midjourney { background-image: url(../icons/providers/midjourney-white.svg); }
 
+.toggle-row__icon--chatgpt { background-image: url(../icons/providers/Codex-d.blue.svg); }
+.toggle-row__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-d.blue.svg); }
+.toggle-row__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-d.blue.svg); }
+.toggle-row__icon--grok { background-image: url(../icons/providers/grok-d.blue.svg); }
+.toggle-row__icon--perplexity { background-image: url(../icons/providers/perplexity-d.blue.svg); }
+.toggle-row__icon--leonardo { background-image: url(../icons/providers/leonardo-d.blue.svg); }
+.toggle-row__icon--suno { background-image: url(../icons/providers/suno-d.blue.svg); }
+.toggle-row__icon--udio { background-image: url(../icons/providers/udio-d.blue.svg); }
+
+[data-theme='dark'] .toggle-row__icon--chatgpt { background-image: url(../icons/providers/Codex-white.svg); }
+[data-theme='dark'] .toggle-row__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-white.svg); }
+[data-theme='dark'] .toggle-row__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-white.svg); }
+[data-theme='dark'] .toggle-row__icon--grok { background-image: url(../icons/providers/grok-white.svg); }
+[data-theme='dark'] .toggle-row__icon--perplexity { background-image: url(../icons/providers/perplexity-white.svg); }
+[data-theme='dark'] .toggle-row__icon--leonardo { background-image: url(../icons/providers/leonardo-white.svg); }
+[data-theme='dark'] .toggle-row__icon--suno { background-image: url(../icons/providers/suno-white.svg); }
+[data-theme='dark'] .toggle-row__icon--udio { background-image: url(../icons/providers/udio-white.svg); }
+
+/* Site-name mode hides every vendor logo on the options page too. */
+[data-labels='text'] .toggle-row__icon,
+[data-labels='text'] .options-section__icon--chatgpt {
+  display: none;
+}
+
 /* ── Toggle group ────────────────────────────────────────── */
 
 .toggle-group {
+  position: relative; /* rows measure offsetTop from here while dragging */
   display: flex;
   flex-direction: column;
   gap: 0;
@@ -442,3 +467,99 @@ body {
 .options-section__danger:hover {
   background: var(--surface-2);
 }
+
+/* ── API key rows (ElevenLabs, Leonardo) ─────────────────── */
+
+.options-section__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-d.blue.svg); }
+.options-section__icon--leonardo   { background-image: url(../icons/providers/leonardo-d.blue.svg); }
+[data-theme='dark'] .options-section__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-white.svg); }
+[data-theme='dark'] .options-section__icon--leonardo   { background-image: url(../icons/providers/leonardo-white.svg); }
+
+.key-row {
+  display: flex;
+  gap: var(--s-2);
+  align-items: center;
+}
+
+.key-row__input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px var(--s-3);
+  font: inherit;
+  font-size: 13px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-xs);
+}
+
+.key-row__input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.key-row__button {
+  padding: 6px var(--s-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.key-row__button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.key-row__button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.key-row__status {
+  margin: var(--s-2) 0 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.key-row__status--ok    { color: var(--success); }
+.key-row__status--error { color: var(--danger); }
+
+/* ── Tab reordering (same list as visibility) ────────────── */
+
+.toggle-row--sortable {
+  position: relative;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  background: var(--surface);
+  transition: transform 180ms var(--ease);
+}
+
+.toggle-row.toggle-row--dragging {
+  z-index: 1;
+  background: var(--surface);
+  cursor: grabbing;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.order-handle {
+  flex-shrink: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-subtle);
+  font: inherit;
+  cursor: inherit;
+}
+
+.order-handle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--r-sm);
+}
+
+

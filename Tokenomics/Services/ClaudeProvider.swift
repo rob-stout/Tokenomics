@@ -181,7 +181,24 @@ actor ClaudeProvider: UsageProvider {
             ),
             planLabel: data.inferredPlan.rawValue,
             extraUsage: data.extraUsage,
-            creditsBalance: nil
+            creditsBalance: nil,
+            extraWindows: Self.scopedWeeklyWindows(data.limits)
         )
+    }
+
+    /// Per-model weekly caps ("Fable Weekly"), drawn under the main bars like the
+    /// browser extension does. Nil when the response has none.
+    static func scopedWeeklyWindows(_ limits: [UsageLimit]?) -> [WindowUsage]? {
+        let windows = (limits ?? []).filter { $0.kind == "weekly_scoped" }.map { limit in
+            let name = limit.scope?.model?.displayName?.trimmingCharacters(in: .whitespaces) ?? ""
+            return WindowUsage(
+                label: name.isEmpty ? "Model Weekly" : "\(name) Weekly",
+                utilization: limit.percent ?? 0,
+                resetsAt: limit.resetsAt ?? .distantFuture,
+                windowDuration: 7 * 24 * 3600,
+                sublabelOverride: limit.resetsAt == nil ? "No usage yet" : nil
+            )
+        }
+        return windows.isEmpty ? nil : windows
     }
 }

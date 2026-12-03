@@ -56,8 +56,8 @@ final class CodexProviderParsingTests: XCTestCase {
 
         let event = try JSONDecoder().decode(SessionEventMirror.self, from: jsonLine)
         let limits = try XCTUnwrap(event.payload.rateLimits)
-        XCTAssertEqual(limits.primary.usedPercent, 42.5, accuracy: 0.001)
-        XCTAssertEqual(limits.primary.windowMinutes, 300)
+        XCTAssertEqual(try XCTUnwrap(limits.primary).usedPercent, 42.5, accuracy: 0.001)
+        XCTAssertEqual(limits.primary?.windowMinutes, 300)
         XCTAssertEqual(limits.planType, "pro")
         XCTAssertEqual(limits.credits?.balance, "$12.34")
         XCTAssertTrue(limits.credits?.hasCredits == true)
@@ -118,31 +118,51 @@ final class CodexProviderParsingTests: XCTestCase {
 
         // Must not throw — extra fields are ignored by Swift's Decodable
         let event = try JSONDecoder().decode(SessionEventMirror.self, from: jsonLine)
-        let usedPercent = try XCTUnwrap(event.payload.rateLimits?.primary.usedPercent)
+        let usedPercent = try XCTUnwrap(event.payload.rateLimits?.primary?.usedPercent)
         XCTAssertEqual(usedPercent, 55.0, accuracy: 0.001)
     }
 
-    /// Regression: API shape changed — rate_limits missing the secondary window
-    func testCodexRateLimits_missingSecondaryWindow_decodesOrThrows() {
-        let jsonLine = """
-        {"type":"event_msg","payload":{"rate_limits":{"primary":{"used_percent":30.0,"window_minutes":300,"resets_at":1750000000.0}}}}
-        """.data(using: .utf8)!
-
-        struct SessionEventMirror: Decodable {
-            struct Payload: Decodable {
-                let rateLimits: CodexRateLimits?
-                enum CodingKeys: String, CodingKey { case rateLimits = "rate_limits" }
-            }
-            let payload: Payload
+    /// Pro plans can drop the 5-hour window: primary is weekly, secondary absent or null.
+    func testCodexRateLimits_missingOrNullSecondary_decodes() throws {
+        for body in [
+            #"{"primary":{"used_percent":30.0,"window_minutes":10080,"resets_at":1750000000.0}}"#,
+            #"{"primary":{"used_percent":30.0,"window_minutes":10080,"resets_at":1750000000.0},"secondary":null}"#
+        ] {
+            let limits = try JSONDecoder().decode(CodexRateLimits.self, from: Data(body.utf8))
+            XCTAssertNil(limits.secondary)
+            let windows = CodexProvider.orderedWindows(limits)
+            XCTAssertEqual(windows.count, 1)
+            XCTAssertEqual(CodexProvider.windowLabel(minutes: windows[0].windowMinutes), "Weekly")
         }
+    }
 
-        // CodexRateLimits has non-optional `secondary` — missing it throws.
-        // This is the "API shape changed" regression: test documents the current
-        // behavior so any future change to make secondary optional is visible.
-        XCTAssertThrowsError(
-            try JSONDecoder().decode(SessionEventMirror.self, from: jsonLine),
-            "Codex rate_limits missing secondary must throw (struct has non-optional secondary)"
-        )
+    /// A main-limit event with both windows null is windowless; the scan must keep looking.
+    func testCodexRateLimits_bothWindowsNull_hasNoWindow() throws {
+        let empty = try JSONDecoder().decode(CodexRateLimits.self, from: Data(#"{"limit_id":"codex","primary":null,"secondary":null,"plan_type":"pro"}"#.utf8))
+        XCTAssertFalse(empty.hasWindow)
+        XCTAssertTrue(empty.isMainLimit)
+        let full = try JSONDecoder().decode(CodexRateLimits.self, from: Data(#"{"primary":{"used_percent":1,"window_minutes":300,"resets_at":1}}"#.utf8))
+        XCTAssertTrue(full.hasWindow)
+    }
+
+    /// Windows classify by window_minutes, not slot: session (< 1 day) first.
+    func testCodexWindows_classifiedByMinutes_notSlot() throws {
+        let body = #"{"primary":{"used_percent":80,"window_minutes":10080,"resets_at":1750000000},"secondary":{"used_percent":10,"window_minutes":300,"resets_at":1740000000}}"#
+        let limits = try JSONDecoder().decode(CodexRateLimits.self, from: Data(body.utf8))
+        let windows = CodexProvider.orderedWindows(limits)
+        XCTAssertEqual(windows.map(\.windowMinutes), [300, 10080])
+    }
+
+    /// Model-specific limits (limit_id "codex_bengalfox") never drive the main windows.
+    func testCodexLimitId_modelSpecificIsNotMainLimit() throws {
+        func limits(_ id: String?) throws -> CodexRateLimits {
+            let idField = id.map { #""limit_id":"\#($0)","# } ?? ""
+            let body = "{\(idField)\"primary\":{\"used_percent\":1,\"window_minutes\":300,\"resets_at\":1}}"
+            return try JSONDecoder().decode(CodexRateLimits.self, from: Data(body.utf8))
+        }
+        XCTAssertTrue(try limits("codex").isMainLimit)
+        XCTAssertTrue(try limits(nil).isMainLimit)
+        XCTAssertFalse(try limits("codex_bengalfox").isMainLimit)
     }
 
     /// Plan inference: unlimited credits → Pro
@@ -463,7 +483,8 @@ final class GeminiPlanTests: XCTestCase {
         let plan = GeminiPlan.free
         XCTAssertEqual(plan.dailyLimit, 1000)
         XCTAssertEqual(plan.dailyTokenBudget, 2_000_000)
-        XCTAssertEqual(plan.displayLabel, "Free")
+        XCTAssertEqual(plan.displayLabel, "Free (ended)")
+        XCTAssertTrue(plan.pickerLabel.contains("ended June 2026"))
     }
 
     func testGeminiPlan_standard_limitsAreCorrect() {
@@ -471,6 +492,7 @@ final class GeminiPlanTests: XCTestCase {
         XCTAssertEqual(plan.dailyLimit, 1500)
         XCTAssertEqual(plan.dailyTokenBudget, 3_000_000)
         XCTAssertEqual(plan.displayLabel, "Standard")
+        XCTAssertEqual(plan.pickerLabel, "Code Assist Standard")
     }
 
     func testGeminiPlan_enterprise_limitsAreCorrect() {
@@ -564,5 +586,67 @@ final class GeminiPlanTests: XCTestCase {
         let session = try fixedDecoder.decode(SessionMirror.self, from: data)
         let message = try XCTUnwrap(session.messages.first)
         XCTAssertEqual(message.totalTokens, 0)
+    }
+}
+
+// MARK: - gh device-code output
+
+/// Real `gh auth login --web` output when run without a TTY: the code and the URL are
+/// on separate lines, and gh does not wait for Enter (that prompt only exists when
+/// stdin/stdout are terminals). Format from cli/cli internal/authflow/flow.go.
+final class GhDeviceCodeParsingTests: XCTestCase {
+
+    func testCodeLineThenURLLine_pairsCodeWithURL() {
+        let scanner = DeviceCodeScanner()
+        XCTAssertNil(scanner.scan("! First copy your one-time code: 1A2B-3C4D"))
+        let event = scanner.scan("Open this URL to continue in your web browser: https://github.com/login/device")
+        guard case .deviceCode(let url, let code)? = event else { return XCTFail("expected deviceCode, got \(String(describing: event))") }
+        XCTAssertEqual(url.absoluteString, "https://github.com/login/device")
+        XCTAssertEqual(code, "1A2B-3C4D")
+    }
+
+    func testInteractiveStyleOutput_stillFindsCodeAndURL() {
+        let scanner = DeviceCodeScanner()
+        XCTAssertNil(scanner.scan("! First copy your one-time code: WXYZ-9876"))
+        let event = scanner.scan("Press Enter to open https://github.com/login/device in your browser... ")
+        guard case .deviceCode(_, let code)? = event else { return XCTFail("expected deviceCode") }
+        XCTAssertEqual(code, "WXYZ-9876")
+    }
+
+    func testURLAndCodeOnSameLine_stillWorks() {
+        let scanner = DeviceCodeScanner()
+        let event = scanner.scan("Visit https://example.com/device and enter ABCD-1234")
+        guard case .deviceCode(_, let code)? = event else { return XCTFail("expected deviceCode") }
+        XCTAssertEqual(code, "ABCD-1234")
+    }
+
+    func testCodeIsUsedOnce() {
+        let scanner = DeviceCodeScanner()
+        _ = scanner.scan("! First copy your one-time code: 1A2B-3C4D")
+        _ = scanner.scan("Open this URL to continue in your web browser: https://github.com/login/device")
+        guard case .deviceCode(_, let code)? = scanner.scan("Open this URL: https://github.com/login/device") else {
+            return XCTFail("expected deviceCode")
+        }
+        XCTAssertNil(code)
+    }
+
+    func testUnrelatedLines_produceNothing() {
+        let scanner = DeviceCodeScanner()
+        XCTAssertNil(scanner.scan("- Authenticating to github.com"))
+        XCTAssertNil(scanner.scan("✓ Authentication complete."))
+    }
+}
+
+
+final class CodexWindowLabelTests: XCTestCase {
+    func testKnownWindows() {
+        XCTAssertEqual(CodexProvider.windowLabel(minutes: 300), "5-Hour Window")
+        XCTAssertEqual(CodexProvider.windowLabel(minutes: 10_080), "Weekly")
+        XCTAssertEqual(CodexProvider.windowLabel(minutes: 43_200), "Monthly")
+    }
+
+    func testUnknownWindows_deriveFromLength() {
+        XCTAssertEqual(CodexProvider.windowLabel(minutes: 120), "2-Hour Window")
+        XCTAssertEqual(CodexProvider.windowLabel(minutes: 4_320), "3-Day Window")
     }
 }

@@ -32,7 +32,25 @@ actor GeminiProvider: UsageProvider {
         }
 
         let plan = SettingsService.geminiPlan ?? .free
+        // Google stopped serving personal logins in Gemini CLI on 2026-06-18. A Google
+        // sign-in with no Code Assist plan chosen here is almost certainly one of those:
+        // say so instead of drawing 0% bars against daily limits that no longer exist.
+        // (Code Assist Standard/Enterprise also sign in with Google, so a chosen paid plan wins.)
+        if plan == .free, Self.isPersonalGoogleLogin(settingsFile: authFile.deletingLastPathComponent().appendingPathComponent("settings.json")) {
+            return .unavailable(reason: "Personal Google accounts no longer work with Gemini CLI")
+        }
         return .connected(plan: plan.displayLabel)
+    }
+
+    /// True when ~/.gemini/settings.json says the CLI signs in with a personal Google account.
+    nonisolated static func isPersonalGoogleLogin(settingsFile: URL) -> Bool {
+        guard let data = try? Data(contentsOf: settingsFile),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        let security = json["security"] as? [String: Any]
+        let auth = security?["auth"] as? [String: Any]
+        // Older CLI versions kept it at the top level.
+        let selected = (auth?["selectedType"] as? String) ?? (json["selectedAuthType"] as? String)
+        return selected == "oauth-personal"
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
@@ -77,7 +95,10 @@ actor GeminiProvider: UsageProvider {
             ),
             planLabel: plan.displayLabel,
             extraUsage: nil,
-            creditsBalance: nil
+            creditsBalance: nil,
+            // Counted from local session files against assumed plan limits — not
+            // a figure Google reports.
+            estimated: true
         )
     }
 

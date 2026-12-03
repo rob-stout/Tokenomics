@@ -124,6 +124,7 @@ actor CodexProvider: UsageProvider {
 
         var tokenCount: CodexTokenCount?
         var rateLimits: CodexRateLimits?
+        var windowlessFallback: CodexRateLimits?
 
         for line in lines {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
@@ -146,7 +147,17 @@ actor CodexProvider: UsageProvider {
                 if let lineData = trimmed.data(using: .utf8) {
                     do {
                         let event = try decoder.decode(CodexSessionEvent.self, from: lineData)
-                        rateLimits = event.rateLimits
+                        // Model-specific limits (e.g. limit_id "codex_bengalfox") sit next to
+                        // the main one and must not drive the main windows.
+                        // A windowless event (both null) must not end the backward scan; keep
+                        // it only as a fallback for plan_type / credits.
+                        if let candidate = event.rateLimits, candidate.isMainLimit {
+                            if candidate.hasWindow {
+                                rateLimits = candidate
+                            } else if windowlessFallback == nil {
+                                windowlessFallback = candidate
+                            }
+                        }
                     } catch {
                         Self.log.error("Failed to decode rate_limits line in \(url.lastPathComponent): \(error.localizedDescription)")
                     }
@@ -156,6 +167,8 @@ actor CodexProvider: UsageProvider {
             // Found both — stop scanning
             if tokenCount != nil && rateLimits != nil { break }
         }
+
+        rateLimits = rateLimits ?? windowlessFallback
 
         // Need at least one source of data
         guard tokenCount != nil || rateLimits != nil else { return nil }
@@ -175,16 +188,55 @@ actor CodexProvider: UsageProvider {
         return commonPaths.contains { FileManager.default.fileExists(atPath: $0) }
     }
 
+    /// Pro plans have no 5-hour window, so the primary window can be weekly.
+    /// Name the window from its real length instead of assuming 5 hours.
+    nonisolated static func windowLabel(minutes: Int) -> String {
+        func near(_ target: Int) -> Bool {
+            abs(Double(minutes - target)) <= Double(target) * 0.05
+        }
+        if near(300) { return "5-Hour Window" }
+        if near(10_080) { return "Weekly" }
+        if near(43_200) { return "Monthly" }
+        if minutes >= 1_440 {
+            let days = Int((Double(minutes) / 1_440).rounded())
+            return "\(days)-Day Window"
+        }
+        let hours = max(1, Int((Double(minutes) / 60).rounded()))
+        return "\(hours)-Hour Window"
+    }
+
+    /// Windows ordered session-first, classified by `window_minutes` (< 1 day = session)
+    /// rather than by slot: Pro plans can send the weekly window as `primary` with
+    /// `secondary` null.
+    nonisolated static func orderedWindows(_ limits: CodexRateLimits?) -> [CodexRateLimitWindow] {
+        let windows = [limits?.primary, limits?.secondary].compactMap { $0 }
+        guard let sessionIndex = windows.firstIndex(where: { $0.windowMinutes < 1440 }) else { return windows }
+        return [windows[sessionIndex]] + windows.enumerated().filter { $0.offset != sessionIndex }.map(\.element)
+    }
+
+    /// One bar from a session-file window. Codex only writes these during a session, so
+    /// the last file can be weeks old: once its reset has passed, that window has started
+    /// over and the old percentage is wrong. Show it empty instead of, say, a stuck 86%.
+    nonisolated static func window(_ w: CodexRateLimitWindow, now: Date) -> WindowUsage {
+        let resetsAt = Date(timeIntervalSince1970: w.resetsAt)
+        let expired = resetsAt <= now
+        return WindowUsage(
+            label: windowLabel(minutes: w.windowMinutes),
+            utilization: expired ? 0 : w.usedPercent,
+            resetsAt: expired ? .distantFuture : resetsAt,
+            windowDuration: Double(w.windowMinutes) * 60,
+            sublabelOverride: expired ? "No recent Codex session" : nil
+        )
+    }
+
     private func mapToSnapshot(_ data: SessionData) -> ProviderUsageSnapshot {
-        // Primary bar: 5-hour rate limit (drives menu bar % and inner ring)
+        let windows = Self.orderedWindows(data.rateLimits)
+
+        // Primary bar (drives menu bar % and inner ring): the session window when
+        // there is one, otherwise whatever single window the plan reports.
         let shortWindow: WindowUsage
-        if let primary = data.rateLimits?.primary {
-            shortWindow = WindowUsage(
-                label: "5-Hour Window",
-                utilization: primary.usedPercent,
-                resetsAt: Date(timeIntervalSince1970: primary.resetsAt),
-                windowDuration: Double(primary.windowMinutes) * 60
-            )
+        if let primary = windows.first {
+            shortWindow = Self.window(primary, now: Date())
         } else {
             // No session data yet — .distantFuture is only a pace sentinel; without
             // an override timeUntilReset would format it as a real calendar date.
@@ -197,19 +249,12 @@ actor CodexProvider: UsageProvider {
             )
         }
 
-        // Secondary bar: weekly rate limit. Parallels Claude's 7-Day window and
-        // ChatGPT's Weekly budget so every coding tool tells a consistent
-        // "5-hour + weekly" story. (`secondary` is OpenAI's weekly cap; it was
-        // previously decoded but never surfaced — the slot showed context-window
-        // tokens instead.)
+        // Secondary bar: the remaining (weekly) window, so every coding tool tells a
+        // consistent "5-hour + weekly" story.
         let longWindow: WindowUsage?
-        if let secondary = data.rateLimits?.secondary {
-            longWindow = WindowUsage(
-                label: "Weekly",
-                utilization: secondary.usedPercent,
-                resetsAt: Date(timeIntervalSince1970: secondary.resetsAt),
-                windowDuration: Double(secondary.windowMinutes) * 60
-            )
+        if windows.count > 1 {
+            let secondary = windows[1]
+            longWindow = Self.window(secondary, now: Date())
         } else {
             longWindow = nil
         }
@@ -338,14 +383,22 @@ private struct CodexSessionEvent: Decodable {
 }
 
 struct CodexRateLimits: Decodable, Sendable {
-    let primary: CodexRateLimitWindow
-    let secondary: CodexRateLimitWindow
+    let primary: CodexRateLimitWindow?
+    let secondary: CodexRateLimitWindow?
     let credits: CodexCredits?
     let planType: String?
+    /// "codex" for the main limit; model-specific limits carry their own id.
+    var limitId: String?
+
+    /// Nil/absent id (older Codex versions) counts as the main limit.
+    var isMainLimit: Bool { limitId == nil || limitId == "codex" }
+
+    var hasWindow: Bool { primary != nil || secondary != nil }
 
     enum CodingKeys: String, CodingKey {
         case primary, secondary, credits
         case planType = "plan_type"
+        case limitId = "limit_id"
     }
 }
 

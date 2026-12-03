@@ -2,7 +2,8 @@ import browser from 'webextension-polyfill';
 import type { ChatGPTMessageEvent, ChatGPTPlan } from './chatgpt';
 import type { PerplexityCaps } from './perplexity';
 import { isProviderId, type ProviderId } from './types';
-import type { AuthState, BackoffState, ProviderUsageSnapshot } from './snapshot';
+import type { AuthState, BackoffState, CachedValue, ProviderUsageSnapshot } from './snapshot';
+import type { RenewalState } from './renewal';
 
 const KEYS = {
   selectedTab: 'selectedTab',
@@ -37,6 +38,7 @@ const KEYS = {
   // remaining-only with no totals and no plan field, so the cap is the max
   // remaining ever observed).
   perplexityCaps: 'perplexityCaps',
+  planCache: 'planCache',
   // Leonardo
   leonardoSnapshot: 'leonardoSnapshot',
   leonardoAuth: 'leonardoAuth',
@@ -44,6 +46,23 @@ const KEYS = {
   // Leonardo Cognito credentials (from leonardo-grab content script)
   leonardoIdToken: 'leonardoIdToken',
   leonardoUserSub: 'leonardoUserSub',
+  // User-pasted API keys (optional). When set, the matching reader uses the
+  // vendor's official endpoint and the captured site token is deleted.
+  // Never read by bridge.ts — keys stay in the browser.
+  elevenLabsApiKey: 'elevenLabsApiKey',
+  leonardoApiKey: 'leonardoApiKey',
+  leonardoRenewal: 'leonardoRenewal',
+  sunoRenewal: 'sunoRenewal',
+  // Suno (snapshot only — fetched in-page by suno-watch; no token is ever stored)
+  sunoSnapshot: 'sunoSnapshot',
+  // Udio (cookie-auth SW poll, like Grok)
+  udioSnapshot: 'udioSnapshot',
+  udioAuth: 'udioAuth',
+  udioBackoff: 'udioBackoff',
+  // UI preference: show site names instead of vendor logos
+  showSiteNames: 'showSiteNames',
+  // UI preference: one tab per company (ChatGPT + Codex, Gemini + Gemini CLI)
+  groupByCompany: 'groupByCompany',
 } as const;
 
 const ORG_ID_TTL_MS = 24 * 60 * 60 * 1000;
@@ -51,6 +70,9 @@ const ORG_ID_TTL_MS = 24 * 60 * 60 * 1000;
 interface CachedOrgId {
   value: string;
   expiresAt: number;
+  /** Plan label for the cached org ('' = unknown). Absent on entries written
+   *  before 1.1.3, which are treated as a cache miss so the plan gets filled in. */
+  plan?: string;
 }
 
 // ── selectedTab ─────────────────────────────────────────────
@@ -62,7 +84,9 @@ interface CachedOrgId {
 // Bump CONSENT_VERSION whenever the disclosure's substance changes — users
 // who agreed to an older version are asked again.
 
-export const CONSENT_VERSION = 1;
+// v2: added Suno (in-page read of suno.com's session cookie), Udio, and
+// user-pasted API keys for ElevenLabs / Leonardo. Neither shipped before v2.
+export const CONSENT_VERSION = 2;
 
 export async function hasConsent(): Promise<boolean> {
   const result = await browser.storage.local.get(KEYS.consent);
@@ -109,17 +133,26 @@ export async function setPinnedProvider(provider: ProviderId | null): Promise<vo
 
 // ── Claude org id cache (24h TTL) ───────────────────────────
 
-export async function getCachedOrgId(): Promise<string | null> {
-  const result = await browser.storage.local.get(KEYS.claudeOrgId);
-  const raw = result[KEYS.claudeOrgId] as CachedOrgId | undefined;
-  if (!raw || typeof raw.value !== 'string') return null;
-  if (Date.now() > raw.expiresAt) return null;
-  return raw.value;
+export interface CachedClaudeOrg {
+  id: string;
+  plan: string;
 }
 
-export async function setCachedOrgId(value: string): Promise<void> {
-  const cached: CachedOrgId = { value, expiresAt: Date.now() + ORG_ID_TTL_MS };
+export async function getCachedOrg(): Promise<CachedClaudeOrg | null> {
+  const result = await browser.storage.local.get(KEYS.claudeOrgId);
+  const raw = result[KEYS.claudeOrgId] as CachedOrgId | undefined;
+  if (!raw || typeof raw.value !== 'string' || typeof raw.plan !== 'string') return null;
+  if (Date.now() > raw.expiresAt) return null;
+  return { id: raw.value, plan: raw.plan };
+}
+
+export async function setCachedOrg(org: CachedClaudeOrg): Promise<void> {
+  const cached: CachedOrgId = { value: org.id, plan: org.plan, expiresAt: Date.now() + ORG_ID_TTL_MS };
   await browser.storage.local.set({ [KEYS.claudeOrgId]: cached });
+}
+
+export async function clearCachedOrg(): Promise<void> {
+  await browser.storage.local.remove(KEYS.claudeOrgId);
 }
 
 // ── Claude snapshot ─────────────────────────────────────────
@@ -159,6 +192,11 @@ export async function getChatGPTSnapshot(): Promise<ProviderUsageSnapshot | null
 
 export async function setChatGPTSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
   await browser.storage.local.set({ [KEYS.chatgptSnapshot]: snapshot });
+}
+
+/** Drop a stale estimate (e.g. the plan turned out to have no message cap). */
+export async function clearChatGPTSnapshot(): Promise<void> {
+  await browser.storage.local.remove(KEYS.chatgptSnapshot);
 }
 
 // ── ChatGPT counter (rolling log of message events) ─────────
@@ -209,8 +247,12 @@ export async function getChatGPTPlanEffective(): Promise<ChatGPTPlan> {
   return override ?? auto;
 }
 
+const CHATGPT_PLANS: readonly string[] = [
+  'free', 'go', 'plus', 'prolite', 'pro', 'promax', 'team', 'business', 'enterprise', 'edu', 'unknown',
+];
+
 function isChatGPTPlan(value: unknown): value is ChatGPTPlan {
-  return value === 'free' || value === 'plus' || value === 'pro' || value === 'team' || value === 'unknown';
+  return typeof value === 'string' && CHATGPT_PLANS.includes(value);
 }
 
 // ── ElevenLabs Firebase token (from content script) ─────────
@@ -296,6 +338,25 @@ export async function setPerplexityCaps(caps: PerplexityCaps): Promise<void> {
   await browser.storage.local.set({ [KEYS.perplexityCaps]: caps });
 }
 
+// ── Plan caches (Perplexity settings, Grok subscriptions) ───
+
+export async function getPlanCache<T>(provider: 'perplexity' | 'grok'): Promise<CachedValue<T> | null> {
+  const result = await browser.storage.local.get(KEYS.planCache);
+  const all = result[KEYS.planCache];
+  if (!all || typeof all !== 'object') return null;
+  const raw = (all as Record<string, unknown>)[provider];
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as CachedValue<T>;
+  return typeof c.at === 'number' && c.value !== undefined ? c : null;
+}
+
+export async function setPlanCache<T>(provider: 'perplexity' | 'grok', value: CachedValue<T>): Promise<void> {
+  const result = await browser.storage.local.get(KEYS.planCache);
+  const existing = result[KEYS.planCache];
+  const all = existing && typeof existing === 'object' ? (existing as Record<string, unknown>) : {};
+  await browser.storage.local.set({ [KEYS.planCache]: { ...all, [provider]: value } });
+}
+
 // ── Leonardo snapshot ───────────────────────────────────────
 
 export async function getLeonardoSnapshot(): Promise<ProviderUsageSnapshot | null> {
@@ -307,6 +368,26 @@ export async function getLeonardoSnapshot(): Promise<ProviderUsageSnapshot | nul
 
 export async function setLeonardoSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
   await browser.storage.local.set({ [KEYS.leonardoSnapshot]: snapshot });
+}
+
+// ── Renewal tracking (learned cycle day; see renewal.ts) ────
+
+export type RenewalProvider = 'leonardo' | 'suno';
+
+const RENEWAL_KEY: Record<RenewalProvider, string> = {
+  leonardo: KEYS.leonardoRenewal,
+  suno: KEYS.sunoRenewal,
+};
+
+export async function getRenewal(provider: RenewalProvider): Promise<RenewalState | null> {
+  const result = await browser.storage.local.get(RENEWAL_KEY[provider]);
+  const raw = result[RENEWAL_KEY[provider]];
+  if (!raw || typeof raw !== 'object') return null;
+  return raw as RenewalState;
+}
+
+export async function setRenewal(provider: RenewalProvider, state: RenewalState): Promise<void> {
+  await browser.storage.local.set({ [RENEWAL_KEY[provider]]: state });
 }
 
 // ── Leonardo auth state ─────────────────────────────────────
@@ -340,6 +421,111 @@ export async function setLeonardoCredentials(idToken: string, userSub: string): 
   });
 }
 
+// ── User-pasted API keys (ElevenLabs, Leonardo) ─────────────
+//
+// Saving a key also deletes the site token captured earlier, so the extension
+// holds one credential per site, not both. Removing a key just drops it; the
+// capture path resumes the next time the user visits the site.
+
+export type ApiKeyProvider = 'elevenlabs' | 'leonardo';
+
+const API_KEY_STORAGE: Record<ApiKeyProvider, string> = {
+  elevenlabs: KEYS.elevenLabsApiKey,
+  leonardo: KEYS.leonardoApiKey,
+};
+
+const CAPTURED_TOKEN_STORAGE: Record<ApiKeyProvider, string[]> = {
+  elevenlabs: [KEYS.elevenLabsFirebaseToken],
+  leonardo: [KEYS.leonardoIdToken, KEYS.leonardoUserSub],
+};
+
+/** Snapshot + auth + backoff keys, cleared whenever the credential source changes. */
+const READER_STATE_STORAGE: Record<ApiKeyProvider, string[]> = {
+  elevenlabs: [KEYS.elevenLabsSnapshot, KEYS.elevenLabsAuth, KEYS.elevenLabsBackoff],
+  leonardo: [KEYS.leonardoSnapshot, KEYS.leonardoAuth, KEYS.leonardoBackoff],
+};
+
+export async function getApiKey(provider: ApiKeyProvider): Promise<string | null> {
+  const storageKey = API_KEY_STORAGE[provider];
+  const result = await browser.storage.local.get(storageKey);
+  const raw = result[storageKey];
+  return typeof raw === 'string' && raw.length > 0 ? raw : null;
+}
+
+export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<void> {
+  await browser.storage.local.set({ [API_KEY_STORAGE[provider]]: key });
+  await browser.storage.local.remove(CAPTURED_TOKEN_STORAGE[provider]);
+}
+
+/** Removes the key and the data read with it; the capture fallback takes over. */
+export async function removeApiKey(provider: ApiKeyProvider): Promise<void> {
+  await browser.storage.local.remove([
+    API_KEY_STORAGE[provider],
+    ...READER_STATE_STORAGE[provider],
+  ]);
+}
+
+// ── Label mode (site names vs logos) ────────────────────────
+
+/** null = the user never chose; callers fall back to the build default. */
+export async function getShowSiteNames(): Promise<boolean | null> {
+  const result = await browser.storage.local.get(KEYS.showSiteNames);
+  const raw = result[KEYS.showSiteNames];
+  return typeof raw === 'boolean' ? raw : null;
+}
+
+export async function setShowSiteNames(value: boolean): Promise<void> {
+  await browser.storage.local.set({ [KEYS.showSiteNames]: value });
+}
+
+/** Group by company: on unless the user turned it off (matches the Mac app's default). */
+export async function getGroupByCompany(): Promise<boolean> {
+  const result = await browser.storage.local.get(KEYS.groupByCompany);
+  return result[KEYS.groupByCompany] !== false;
+}
+
+export async function setGroupByCompany(value: boolean): Promise<void> {
+  await browser.storage.local.set({ [KEYS.groupByCompany]: value });
+}
+
+// ── Suno snapshot ───────────────────────────────────────────
+
+export async function getSunoSnapshot(): Promise<ProviderUsageSnapshot | null> {
+  const result = await browser.storage.local.get(KEYS.sunoSnapshot);
+  const raw = result[KEYS.sunoSnapshot];
+  if (!raw || typeof raw !== 'object') return null;
+  return raw as ProviderUsageSnapshot;
+}
+
+export async function setSunoSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
+  await browser.storage.local.set({ [KEYS.sunoSnapshot]: snapshot });
+}
+
+// ── Udio snapshot ───────────────────────────────────────────
+
+export async function getUdioSnapshot(): Promise<ProviderUsageSnapshot | null> {
+  const result = await browser.storage.local.get(KEYS.udioSnapshot);
+  const raw = result[KEYS.udioSnapshot];
+  if (!raw || typeof raw !== 'object') return null;
+  return raw as ProviderUsageSnapshot;
+}
+
+export async function setUdioSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
+  await browser.storage.local.set({ [KEYS.udioSnapshot]: snapshot });
+}
+
+// ── Udio auth state ─────────────────────────────────────────
+
+export async function getUdioAuth(): Promise<AuthState> {
+  const result = await browser.storage.local.get(KEYS.udioAuth);
+  const raw = result[KEYS.udioAuth];
+  return raw === 'authenticated' || raw === 'unauthenticated' ? raw : 'unknown';
+}
+
+export async function setUdioAuth(state: AuthState): Promise<void> {
+  await browser.storage.local.set({ [KEYS.udioAuth]: state });
+}
+
 // ── Rate-limit backoff (generalised per-provider) ──────────
 
 type BackoffKey =
@@ -348,7 +534,8 @@ type BackoffKey =
   | typeof KEYS.elevenLabsBackoff
   | typeof KEYS.grokBackoff
   | typeof KEYS.perplexityBackoff
-  | typeof KEYS.leonardoBackoff;
+  | typeof KEYS.leonardoBackoff
+  | typeof KEYS.udioBackoff;
 
 async function getBackoffForKey(key: BackoffKey): Promise<BackoffState | null> {
   const result = await browser.storage.local.get(key);
@@ -493,4 +680,14 @@ export async function getLeonardoBackoff(): Promise<BackoffState | null> {
 
 export async function setLeonardoBackoff(state: BackoffState | null): Promise<void> {
   return setBackoffForKey(KEYS.leonardoBackoff, state);
+}
+
+// ── Udio rate-limit backoff ─────────────────────────────────
+
+export async function getUdioBackoff(): Promise<BackoffState | null> {
+  return getBackoffForKey(KEYS.udioBackoff);
+}
+
+export async function setUdioBackoff(state: BackoffState | null): Promise<void> {
+  return setBackoffForKey(KEYS.udioBackoff, state);
 }

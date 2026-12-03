@@ -11,11 +11,11 @@ import {
   buildVisibleProviders,
   bridgeWindowToWindowUsage,
   WEB_PROVIDERS,
-  NATIVE_ONLY_PROVIDERS,
   SIGN_IN,
   COUNT_LOCALLY,
 } from './popup-logic';
 import type { BridgeSnapshot } from '../bridge-types';
+import { PROVIDERS } from '../types';
 import type { ProviderUsageSnapshot } from '../snapshot';
 
 // ── Empty-state coverage guard ───────────────────────────────────
@@ -174,10 +174,10 @@ test('buildVisibleProviders: native-only provider appears when bridge has data',
   assert.equal(copilotEntry.source, 'native');
 });
 
-// ── Test 7: ordering — web providers before native-only ─────────
+// ── Test 7: ordering — default follows the Mac-aligned PROVIDERS order; saved order wins ──
 
-test('buildVisibleProviders: web providers appear before native-only providers', () => {
-  const result = buildVisibleProviders({
+test('buildVisibleProviders: default order mirrors the Mac app (PROVIDERS order)', () => {
+  const args = {
     visibility: {},
     webSnapshots: {
       claude: makeWebSnapshot('claude', Date.now()),
@@ -187,21 +187,16 @@ test('buildVisibleProviders: web providers appear before native-only providers',
       copilot: makeNativeSnapshot('copilot', '2026-05-14T18:00:00.000Z'),
       cursor: makeNativeSnapshot('cursor', '2026-05-14T18:00:00.000Z'),
     },
-  });
+  };
+  const ids = buildVisibleProviders(args).map((e) => e.providerId as string);
+  const rank = (id: string) => (PROVIDERS as readonly string[]).indexOf(id);
+  const defaults = ids.filter((id) => ['claude', 'midjourney', 'copilot', 'cursor'].includes(id));
+  assert.deepEqual(defaults, [...defaults].sort((a, b) => rank(a) - rank(b)));
+  assert.ok(ids.indexOf('copilot') < ids.indexOf('midjourney'), 'native copilot sits before midjourney, as on the Mac');
 
-  const ids = result.map((e) => e.providerId);
-  const idStrings = ids as readonly string[];
-  const webIds = (WEB_PROVIDERS as readonly string[]).filter((id) => idStrings.includes(id));
-  const nativeIds = (NATIVE_ONLY_PROVIDERS as readonly string[]).filter((id) => idStrings.includes(id));
-
-  // All web providers must appear before any native-only provider.
-  const lastWebIndex = Math.max(...webIds.map((id) => idStrings.indexOf(id)));
-  const firstNativeIndex = Math.min(...nativeIds.map((id) => idStrings.indexOf(id)));
-
-  assert.ok(
-    lastWebIndex < firstNativeIndex,
-    `Web providers (last at ${lastWebIndex}) must precede native providers (first at ${firstNativeIndex})`,
-  );
+  const reordered = buildVisibleProviders({ ...args, order: ['midjourney', 'cursor'] }).map((e) => e.providerId as string);
+  assert.equal(reordered[0], 'midjourney');
+  assert.ok(reordered.indexOf('cursor') < reordered.indexOf('claude'));
 });
 
 // ── Test 8: bridgeWindowToWindowUsage multiplies utilization ────
@@ -222,4 +217,61 @@ test('bridgeWindowToWindowUsage: converts 0-1 utilization to 0-100', () => {
   assert.equal(result.label, bridgeWindow.label);
   assert.equal(result.resetsAt, bridgeWindow.resetsAt);
   assert.equal(result.windowDurationSec, bridgeWindow.windowDurationSec);
+});
+
+// ── ChatGPT (web) and Codex CLI (native) are separate meters ─────
+
+test('buildVisibleProviders: newer Codex CLI reading never replaces the ChatGPT web reading', () => {
+  const result = buildVisibleProviders({
+    visibility: {},
+    webSnapshots: { chatgpt: makeWebSnapshot('chatgpt', 1_747_248_000_000) },
+    // Newer than the web reading — used to win and show Codex CLI numbers under ChatGPT.
+    nativeSnapshots: { codex: makeNativeSnapshot('codex', '2026-05-14T19:00:00.000Z') },
+    order: undefined,
+  });
+
+  const chatgpt = result.find((v) => v.providerId === 'chatgpt');
+  const codex = result.find((v) => v.providerId === 'codex');
+
+  assert.equal(chatgpt?.source, 'web');
+  assert.equal(chatgpt?.webSnapshot?.provider, 'chatgpt');
+  assert.equal(chatgpt?.nativeSnapshot, null);
+
+  assert.equal(codex?.source, 'native');
+  assert.equal(codex?.webSnapshot, null);
+  assert.equal(codex?.nativeSnapshot?.provider, 'codex');
+});
+
+test('buildVisibleProviders: Codex CLI is omitted until the Mac sends it; ChatGPT stays', () => {
+  const result = buildVisibleProviders({
+    visibility: {},
+    webSnapshots: {},
+    nativeSnapshots: {},
+    order: undefined,
+  });
+  assert.ok(result.some((v) => v.providerId === 'chatgpt'));
+  assert.ok(!result.some((v) => v.providerId === 'codex'));
+});
+
+import { formatTimeUntilReset } from '../snapshot';
+
+test('override + showsResetWithOverride → usage line with a live countdown (Copilot AI credits)', () => {
+  const now = Date.UTC(2026, 10, 30, 21, 20);
+  const w = bridgeWindowToWindowUsage({
+    label: 'AI Credits', utilization: 0.002, resetsAt: '2026-12-01T00:00:00Z', windowDurationSec: 2592000,
+    sublabelOverride: '3 / 1,500 credits used', showsResetWithOverride: true,
+  });
+  assert.equal(formatTimeUntilReset(w, now), '3 / 1,500 credits used · resets in 2h 40m');
+  // Without the flag the override stands alone, as before.
+  assert.equal(formatTimeUntilReset({ ...w, showsResetWithOverride: false }, now), '3 / 1,500 credits used');
+});
+
+import { memberHasNothingCurrent } from './popup-logic';
+
+test('Codex CLI with no recent session (Mac "no date" reset) has nothing current; a live window does', () => {
+  const none = { provider: 'codex', capturedAt: '2026-11-30T21:00:00Z', planLabel: 'Free', longWindow: null,
+    shortWindow: { label: 'Monthly', utilization: 0, resetsAt: '4001-01-01T00:00:00Z', windowDurationSec: 2592000, sublabelOverride: 'No recent Codex session' } };
+  assert.equal(memberHasNothingCurrent(none), true);
+  const live = { ...none, shortWindow: { ...none.shortWindow, resetsAt: '2026-12-01T03:00:00Z', sublabelOverride: undefined } };
+  assert.equal(memberHasNothingCurrent(live), false);
 });

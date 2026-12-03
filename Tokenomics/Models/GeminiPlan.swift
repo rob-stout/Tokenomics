@@ -8,11 +8,26 @@ enum GeminiPlan: String, CaseIterable, Codable, Sendable {
 
     var displayLabel: String {
         switch self {
-        case .free: return "Free"
+        case .free: return "Free (ended)"
         case .standard: return "Standard"
         case .enterprise: return "Enterprise"
         }
     }
+
+    /// Longer label for the plan picker. The raw values stay as-is so saved
+    /// settings still decode; `.free` is kept for existing users but relabelled
+    /// honestly since Google stopped serving personal accounts on 2026-06-18.
+    var pickerLabel: String {
+        switch self {
+        case .free: return "Free (personal accounts \u{2014} ended June 2026)"
+        case .standard: return "Code Assist Standard"
+        case .enterprise: return "Code Assist Enterprise"
+        }
+    }
+
+    /// Shown wherever the user connects or picks a Gemini CLI plan.
+    static let personalAccountNotice =
+        "Tokenomics tracks Gemini CLI when it's signed in with a Gemini Code Assist Standard or Enterprise license. Personal Google accounts no longer work with Gemini CLI (they moved to Antigravity CLI in June 2026)."
 
     var dailyLimit: Int {
         switch self {

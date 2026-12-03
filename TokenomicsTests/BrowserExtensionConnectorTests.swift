@@ -157,7 +157,7 @@ final class BrowserExtensionConnectorTests: XCTestCase {
 
         await connector.performPrimaryAction()
 
-        let expected = URL(string: "https://chromewebstore.google.com/detail/gcjaebikgcbccgbnbcimccflcgoeefio")!
+        let expected = URL(string: "https://chromewebstore.google.com/detail/nolficmmhjkgmoclepbclpmefilhlejl")!
         XCTAssertEqual(opener.openedURLs.last, expected)
     }
 
@@ -175,7 +175,7 @@ final class BrowserExtensionConnectorTests: XCTestCase {
         await connector.performPrimaryAction()
 
         XCTAssertTrue(
-            opener.openedURLs.last?.absoluteString.contains("gcjaebikgcbccgbnbcimccflcgoeefio") == true,
+            opener.openedURLs.last?.absoluteString.contains("nolficmmhjkgmoclepbclpmefilhlejl") == true,
             "Web Store URL must include the extension's dev-keypair ID"
         )
     }
@@ -325,10 +325,10 @@ final class BrowserExtensionConnectorTests: XCTestCase {
         guard case .confirmingInstall(let title, let body, _, _, let skipLabel, let primaryLabel, _) = step else {
             return XCTFail("Expected .confirmingInstall, got \(step)")
         }
-        XCTAssertEqual(title, "Add Tokenomics to Safari")
-        XCTAssertTrue(body.contains("Safari extension from the App Store"))
+        XCTAssertEqual(title, "Safari support is on the way")
+        XCTAssertTrue(body.contains("Chrome, Brave or Arc"))
         XCTAssertEqual(skipLabel, "Skip for now")
-        XCTAssertEqual(primaryLabel, "Get it on the App Store")
+        XCTAssertEqual(primaryLabel, "See browser options")
     }
 
     /// Non-Safari browsers keep today's Chrome-framed copy.
@@ -409,7 +409,7 @@ final class BrowserExtensionConnectorTests: XCTestCase {
 
         await connector.performPrimaryAction()
 
-        let expected = URL(string: "https://chromewebstore.google.com/detail/gcjaebikgcbccgbnbcimccflcgoeefio")!
+        let expected = URL(string: "https://chromewebstore.google.com/detail/nolficmmhjkgmoclepbclpmefilhlejl")!
         XCTAssertEqual(opener.openedURLs.last, expected)
     }
 

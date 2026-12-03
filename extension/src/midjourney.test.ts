@@ -232,3 +232,36 @@ test('credit_period_usage as a string is coerced to number', () => {
   // 13.5M / 54M = 25%
   assert.equal(snap.shortWindow.utilization, 25);
 });
+
+test('live 2026-11-30: new Basic sub shape (type subscription, plan_type) → subscribed, resets a month after plan_start', () => {
+  const planStart = Date.UTC(2026, 10, 30, 18, 36, 10);
+  const now = planStart + 5 * 60_000;
+  const snap = mapToSnapshot(
+    {
+      user: { abilities: { subscription: { type: 'subscription', plan_type: 'basic', recurring: 'month' } } },
+      plans: PLANS,
+      userData: {
+        status: 'active', updated: now, plan_start: planStart,
+        period_credits: 12_000_000, credit_period_usage: 0, period_credits_used: 0, credits_total: 12_000_000,
+      },
+    },
+    now,
+  );
+  assert.equal(snap.planLabel, 'Basic Plan');
+  assert.equal(snap.shortWindow.utilization, 0);
+  assert.equal(snap.shortWindow.resetsAt, new Date(Date.UTC(2026, 11, 30, 18, 36, 10)).toISOString());
+  assert.match(snap.shortWindow.sublabelOverride ?? '', /^0m of 3h 20m · resets in 29d$/); // 30 days minus 5 minutes, floored
+});
+
+test('live 2026-11-30: period_credits is what is LEFT; two jobs = 2m of 3h 20m', () => {
+  const planStart = Date.UTC(2026, 10, 30, 18, 36, 10);
+  const now = planStart + 6 * 60_000;
+  const user = { abilities: { subscription: { type: 'subscription', plan_type: 'basic', recurring: 'month' } } };
+  const userData = { updated: now, plan_start: planStart, period_credits: 11_880_000, credit_period_usage: 120_000, period_credits_used: 120_000 };
+  // With the plan catalog (normal case) and without it (left + used).
+  for (const plans of [PLANS, undefined]) {
+    const snap = mapToSnapshot({ user, plans, userData }, now);
+    assert.equal(snap.shortWindow.utilization, 1); // 120k / 12M
+    assert.match(snap.shortWindow.sublabelOverride ?? '', /^2m of 3h 20m/);
+  }
+});

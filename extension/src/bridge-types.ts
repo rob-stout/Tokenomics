@@ -13,6 +13,13 @@ export interface ProviderVisibilitySetting {
   lastChangedAt: string;
 }
 
+/** Provider tab order (provider ids). Newest `lastChangedAt` wins; the whole list shares one stamp. */
+export interface ProviderOrderSetting {
+  order: string[];
+  /** ISO 8601, whole seconds. */
+  lastChangedAt: string;
+}
+
 export interface BridgeWindow {
   label: string;
   /** Utilization expressed as a fraction in 0...1. */
@@ -20,6 +27,8 @@ export interface BridgeWindow {
   resetsAt: string;
   windowDurationSec: number;
   sublabelOverride?: string;
+  /** Show a live reset countdown after the override. Optional; older apps don't send it. */
+  showsResetWithOverride?: boolean;
 }
 
 export interface BridgeSnapshot {
@@ -30,6 +39,17 @@ export interface BridgeSnapshot {
   shortWindow: BridgeWindow;
   longWindow: BridgeWindow | null;
   planLabel: string;
+  /** Optional extra bars under the two main ones (Perplexity Deep Research, Claude
+   *  per-model weekly limits). Older Mac apps ignore it. */
+  extraWindows?: BridgeWindow[];
+  /** Optional pay-as-you-go balance (Perplexity / Claude usage credits), in major units. */
+  credits?: { used: number; limit: number | null; currency: string };
+}
+
+export interface BridgeSettings {
+  providerVisibility: Record<string, ProviderVisibilitySetting>;
+  /** Optional: older Mac apps neither send nor understand it. */
+  providerOrder?: ProviderOrderSetting;
 }
 
 export interface BridgeRequest {
@@ -37,7 +57,7 @@ export interface BridgeRequest {
   envelopeSentAt: string;
   extensionId: string;
   snapshots: BridgeSnapshot[];
-  settings?: { providerVisibility: Record<string, ProviderVisibilitySetting> };
+  settings?: BridgeSettings;
   requestedActions?: { refreshNativeProviders?: boolean };
 }
 
@@ -47,8 +67,9 @@ export interface BridgeResponse {
   macAppVersion: string;
   ackedAt: string;
   nativeSnapshots: BridgeSnapshot[];
-  settings?: { providerVisibility: Record<string, ProviderVisibilitySetting> };
-  commands: { kind: string }[];
+  settings?: BridgeSettings;
+  /** `issuedAt` (ISO) lets the extension act on each command once; older apps omit it. */
+  commands: { kind: string; issuedAt?: string }[];
   error?: string;
 }
 

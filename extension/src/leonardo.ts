@@ -33,25 +33,48 @@
  * Utilization is computed from a plan→cap table (see PLAN_CAPS below) because
  * the API returns tokens *remaining* but no cap.
  *
+ * ── API KEY PATH (optional, preferred) ───────────────────────────────────────
+ * With a user-pasted API key the reader calls the official REST endpoint
+ *   GET https://cloud.leonardo.ai/api/rest/v1/me   (Authorization: Bearer <key>)
+ * which returns `{ user_details: [{ subscriptionTokens, paidTokens,
+ * subscriptionGptTokens, subscriptionModelTokens, apiSubscriptionTokens,
+ * tokenRenewalDate, user: { id, username } }] }` (field list from Leonardo's
+ * official SDK models for getUserSelf).
+ *
+ * DIFFERENCES vs the web GraphQL path (see mapMeToSnapshot):
+ *  - /me has NO `plan` and NO `rolloverTokens`, so the plan→cap table cannot be
+ *    applied: utilization is not derivable and is reported as 0 (same as the
+ *    existing unknown-plan behavior). The honest number is "N tokens left".
+ *  - tokens left = subscriptionTokens + paidTokens (rollover is not exposed;
+ *    it is likely folded into those balances, unverified).
+ *  - The GPT / model / API pools are separate and excluded, as before.
+ *
  * NOTE: `apiCredit` / `apiSubscriptionTokens` fields are a SEPARATE developer-API
  * pool and are intentionally excluded from this reader.
  */
 
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
+import type { RenewalPoll } from './renewal';
 
 const GRAPHQL_URL = 'https://api.leonardo.ai/v1/graphql';
 const DAY_SEC = 86400;
+const ME_URL = 'https://cloud.leonardo.ai/api/rest/v1/me';
 
 // Per-plan token caps for the utilization ring. The Leonardo API returns
 // tokens *remaining* but no cap, so we map the plan to its known allotment.
 // Free is confirmed live (150/day); paid tiers are the published monthly
 // allotments. Verified 2026-06-11: Free=150, Apprentice=8,500, Artisan=25,000,
 // Maestro=60,000.
+// Leonardo renamed the paid plans (Essential / Premium / Ultimate) with the same
+// allotments; both generations of names are accepted.
 const PLAN_CAPS: Record<string, number> = {
   FREE: 150,
   APPRENTICE: 8500,
   ARTISAN: 25000,
   MAESTRO: 60000,
+  ESSENTIAL: 8500,
+  PREMIUM: 25000,
+  ULTIMATE: 60000,
 };
 
 /** Look up the token cap for a plan slug (handles "_V2" suffixes). Returns 0 when unknown. */
@@ -62,8 +85,12 @@ function capForPlan(plan: string | undefined): number {
 }
 
 export class AuthError extends Error {
-  constructor(status: number) {
-    super(`Not signed in to leonardo.ai (status ${status})`);
+  constructor(status: number, viaApiKey = false) {
+    super(
+      viaApiKey
+        ? `Leonardo rejected the API key (status ${status}). Check that it is correct.`
+        : `Not signed in to leonardo.ai (status ${status})`,
+    );
     this.name = 'AuthError';
   }
 }
@@ -140,7 +167,97 @@ async function fetchUserDetails(idToken: string, userSub: string): Promise<UserD
   return details;
 }
 
+// ── Official API-key endpoint (/me) ───────────────────────────
+
+/** Subset of `user_details[0]` from GET /api/rest/v1/me. */
+export interface MeUserDetails {
+  subscriptionTokens?: number | null;
+  paidTokens?: number | null;
+  tokenRenewalDate?: string | null;
+}
+
+interface MeResponse {
+  user_details?: MeUserDetails[];
+}
+
+/** Fetch the token balance with the user's own Leonardo API key. */
+/** Renewal inputs: balance = subscriptionTokens, purchased = paidTokens (see renewal.ts). */
+export type LeoPoll = RenewalPoll;
+
+export async function fetchLeonardoUsageWithApiKey(apiKey: string): Promise<LeoPoll> {
+  const res = await fetch(ME_URL, {
+    headers: { Authorization: `Bearer ${apiKey}`, accept: 'application/json' },
+  });
+
+  if (res.status === 401 || res.status === 403) throw new AuthError(res.status, true);
+  if (res.status === 429) throw new RateLimitError();
+  if (!res.ok) throw new Error(`leonardo /me fetch failed: ${res.status}`);
+
+  const body = (await res.json()) as MeResponse;
+  const d = body.user_details?.[0] ?? null;
+  const now = Date.now();
+  return {
+    snapshot: mapMeToSnapshot(d, now),
+    balance: num(d?.subscriptionTokens),
+    purchased: num(d?.paidTokens),
+    renewalKnown: isFutureDate(d?.tokenRenewalDate, now),
+  };
+}
+
+/**
+ * Pure mapper from /me `user_details[0]` to a snapshot. Exported for tests.
+ * See the API KEY PATH note in the file header for why utilization is 0.
+ */
+export function mapMeToSnapshot(
+  details: MeUserDetails | null,
+  now: number = Date.now(),
+): ProviderUsageSnapshot {
+  const totalLeft = num(details?.subscriptionTokens) + num(details?.paidTokens);
+  const resetsAt = renewalDateToIso(details?.tokenRenewalDate ?? undefined, now);
+  // No plan to tell daily (Free) from monthly (paid) allotments, so infer the
+  // window from how far away the renewal is. Only affects the pace marker.
+  const untilResetSec = (new Date(resetsAt).getTime() - now) / 1000;
+  const windowDurationSec = untilResetSec > 36 * 3600 ? 30 * DAY_SEC : DAY_SEC;
+
+  return {
+    provider: 'leonardo',
+    shortWindow: {
+      label: 'Tokens',
+      utilization: 0,
+      resetsAt,
+      windowDurationSec,
+      sublabelOverride: `${totalLeft} tokens left`,
+    },
+    longWindow: null,
+    extras: {},
+    planLabel: 'Leonardo',
+    capturedAt: now,
+    estimated: false,
+  };
+}
+
 // ── Public API ────────────────────────────────────────────────
+
+/**
+ * Credentials from Leonardo's own session endpoint (live-verified 2026-11-27).
+ * Leonardo moved its web login to a cookie session; the page no longer sends
+ * the GetUserTokensFromSub query the content script waited for, so the
+ * captured credentials never arrived. /api/auth/get-session returns a fresh
+ * access token plus the cognitoSub our query needs. Null when signed out or on
+ * any failure, so the caller can fall back to captured credentials.
+ */
+export async function fetchLeonardoSessionCredentials(): Promise<{ idToken: string; userSub: string } | null> {
+  try {
+    const res = await fetch('https://app.leonardo.ai/api/auth/get-session', { credentials: 'include' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { session?: { accessToken?: string; cognitoSub?: string } } | null;
+    const idToken = data?.session?.accessToken;
+    const userSub = data?.session?.cognitoSub;
+    return idToken && userSub ? { idToken, userSub } : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Fetch Leonardo token balance using an Auth0 Bearer token.
@@ -151,9 +268,15 @@ async function fetchUserDetails(idToken: string, userSub: string): Promise<UserD
 export async function fetchLeonardoUsage(
   idToken: string,
   userSub: string,
-): Promise<ProviderUsageSnapshot> {
+): Promise<LeoPoll> {
   const details = await fetchUserDetails(idToken, userSub);
-  return mapToSnapshot(details, Date.now());
+  const now = Date.now();
+  return {
+    snapshot: mapToSnapshot(details, now),
+    balance: num(details?.subscriptionTokens),
+    purchased: num(details?.paidTokens),
+    renewalKnown: isFutureDate(details?.tokenRenewalDate, now),
+  };
 }
 
 /**
@@ -183,7 +306,8 @@ export function mapToSnapshot(
     label: 'Tokens',
     utilization,
     resetsAt: renewalDateToIso(details?.tokenRenewalDate, now),
-    windowDurationSec: DAY_SEC,
+    // Token allotments renew monthly (leonardo.ai/buy), including Free.
+    windowDurationSec: 30 * DAY_SEC,
     sublabelOverride: `${totalLeft} tokens left`,
   };
 
@@ -204,12 +328,21 @@ export function mapToSnapshot(
  * Convert `tokenRenewalDate` (ISO 8601 string from the API) to an ISO string
  * for resetsAt. Falls back to now + 24h when the field is absent or unparseable.
  */
+function isFutureDate(date: string | null | undefined, now: number): boolean {
+  if (typeof date !== 'string' || date.length === 0) return false;
+  const ms = new Date(date).getTime();
+  return Number.isFinite(ms) && ms > now;
+}
+
 function renewalDateToIso(renewalDate: string | undefined, now: number): string {
   if (typeof renewalDate === 'string' && renewalDate.length > 0) {
     const ms = new Date(renewalDate).getTime();
     if (Number.isFinite(ms) && ms > now) return new Date(ms).toISOString();
   }
-  return new Date(now + DAY_SEC * 1000).toISOString();
+  // No renewal date (seen live on a Free account via /me). Plans renew
+  // monthly, but the day is unknown, so use now + 30d: the pace marker is
+  // then 0 (hidden) and the popup shows "N tokens left" instead of a reset.
+  return new Date(now + 30 * DAY_SEC * 1000).toISOString();
 }
 
 /**

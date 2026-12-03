@@ -7,6 +7,7 @@
 
 import type { BridgeSnapshot, ProviderVisibilitySetting } from '../bridge-types';
 import type { ProviderUsageSnapshot } from '../snapshot';
+import { sortByOrder } from '../provider-order';
 import { PROVIDERS, type ProviderId } from '../types';
 
 // Web-fetchable providers — rendered from extension-local snapshots.
@@ -15,20 +16,53 @@ import { PROVIDERS, type ProviderId } from '../types';
 // is stored locally and bridged the same way as claude/midjourney — it belongs
 // in WEB_PROVIDERS so the popup shows it with an empty state when no data yet.
 // leonardo is also content-script-driven (Cognito token grab) — same pattern.
+// suno is content-script-driven too (in-page billing fetch with the Clerk cookie).
+// udio is a plain SW poll (cookie auth), like grok / perplexity.
 export const WEB_PROVIDERS: readonly ProviderId[] = [
   'claude',
-  'codex',
+  'chatgpt',
   'midjourney',
   'geminiConsumer',
   'elevenlabs',
   'grok',
   'perplexity',
   'leonardo',
+  'suno',
+  'udio',
 ];
 
 // Native-only providers — rendered from Mac-bridge snapshots only.
 // Order here drives the display order for native providers (appended after web).
-export const NATIVE_ONLY_PROVIDERS: readonly ProviderId[] = ['copilot', 'cursor', 'gemini'];
+/**
+ * Company groups, as the Mac app's "Group by Company" shows them: the web tab
+ * (`tab`) also shows the company's Mac-only pool (`member`) under its own header.
+ */
+export const COMPANY_GROUPS: ReadonlyArray<{
+  tab: ProviderId;
+  tabTitle: string;
+  member: ProviderId;
+  memberTitle: string;
+}> = [
+  { tab: 'chatgpt', tabTitle: 'ChatGPT', member: 'codex', memberTitle: 'Codex CLI' },
+  { tab: 'geminiConsumer', tabTitle: 'Gemini (app)', member: 'gemini', memberTitle: 'Gemini CLI' },
+];
+
+/**
+ * A company member pool with nothing current to say: every window's reset is the
+ * Mac's "no date" placeholder (e.g. Codex CLI with no recent session). The web tab
+ * already shows that allowance live, so the empty duplicate is left out.
+ */
+export function memberHasNothingCurrent(snap: BridgeSnapshot | null | undefined): boolean {
+  if (!snap) return true;
+  const windows = [snap.shortWindow, ...(snap.longWindow ? [snap.longWindow] : [])];
+  const farFuture = Date.UTC(3000, 0, 1);
+  return windows.every((w) => Date.parse(w.resetsAt) > farFuture);
+}
+
+// 'codex' is the Codex CLI (Mac-only). It must NOT share a key with the ChatGPT web
+// reading: they are separate usage meters, and keying both as 'codex' let the newer one
+// replace the other in the OpenAI tab.
+export const NATIVE_ONLY_PROVIDERS: readonly ProviderId[] = ['codex', 'copilot', 'cursor', 'gemini'];
 
 // Web providers whose usage the extension reads from the logged-in browser
 // session. Their empty state tells the user to sign in to that site (NOT to
@@ -43,14 +77,16 @@ export const SIGN_IN: Partial<Record<ProviderId, { url: string; site: string }>>
   grok: { url: 'https://grok.com', site: 'grok.com' },
   perplexity: { url: 'https://www.perplexity.ai', site: 'perplexity.ai' },
   leonardo: { url: 'https://app.leonardo.ai', site: 'leonardo.ai' },
+  suno: { url: 'https://suno.com', site: 'suno.com' },
+  udio: { url: 'https://www.udio.com', site: 'udio.com' },
   elevenlabs: { url: 'https://elevenlabs.io', site: 'elevenlabs.io' },
   geminiConsumer: { url: 'https://gemini.google.com', site: 'gemini.google.com' },
 };
 
 // ChatGPT path is a local counter, so the empty state asks the user to open
-// chatgpt.com and chat — that's what populates the counter (stored under codex).
+// chatgpt.com and chat — that's what populates the counter (stored under chatgpt).
 export const COUNT_LOCALLY: Partial<Record<ProviderId, { url: string; site: string }>> = {
-  codex: { url: 'https://chatgpt.com', site: 'chatgpt.com' },
+  chatgpt: { url: 'https://chatgpt.com', site: 'chatgpt.com' },
 };
 
 // Gemini is tracked by the Mac app but not yet sending real snapshots (Phase 2 deferred).
@@ -80,15 +116,16 @@ type WebSnapshotMap = Partial<Record<ProviderId, ProviderUsageSnapshot>>;
  *    native-only providers that have no data (no point showing an empty
  *    native card if the Mac hasn't sent anything).
  *
- * Ordering: web providers first (WEB_PROVIDERS order), then native-only
- * providers that have actual data or an explicit visibility entry.
+ * Ordering: the saved tab order (`order`, synced with the Mac app); with none
+ * saved, the default PROVIDERS order, which mirrors the Mac's.
  */
 export function buildVisibleProviders(args: {
   visibility: Record<string, ProviderVisibilitySetting>;
   webSnapshots: WebSnapshotMap;
   nativeSnapshots: Record<string, BridgeSnapshot>;
+  order?: readonly string[];
 }): VisibleProvider[] {
-  const { visibility, webSnapshots, nativeSnapshots } = args;
+  const { visibility, webSnapshots, nativeSnapshots, order } = args;
   const result: VisibleProvider[] = [];
 
   // Helper: check if a provider is enabled. Default is true when no entry exists.
@@ -113,8 +150,7 @@ export function buildVisibleProviders(args: {
   for (const id of NATIVE_ONLY_PROVIDERS) {
     if (!isEnabled(id)) continue;
 
-    // codex is in WEB_PROVIDERS (maps to chatgpt on the web side), so skip it here.
-    // The remaining native-only providers have no web reader.
+    // Native-only providers have no web reader.
     const nativeSnap = nativeSnapshots[id] ?? null;
 
     // For native-only providers, omit the row entirely when there is no data yet.
@@ -124,7 +160,7 @@ export function buildVisibleProviders(args: {
     result.push({ providerId: id, source: 'native', webSnapshot: null, nativeSnapshot: nativeSnap });
   }
 
-  return result;
+  return sortByOrder(result, (vp) => vp.providerId, order);
 }
 
 /**
@@ -158,6 +194,7 @@ export function bridgeWindowToWindowUsage(w: BridgeSnapshot['shortWindow']): {
   resetsAt: string;
   windowDurationSec: number;
   sublabelOverride?: string;
+  showsResetWithOverride?: boolean;
 } {
   return {
     label: w.label,
@@ -165,6 +202,7 @@ export function bridgeWindowToWindowUsage(w: BridgeSnapshot['shortWindow']): {
     resetsAt: w.resetsAt,
     windowDurationSec: w.windowDurationSec,
     ...(w.sublabelOverride !== undefined ? { sublabelOverride: w.sublabelOverride } : {}),
+    ...(w.showsResetWithOverride ? { showsResetWithOverride: true } : {}),
   };
 }
 

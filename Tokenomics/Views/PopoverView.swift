@@ -7,6 +7,7 @@ struct PopoverView: View {
     var updaterService: UpdaterService
 
     @State private var launchAtLogin = LaunchAtLoginService.isEnabled
+    @State private var groupByCompany = FeatureFlags.brandAggregation
     @State private var isRequestingKeychainAccess = false
     /// Set only after an attempt in this view session fails, so the note never
     /// shows before the user has tried.
@@ -104,6 +105,7 @@ struct PopoverView: View {
         // Re-detect providers and select contextual tab when popover opens
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             viewModel.redetectProviders()
+            viewModel.refreshStaleProviders()
             viewModel.selectContextualTab()
             // Sync selectedBrand when the flag is on: follow the worst-of-N or
             // pinned provider that selectContextualTab just chose.
@@ -247,7 +249,7 @@ struct PopoverView: View {
     /// show each pool's section separated by a hairline divider + pool label.
     @ViewBuilder
     private func brandBody(for brand: BrandId) -> some View {
-        let pairs = viewModel.poolPairs(for: brand)
+        let pairs = Self.withoutEmptyCodex(viewModel.poolPairs(for: brand), usage: { $0.usage })
 
         if pairs.isEmpty {
             LoginView(viewModel: viewModel)
@@ -261,23 +263,44 @@ struct PopoverView: View {
                     let (providerId, state) = pair
 
                     // Pool header label + inline plan pill (tappable for Gemini pools)
-                    poolSectionHeader(for: providerId, planLabel: planBadgeLabel(for: providerId, usage: state.usage))
+                    poolSectionHeader(
+                        for: providerId,
+                        planLabel: planBadgeLabel(for: providerId, usage: state.usage),
+                        isFirst: index == 0
+                    )
 
                     providerContent(state, providerId: providerId)
 
                     if index < pairs.count - 1 {
+                        // Extra air around the break between pools so each reads as its own group.
                         Divider()
                             .padding(.horizontal, 16)
+                            .padding(.top, 8)
                     }
                 }
             }
         }
     }
 
+    /// Codex CLI's numbers come from its local session files; with no recent session it
+    /// has nothing current (every reset is the "no date" placeholder). ChatGPT's tab
+    /// already shows that same Codex allowance live, so drop the empty duplicate when
+    /// another pool in the brand has a reading.
+    static func withoutEmptyCodex<S>(_ pairs: [(ProviderId, S)], usage: (S) -> ProviderUsageSnapshot?) -> [(ProviderId, S)] {
+        guard pairs.count > 1 else { return pairs }
+        let others = pairs.filter { $0.0 != .codex }
+        guard others.contains(where: { usage($0.1) != nil }) else { return pairs }
+        return pairs.filter { id, state in
+            guard id == .codex, let u = usage(state) else { return true }
+            let windows = [u.shortWindow] + (u.longWindow.map { [$0] } ?? [])
+            return !windows.allSatisfy { $0.resetsAt == .distantFuture }
+        }
+    }
+
     /// Slim label row identifying a pool within a multi-pool brand tab.
     /// Uses the pool's `tabLabel` which carries the tool-specific name
     /// (e.g. "ChatGPT", "OpenAI" for codex).
-    private func poolSectionHeader(for providerId: ProviderId, planLabel: String?) -> some View {
+    private func poolSectionHeader(for providerId: ProviderId, planLabel: String?, isFirst: Bool = true) -> some View {
         HStack {
             Text(providerId.poolLabel)
                 .font(.system(size: 10, weight: .semibold))
@@ -289,7 +312,9 @@ struct PopoverView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 10)
+        // Center the pool divider: 20pt sits above it (12 content padding + 8), and the
+        // plan pill already adds ~5pt above this label, so 14 here lands ~20 below.
+        .padding(.top, isFirst ? 10 : 14)
         .padding(.bottom, 2)
     }
 
@@ -385,8 +410,8 @@ struct PopoverView: View {
             }
 
             ShareLink(
-                item: URL(string: "https://robrstout.com/work/tokenomics/")!,
-                message: Text("I'm tracking my AI coding tool usage with Tokenomics!")
+                item: URL(string: "https://trytokenomics.com")!,
+                message: Text("I'm tracking my AI usage limits with Tokenomics!")
             ) {
                 Image(systemName: "square.and.arrow.up")
                     .scaledFont(.caption)
@@ -439,16 +464,16 @@ struct PopoverView: View {
         } else if !providerId.supportsUsageTracking {
             comingSoonView(for: providerId)
         } else if let error = state.error, state.usage == nil {
-            errorView(error)
+            errorView(error, providerId: providerId)
         } else if let usage = state.usage {
-            usageContent(usage)
+            usageContent(usage, providerId: providerId)
         } else {
             loadingView
         }
     }
 
     @ViewBuilder
-    private func usageContent(_ usage: ProviderUsageSnapshot) -> some View {
+    private func usageContent(_ usage: ProviderUsageSnapshot, providerId: ProviderId) -> some View {
         VStack(spacing: 12) {
             UsageBarView(
                 label: usage.shortWindow.label,
@@ -468,6 +493,39 @@ struct PopoverView: View {
                     sublabel: longWindow.timeUntilReset,
                     replayTrigger: viewModel.refreshCount
                 )
+            }
+
+            // Extra bars relayed by the browser extension (e.g. Perplexity Deep Research)
+            ForEach(Array((usage.extraWindows ?? []).enumerated()), id: \.offset) { _, extra in
+                Divider()
+                UsageBarView(
+                    label: extra.label,
+                    utilization: extra.utilization,
+                    pace: extra.pace,
+                    sublabel: extra.timeUntilReset,
+                    replayTrigger: viewModel.refreshCount
+                )
+            }
+
+            if let credits = usage.usageCredits {
+                Divider()
+                HStack {
+                    Text("Usage credits")
+                        .scaledFont(.subheadline)
+                    Spacer()
+                    Text(Self.creditsText(credits))
+                        .scaledFont(.subheadline)
+                        .fontWeight(.semibold)
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if let note = Self.webReadingNote(for: usage, providerId: providerId) {
+                Text(note)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             // Extra usage (Claude Max)
@@ -493,6 +551,35 @@ struct PopoverView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+    }
+
+    /// "$2.15 of $40.00" (or just "$2.15" with no cap), matching the extension popup.
+    static func creditsText(_ c: BridgeCredits) -> String {
+        let style = FloatingPointFormatStyle<Double>.Currency(code: c.currency.count == 3 ? c.currency : "USD")
+        let used = c.used.formatted(style)
+        guard let limit = c.limit else { return used }
+        return "\(used) of \(limit.formatted(style))"
+    }
+
+    /// Caption under a browser-fed pool: how old the reading is when the browser has
+    /// stopped reporting, and a heads-up when the numbers are an estimate. Nil for the
+    /// Mac's own live reads and for fresh exact readings, so most cards look unchanged.
+    static func webReadingNote(
+        for usage: ProviderUsageSnapshot,
+        providerId: ProviderId,
+        now: Date = Date()
+    ) -> String? {
+        var parts: [String] = []
+        if let capturedAt = usage.capturedAt, WebPoolFreshness.isStale(usage, id: providerId, now: now) {
+            parts.append("Last read \(WebPoolFreshness.ageText(since: capturedAt, now: now)) ago")
+        }
+        if usage.estimated == true {
+            // Gemini CLI is counted from local session files, not the browser.
+            parts.append(providerId == .gemini
+                ? "Estimated from your local Gemini CLI sessions"
+                : "Estimated from your browser activity")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     private func extraUsageSection(_ extra: ExtraUsage) -> some View {
@@ -616,18 +703,22 @@ struct PopoverView: View {
                 .foregroundStyle(.orange)
                 .attentionOnAppear()
 
-            Text("\(provider.displayName) authentication expired")
+            Text(provider.usesAPIKeyAuth
+                 ? "\(provider.displayName) API key no longer works"
+                 : "\(provider.displayName) authentication expired")
                 .scaledFont(.caption)
                 .fontWeight(.semibold)
 
-            Button("Reconnect") {
+            Button(provider.usesAPIKeyAuth ? "Update key" : "Reconnect") {
                 OnboardingTarget.shared.preselected = provider
                 openWindow(id: "onboarding")
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
 
-            Text("Tap to walk through reconnecting.\nTokenomics will detect it automatically.")
+            Text(provider.usesAPIKeyAuth
+                 ? "Paste a new key to keep tracking. You can also change it in Settings → AI Connections."
+                 : "Tap to walk through reconnecting.\nTokenomics will detect it automatically.")
                 .scaledFont(.caption)
                 .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
@@ -657,7 +748,7 @@ struct PopoverView: View {
 
             Text(isInstalled
                  ? "Sign in so Tokenomics can read your usage."
-                 : "Install the CLI or paste a token to start tracking usage.")
+                 : "Set it up below. You can change it anytime in Settings → AI Connections.")
                 .scaledFont(.caption)
                 .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
@@ -669,11 +760,9 @@ struct PopoverView: View {
             .buttonStyle(.borderedProminent)
             .controlSize(.small)
 
-            if let setupURL = URL(string: "https://trytokenomics.com/setup.html\(provider.setupGuideAnchor)") {
-                Link("View setup guide →", destination: setupURL)
-                    .scaledFont(.caption)
-                    .foregroundStyle(Tokens.Popover.textMuted)
-            }
+            Link("View setup guide →", destination: provider.setupGuideURL)
+                .scaledFont(.caption)
+                .foregroundStyle(Tokens.Popover.textMuted)
         }
         .padding(24)
     }
@@ -710,14 +799,14 @@ struct PopoverView: View {
         .padding(24)
     }
 
-    private func errorView(_ error: AppError) -> some View {
+    private func errorView(_ error: AppError, providerId: ProviderId) -> some View {
         VStack(spacing: 8) {
             Image(systemName: "exclamationmark.triangle")
                 .scaledFont(.title2)
                 .foregroundStyle(.orange)
                 .attentionOnAppear()
 
-            Text(error.localizedDescription)
+            Text(error.message(for: providerId))
                 .scaledFont(.caption)
                 .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
@@ -796,19 +885,6 @@ struct PopoverView: View {
                 // ── Preferences ──
                 sectionLabel("Preferences")
 
-                settingsRow(icon: "checkmark.square", label: "Launch at Login") {
-                    Toggle("", isOn: $launchAtLogin)
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .labelsHidden()
-                        .onChange(of: launchAtLogin) { _, newValue in
-                            LaunchAtLoginService.setEnabled(newValue)
-                            launchAtLogin = LaunchAtLoginService.isEnabled
-                        }
-                }
-
-                Divider().padding(.horizontal, 16)
-
                 settingsNavRow(
                     icon: "bell",
                     label: "Notifications",
@@ -825,6 +901,34 @@ struct PopoverView: View {
                     detail: textSize.displayName
                 ) {
                     viewModel.showTextSize = true
+                }
+
+                Divider().padding(.horizontal, 16)
+
+                // One tab per company (e.g. Gemini app + Gemini CLI under Google), like
+                // the Providers list. Off = one tab per tool.
+                settingsRow(icon: "rectangle.3.group", label: "Group by Company") {
+                    Toggle("", isOn: $groupByCompany)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .onChange(of: groupByCompany) { _, newValue in
+                            FeatureFlags.brandAggregation = newValue
+                            viewModel.refresh() // redraw tabs, menu bar and widgets in the new layout
+                        }
+                }
+
+                Divider().padding(.horizontal, 16)
+
+                settingsRow(icon: "checkmark.square", label: "Launch at Login") {
+                    Toggle("", isOn: $launchAtLogin)
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .onChange(of: launchAtLogin) { _, newValue in
+                            LaunchAtLoginService.setEnabled(newValue)
+                            launchAtLogin = LaunchAtLoginService.isEnabled
+                        }
                 }
 
                 // ── Learn ──
@@ -851,6 +955,29 @@ struct PopoverView: View {
                 )
 
                 sectionLabel("Extras")
+
+                // Tip jar — opens Rob's Buy Me a Coffee page
+                Button {
+                    if let url = URL(string: "https://buymeacoffee.com/robstout") {
+                        NSWorkspace.shared.open(url)
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "cup.and.saucer")
+                            .scaledFont(.caption)
+                            .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
+                            .foregroundStyle(.secondary)
+                        Text("Buy Me a Coffee")
+                            .scaledFont(.caption)
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 9)
+
+                Divider().padding(.horizontal, 16)
 
                 // Report Bugs — opens external link
                 Button {
@@ -1067,7 +1194,7 @@ struct PopoverView: View {
         let connected = viewModel.connectedProviders.count
         let total = viewModel.installedProviders.count + viewModel.connectedProviders.count
         let subtitle: String = connected == 0
-            ? "Connect your AI coding tools to start tracking usage."
+            ? "Connect your AI tools to start tracking usage limits."
             : "\(connected) of \(max(connected, total)) providers connected."
 
         return VStack(spacing: 10) {

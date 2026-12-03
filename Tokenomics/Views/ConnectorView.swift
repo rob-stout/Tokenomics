@@ -209,6 +209,7 @@ struct ConnectorView: View {
             APIKeyPasteStep(
                 providerName: providerName,
                 helpURL: helpURL,
+                failure: viewModel.keySubmitFailure,
                 onSubmit: { key in viewModel.tappedSubmitAPIKey(key) },
                 onBack: { viewModel.tappedBackOneStep() }
             )
@@ -314,8 +315,7 @@ struct ConnectorView: View {
     }
 
     private var helpLink: some View {
-        let anchor = viewModel.providerId.setupGuideAnchor
-        let url = URL(string: "https://trytokenomics.com/setup.html\(anchor)")
+        let url: URL? = viewModel.providerId.setupGuideURL
         return HStack {
             Spacer()
             if let url {
@@ -421,7 +421,7 @@ struct ConnectorView: View {
             }
             .padding(.top, Tokens.Spacing.s7 - 12) // 36pt
 
-            Text("Add or remove anytime in **Settings → Connections**.")
+            Text("Add or remove anytime in **Settings → AI Connections**.")
                 .font(Tokens.Typography.Onboarding.small)
                 .foregroundStyle(Tokens.Color.textSubtle(scheme))
                 .multilineTextAlignment(.center)
@@ -476,6 +476,13 @@ struct ConnectorView: View {
                     }
                 }
                 .buttonStyle(.tokenPrimary)
+
+                // After granting permission in System Settings the user would otherwise
+                // have to cancel and start the whole connector over.
+                if case .automationPermissionDenied = error {
+                    Button("Try again") { viewModel.tappedRecovery() }
+                        .buttonStyle(.tokenGhost)
+                }
 
                 if let onBack {
                     Button("Cancel") { onBack() }
@@ -597,7 +604,7 @@ struct ConnectorView: View {
         case .copilot: return "Sign in once and we'll track your Copilot usage."
         case .claude: return "Sign in to your Anthropic account."
         case .codex: return "Sign in with your ChatGPT account."
-        case .gemini: return "Sign in with your Google account."
+        case .gemini: return "Sign in with a Gemini Code Assist Standard or Enterprise license. Personal Google accounts no longer work with Gemini CLI."
         case .stableDiffusion, .runway, .elevenlabs: return "Paste an API key from the provider's website."
         default: return "Connect this provider to track its usage."
         }

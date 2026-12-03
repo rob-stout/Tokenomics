@@ -1,6 +1,6 @@
 cask "tokenomics" do
-  version "2.10.3"
-  sha256 "1798df25902bc43cb354fb56cc07f97ec7914d0d036fbe936b49015d54d31f19"
+  version "2.10.5"
+  sha256 "dbe0a81309601831d7fd5f591d3a2900c83f08c597e061f4ca644ff0b871522a"
 
   url "https://trytokenomics.com/download/dmg/v#{version}",
       verified: "trytokenomics.com/download/"

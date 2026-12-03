@@ -1,0 +1,26 @@
+/**
+ * Content script for sites the service worker reads by itself (cookie fetches):
+ * when you send a message or start a generation, ask the service worker to
+ * refresh that site now. Sends only the provider id — nothing from the page.
+ */
+import browser from 'webextension-polyfill';
+import { watchActivity } from './after-activity';
+
+// Endpoints seen live (2026-11-30) or the sites' well-known send/generate calls.
+const RULES: ReadonlyArray<{ host: RegExp; provider: string; send: RegExp }> = [
+  { host: /(^|\.)chatgpt\.com$/, provider: 'chatgpt', send: /\/backend-api\/(f\/)?conversation(\?|$)/ },
+  { host: /(^|\.)claude\.ai$/, provider: 'claude', send: /\/chat_conversations\/[^/]+\/(retry_)?completion/ },
+  { host: /(^|\.)grok\.com$/, provider: 'grok', send: /\/rest\/app-chat\/conversations\/(new|[^/]+\/responses)/ },
+  { host: /(^|\.)perplexity\.ai$/, provider: 'perplexity', send: /\/rest\/sse\/perplexity_ask/ },
+  { host: /(^|\.)midjourney\.com$/, provider: 'midjourney', send: /\/api\/(app\/)?submit-jobs/ },
+  { host: /(^|\.)udio\.com$/, provider: 'udio', send: /\/api\/generate-proxy/ },
+];
+
+const rule = RULES.find((r) => r.host.test(location.hostname));
+if (rule) {
+  watchActivity(rule.send, () => {
+    void browser.runtime.sendMessage({ kind: 'SITE_ACTIVITY', provider: rule.provider }).catch(() => {
+      // Service worker restarting — its periodic poll catches up.
+    });
+  });
+}

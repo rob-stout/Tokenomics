@@ -101,8 +101,8 @@ targets:
       properties:
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "2.10.3"
-        CFBundleVersion: "71"
+        CFBundleShortVersionString: "2.10.5"
+        CFBundleVersion: "73"
         LSUIElement: true
         CFBundleURLTypes:
           - CFBundleURLName: com.robstout.tokenomics
@@ -166,8 +166,8 @@ targets:
       path: TokenomicsWidgets/Info.plist
       properties:
         CFBundleDisplayName: Tokenomics Widgets
-        CFBundleShortVersionString: "2.10.3"
-        CFBundleVersion: "71"
+        CFBundleShortVersionString: "2.10.5"
+        CFBundleVersion: "73"
         EXAppExtensionAttributes:
           EXExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -184,6 +184,11 @@ targets:
         SWIFT_STRICT_CONCURRENCY: complete
         MACOSX_DEPLOYMENT_TARGET: "14.0"
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) WIDGET_EXTENSION"
+        # The extra-large portrait widget size needs the macOS 27 SDK. Older
+        # SDKs (Xcode 16 and 26, e.g. on CI) either lack it or mark it
+        # unavailable on macOS, so those builds leave it out.
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=macosx15*]": "$(inherited) WIDGET_EXTENSION PRE_MACOS27_SDK"
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=macosx26*]": "$(inherited) WIDGET_EXTENSION PRE_MACOS27_SDK"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/../Frameworks @executable_path/../../../../Frameworks"
       configs:
         debug:
@@ -274,8 +279,8 @@ targets:
         CFBundleDisplayName: Tokenomics for Safari
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.1.5"
+        CFBundleVersion: "5"
         ATSApplicationFontsPath: ""
         # Required by the Mac App Store — a missing or non-UTI value is
         # rejected at upload (the archive's "No App Category" warning).
@@ -383,8 +388,8 @@ targets:
       path: TokenomicsSafariExtension/Info.plist
       properties:
         CFBundleDisplayName: Tokenomics for Safari
-        CFBundleShortVersionString: "1.0"
-        CFBundleVersion: "2"
+        CFBundleShortVersionString: "1.1.5"
+        CFBundleVersion: "5"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
