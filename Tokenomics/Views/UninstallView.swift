@@ -40,7 +40,9 @@ struct UninstallView: View {
                 .font(Tokens.Typography.Onboarding.windowTitle)
                 .foregroundStyle(Tokens.Color.textMuted(scheme))
                 .frame(maxWidth: .infinity)
-                .padding(.top, Tokens.Spacing.s3)
+                // Matches the 28pt below the footer buttons, so the window's top and
+                // bottom edges have the same breathing room.
+                .padding(.top, Tokens.Spacing.s5 + 4)
                 .padding(.bottom, Tokens.Spacing.s2)
 
             VStack(alignment: .leading, spacing: 0) {
@@ -91,35 +93,35 @@ struct UninstallView: View {
 
     private enum Kind { case removed, kept }
 
-    /// Icon + section label, then one surface card of rows split by hairlines.
-    /// The icon sits on the heading, not on each row: it describes the whole group,
-    /// and per-row icons made the rows read like checkboxes the user could change.
+    /// One surface card: icon + heading as its first row, then the items, all split
+    /// by hairlines. The icon sits on the heading, not on each row: it describes the
+    /// whole group, and per-row icons made the rows read like checkboxes.
     private func group(label: String, rows: [Row], kind: Kind) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
+        VStack(spacing: 0) {
             HStack(spacing: Tokens.Spacing.s2) {
                 icon(for: kind)
+                    .offset(y: -1) // optical: centred, the symbol sat low beside DM Sans
                 Text(label)
                     .font(Tokens.Typography.Onboarding.small.weight(.medium))
                     .foregroundStyle(Tokens.Color.textMuted(scheme))
+                Spacer(minLength: 0)
             }
+            .padding(.vertical, Tokens.Spacing.s2 + 2)
+            .padding(.horizontal, Tokens.Spacing.s4)
 
-            VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element) { index, row in
-                    if index > 0 {
-                        Rectangle()
-                            .fill(Tokens.Color.border(scheme))
-                            .frame(height: 1)
-                    }
-                    itemRow(row)
-                }
+            ForEach(rows, id: \.self) { row in
+                Rectangle()
+                    .fill(Tokens.Color.border(scheme))
+                    .frame(height: 1)
+                itemRow(row)
             }
-            .background(Tokens.Color.surface(scheme))
-            .overlay(
-                RoundedRectangle(cornerRadius: Tokens.Radius.sm)
-                    .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
         }
+        .background(Tokens.Color.surface(scheme))
+        .overlay(
+            RoundedRectangle(cornerRadius: Tokens.Radius.sm)
+                .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
     }
 
     /// guide v4 `.check-row` text and padding, without its icon slot:
