@@ -691,9 +691,15 @@ struct ConnectorView: View {
                              status: .notInstalled)
     }
 
+    /// The user's own copy shows its path, like the other rows. Tokenomics' private
+    /// copy shows only the package name: its folder path made users think they had
+    /// the tool installed twice.
     private func npmCLIItem(name: String, binary: String, package: String) -> DetectionItem {
-        if let url = SystemPrerequisiteDetector.tokenomicsNpmBinPath(binary) {
+        if let url = SystemPrerequisiteDetector.userInstalledCLIPath(binary) {
             return DetectionItem(name: name, sublabel: url.path, status: .installed)
+        }
+        if SystemPrerequisiteDetector.tokenomicsNpmBinPath(binary) != nil {
+            return DetectionItem(name: name, sublabel: package, status: .installed)
         }
         return DetectionItem(name: name, sublabel: package, status: .notInstalled)
     }
