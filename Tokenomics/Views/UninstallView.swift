@@ -91,13 +91,17 @@ struct UninstallView: View {
 
     private enum Kind { case removed, kept }
 
-    /// Section label + one surface card holding `.check-row` content, rows split by
-    /// hairlines. Grouping keeps five rows calm instead of five separate cards.
+    /// Icon + section label, then one surface card of rows split by hairlines.
+    /// The icon sits on the heading, not on each row: it describes the whole group,
+    /// and per-row icons made the rows read like checkboxes the user could change.
     private func group(label: String, rows: [Row], kind: Kind) -> some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
-            Text(label)
-                .font(Tokens.Typography.Onboarding.small.weight(.medium))
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
+            HStack(spacing: Tokens.Spacing.s2) {
+                icon(for: kind)
+                Text(label)
+                    .font(Tokens.Typography.Onboarding.small.weight(.medium))
+                    .foregroundStyle(Tokens.Color.textMuted(scheme))
+            }
 
             VStack(spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.element) { index, row in
@@ -106,7 +110,7 @@ struct UninstallView: View {
                             .fill(Tokens.Color.border(scheme))
                             .frame(height: 1)
                     }
-                    checkRow(row, kind: kind)
+                    itemRow(row)
                 }
             }
             .background(Tokens.Color.surface(scheme))
@@ -118,13 +122,10 @@ struct UninstallView: View {
         }
     }
 
-    /// guide v4 `.check-row`: 22pt icon slot · 14pt gap · 12×16 padding ·
-    /// label 14/500 text · sublabel 12 text-muted.
-    private func checkRow(_ row: Row, kind: Kind) -> some View {
-        HStack(alignment: .center, spacing: Tokens.Spacing.s4 - 2) {
-            icon(for: kind)
-                .frame(width: 22, height: 22)
-
+    /// guide v4 `.check-row` text and padding, without its icon slot:
+    /// 12×16 padding · label 14/500 text · sublabel 12 text-muted.
+    private func itemRow(_ row: Row) -> some View {
+        HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title)
                     .font(Tokens.Typography.Onboarding.body.weight(.medium))
@@ -134,7 +135,6 @@ struct UninstallView: View {
                     .foregroundStyle(Tokens.Color.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
-
             Spacer(minLength: 0)
         }
         .padding(.vertical, Tokens.Spacing.s3)
@@ -143,16 +143,17 @@ struct UninstallView: View {
 
     /// Removed: the `trash` symbol the guide assigns to Uninstall, muted rather than
     /// danger-red (nothing has failed). Kept: the `.ico.ok` success check.
+    /// Sized to the 13pt heading it sits beside.
     @ViewBuilder
     private func icon(for kind: Kind) -> some View {
         switch kind {
         case .removed:
             Image(systemName: "trash")
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Tokens.Color.textMuted(scheme))
         case .kept:
             Image(systemName: "checkmark")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Tokens.Color.success(scheme))
         }
     }
