@@ -9,12 +9,16 @@ import os
 ///   2. If `claude` missing: `.confirmingInstall` → install via Anthropic's
 ///      native installer (`curl -fsSL https://claude.ai/install.sh | bash`).
 ///      No Homebrew and no admin prompt — it installs under `$HOME`.
-///   3. `.previewingSignIn` (Window 3) — numbered checklist of Claude Code's OAuth wizard.
-///   4. `.previewingSetup` (Window 4) — folder + permissions steps, "Open Terminal" CTA.
-///   5. When user taps "Open Terminal": launches Terminal with `claude` via AppleScript
-///      and transitions to `.awaitingExternalAuth` (Window 5).
-///   6. Polling loop re-calls `currentStep()` every 1.5s. When `ClaudeProvider`
+///   3. `.previewingSignIn` (Window 3) — numbered checklist of the sign-in, "Open Terminal" CTA.
+///   4. When user taps "Open Terminal": launches Terminal with `claude auth login` via
+///      AppleScript and transitions to `.awaitingExternalAuth` (Window 5).
+///   5. Polling loop re-calls `currentStep()` every 1.5s. When `ClaudeProvider`
 ///      reports `.connected`, the flow ends.
+///
+/// **Why `claude auth login`, not `claude`:** a full Claude Code session runs
+/// first-run setup (pick a folder, trust it, index it), which makes macOS ask the
+/// user about Music, Photos, Documents and cloud drives. Signing in is all we need,
+/// and `auth login` does only that, then exits.
 ///
 /// **Policy note:** Anthropic's OpenClaw policy prohibits third-party apps from
 /// driving Claude's OAuth flow. Tokenomics installs the CLI and guides the user
@@ -42,10 +46,8 @@ actor ClaudeConnector: ProviderConnector {
         case confirmingInstall
         /// Running Anthropic's native installer.
         case installingCLI(progress: Double?)
-        /// Window 3 — numbered preview of Claude Code's sign-in wizard.
+        /// Window 3 — numbered preview of the sign-in; "Open Terminal" fires from here.
         case previewingSignIn
-        /// Window 4 — folder + permissions steps; "Open Terminal" fires from here.
-        case previewingSetup
         /// Window 5 — Terminal is open, polling for credentials file.
         case awaitingExternalAuth
     }
@@ -97,30 +99,16 @@ actor ClaudeConnector: ProviderConnector {
                 headline: isReloginFlow ? "Sign in to Claude Code again" : "Sign in to Claude Code",
                 body: isReloginFlow
                     ? "Claude Code needs you to sign in again before Tokenomics can read your usage. Walk through the steps Anthropic has laid out — we're here to guide you. Here's what's going to happen:"
-                    : "Next, sign in with your Anthropic account. Claude Code walks you through it in Terminal — here's what's going to happen:",
-                groupLabel: "In Claude Code, you'll:",
+                    : "Next, sign in with your Anthropic account. Claude Code starts it from Terminal — here's what's going to happen:",
+                groupLabel: "To sign in, you'll:",
                 startingNumber: 1,
                 items: [
-                    "**Pick login method** — choose **Claude account with subscription** if you're on Pro / Max",
-                    "**Sign in via browser**, paste the email code Anthropic sends",
+                    "**Sign in** in the browser window that opens — use your **Claude account** if you're on Pro / Max",
                     "**Authorize** Claude Code to connect to your account",
-                    "**Accept** Anthropic's security notes",
+                    "**Paste the code** into Terminal, only if your browser shows one",
+                    "**Come back here** when Terminal says **Login successful**",
                 ],
-                primaryLabel: isReloginFlow ? "Open Terminal" : "Continue"
-            )
-
-        case .previewingSetup:
-            return .previewExternalSteps(
-                headline: "After you sign in",
-                body: "Claude Code asks for two more things — a folder and macOS permissions. Finish those and you're done.",
-                groupLabel: "In Claude Code, you'll:",
-                startingNumber: 5,
-                items: [
-                    "**Pick a folder** Claude can access — create a **Projects** folder in your *Home folder* if you don't have one",
-                    "**Grant macOS permissions** as Claude Code asks for them",
-                ],
-                primaryLabel: "Open Terminal",
-                headsUp: "Heads up: Claude Code asks macOS for access to a bunch of folders during setup — Music, Photos, Downloads, Documents. Safe to decline anything outside your Projects folder. Claude works fine without them."
+                primaryLabel: "Open Terminal"
             )
 
         case .awaitingExternalAuth:
@@ -138,7 +126,7 @@ actor ClaudeConnector: ProviderConnector {
             }
             return .awaitingExternalAuth(
                 headline: "Confirm login",
-                body: "We're waiting for your successful login. **You'll know you're done when you see Claude's chat prompt** — close Terminal then and come back here."
+                body: "We're waiting for your successful login. **You'll know you're done when Terminal says Login successful** — close Terminal then and come back here."
             )
 
         case .none:
@@ -278,19 +266,10 @@ actor ClaudeConnector: ProviderConnector {
     }
 
     /// Called when the user taps the primary button on a `.previewExternalSteps` screen.
-    /// Advances Window 3 → Window 4, or Window 4 → opens Terminal + Window 5.
+    /// Advances Window 3 → opens Terminal + Window 5.
     func advancePreview() async {
         switch activePhase {
         case .previewingSignIn:
-            // A re-login already did first-run setup (folder, macOS permissions), so skip
-            // that preview and go straight to Terminal.
-            if isReloginFlow {
-                await openTerminalAndAwaitAuth()
-            } else {
-                activePhase = .previewingSetup
-            }
-
-        case .previewingSetup:
             await openTerminalAndAwaitAuth()
 
         default:
@@ -440,7 +419,7 @@ actor ClaudeConnector: ProviderConnector {
 
     // MARK: - Terminal handoff
 
-    /// Opens Terminal.app and runs `claude` in a new window.
+    /// Opens Terminal.app and runs `claude auth login` in a new window.
     ///
     /// Launches by full path: Anthropic's native installer puts `claude` in
     /// `~/.local/bin`, which is usually not on the user's shell PATH yet, so a
@@ -450,8 +429,9 @@ actor ClaudeConnector: ProviderConnector {
     /// If macOS denies the Automation permission, surfaces
     /// `.failed(.automationPermissionDenied)` instead of silently swallowing it.
     private func openTerminalWithClaude() async {
-        let command = SystemPrerequisiteDetector.claudePath()
+        let binary = SystemPrerequisiteDetector.claudePath()
             .map { GuidedInstallRunner.shellQuoted($0.path) } ?? "claude"
+        let command = "\(binary) auth login"
         switch await GuidedInstallRunner.openInTerminal(command) {
         case .opened:
             break

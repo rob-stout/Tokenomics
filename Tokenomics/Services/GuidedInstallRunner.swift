@@ -56,6 +56,33 @@ actor GuidedInstallRunner {
         tokenomicsNpmPrefix.appendingPathComponent("bin")
     }
 
+    // MARK: - Working directory
+
+    /// Empty folder every CLI we start runs in (hidden processes and Terminal alike).
+    ///
+    /// **Why:** CLIs like `gemini` and `claude` scan their working directory at
+    /// startup (project files, memory files, file indexes). Started from `~` or `/`,
+    /// that scan walks into Music, Photos, Documents, iCloud Drive and
+    /// `~/Library/CloudStorage`, and macOS asks the user about each one — prompts
+    /// that look like Tokenomics wants their files. An empty folder gives them
+    /// nothing to scan, so no prompts.
+    static var cliWorkingDirectory: URL {
+        tokenomicsNpmPrefix.appendingPathComponent("workspace")
+    }
+
+    /// Creates `cliWorkingDirectory` if needed and returns it. Falls back to the
+    /// temporary directory (also outside every protected folder) if creation fails.
+    static func preparedWorkingDirectory() -> URL {
+        let dir = cliWorkingDirectory
+        do {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return dir
+        } catch {
+            log.error("[GuidedInstallRunner] Couldn't create CLI workspace: \(error.localizedDescription)")
+            return FileManager.default.temporaryDirectory
+        }
+    }
+
     // MARK: - In-flight process tracking
 
     /// The currently-running process, if any. Stored so `cancel()` can terminate it.
@@ -198,6 +225,7 @@ actor GuidedInstallRunner {
             package
         ]
         process.environment = buildEnvironment(extra: extraEnv)
+        process.currentDirectoryURL = Self.preparedWorkingDirectory()
         process.standardInput = Pipe()  // stdin closed — npm should not prompt
 
         let stdoutPipe = Pipe()
@@ -397,6 +425,7 @@ actor GuidedInstallRunner {
         process.executableURL = executable
         process.arguments = args
         process.environment = buildEnvironment(extra: nil)
+        process.currentDirectoryURL = Self.preparedWorkingDirectory()
         process.standardInput = Pipe()
 
         let stdoutPipe = Pipe()
@@ -555,11 +584,15 @@ actor GuidedInstallRunner {
 
     /// Opens a new Terminal window running `command` and brings Terminal forward.
     ///
+    /// The command runs from `cliWorkingDirectory`, not the home folder a new
+    /// Terminal window starts in (see `cliWorkingDirectory` for why).
+    ///
     /// The first call triggers macOS's Automation permission prompt ("Tokenomics
     /// wants to control Terminal"). AppleScript blocks while that's up, so this
     /// runs on a global queue rather than tying up an actor.
     static func openInTerminal(_ command: String) async -> TerminalLaunchResult {
-        let escaped = command
+        let workingDirectory = shellQuoted(preparedWorkingDirectory().path)
+        let escaped = "cd \(workingDirectory) && \(command)"
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         let source = """
@@ -609,12 +642,22 @@ actor GuidedInstallRunner {
         process.executableURL = executable
         process.arguments = args
         process.environment = buildEnvironment(extra: extraEnv)
+        process.currentDirectoryURL = Self.preparedWorkingDirectory()
         process.standardInput = stdinPipe
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
+
+        // Wait for exit without blocking the actor. `waitUntilExit()` would hold the
+        // actor for the process's whole life, so `cancel()` couldn't run until a
+        // long-lived CLI (the interactive `gemini`) exited on its own — i.e. never.
+        let (exitSignal, exitContinuation) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in
+            exitContinuation.yield()
+            exitContinuation.finish()
+        }
 
         try process.run()
         Self.log.info("[GuidedInstallRunner] \(executable.lastPathComponent) \(args.joined(separator: " ")) (pid=\(process.processIdentifier))")
@@ -642,10 +685,11 @@ actor GuidedInstallRunner {
             }
         }
 
-        process.waitUntilExit()
+        for await _ in exitSignal {}
         _ = await stdoutTask.result
         _ = await stderrTask.result
-        self.runningProcess = nil
+        // A relaunch may already have replaced this with a newer process; keep that one.
+        if self.runningProcess === process { self.runningProcess = nil }
 
         let exitCode = process.terminationStatus
         Self.log.info("[GuidedInstallRunner] \(executable.lastPathComponent) exited with code \(exitCode)")

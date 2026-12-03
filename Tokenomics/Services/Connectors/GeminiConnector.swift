@@ -66,6 +66,10 @@ actor GeminiConnector: ProviderConnector {
     /// exits or is cancelled.
     private var pendingStdinWrite: (@Sendable (String) -> Void)?
 
+    /// Bumped on every `launchLogin()`. A relaunch stops the previous `gemini`, and
+    /// that process's late "exited" event must not clear the new one's stdin writer.
+    private var launchGeneration = 0
+
     /// Substring Gemini prints in its TTY-interactive confirm prompt.
     private static let geminiConfirmPromptMarker = "Do you want to continue?"
 
@@ -102,6 +106,10 @@ actor GeminiConnector: ProviderConnector {
             let state = await provider.checkConnection()
             if case .connected(let plan) = state {
                 activePhase = .none
+                // The sign-in ran the full interactive `gemini`, which otherwise keeps
+                // running (and working in the background) until Tokenomics quits.
+                await runner.cancel()
+                pendingStdinWrite = nil
                 return .connected(plan: plan)
             }
             return .awaitingOAuth(code: code)
@@ -395,6 +403,11 @@ actor GeminiConnector: ProviderConnector {
             return
         }
 
+        // "Reopen browser" relaunches: stop the previous gemini first so copies don't pile up.
+        await runner.cancel()
+        launchGeneration += 1
+        let generation = launchGeneration
+
         // ~/.gemini/settings.json must declare an auth method or the CLI exits immediately.
         ensureGeminiAuthSettings()
 
@@ -421,7 +434,7 @@ actor GeminiConnector: ProviderConnector {
                     break
                 case .exited(let code):
                     Self.log.info("gemini exited with code \(code)")
-                    pendingStdinWrite = nil
+                    if generation == launchGeneration { pendingStdinWrite = nil }
                     // Don't clear phase — let the polling loop detect oauth_creds.json.
                 }
             }
