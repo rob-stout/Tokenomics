@@ -83,6 +83,10 @@ enum UninstallService {
             lib.appendingPathComponent("HTTPStorages/com.robstout.tokenomics"),
             lib.appendingPathComponent("Application Support/Tokenomics"),
             lib.appendingPathComponent("Logs/Tokenomics"),
+            // Tokenomics' private copies of the Codex/Gemini CLIs. Nothing else runs
+            // them (the folder is never added to the user's PATH), and the tools keep
+            // their history and settings in ~/.codex and ~/.gemini, which stay.
+            home.appendingPathComponent(".tokenomics-cli"),
         ]
 
         for url in paths {

@@ -17,8 +17,6 @@ struct PopoverView: View {
     @State private var showingGeminiConsumerPlanSetup = false
     /// Reveals the debug menu in beta/debug builds (gated on `BuildInfo.showsDebugTools`).
     @State private var showDebugMenu = false
-    /// Presents the "Uninstall Tokenomics" confirmation alert.
-    @State private var showingUninstallConfirm = false
     /// Reveals the hidden "Beta features" section in Settings. Set to `true`
     /// only when the user holds Option while opening Settings (checked in
     /// `settingsView.onAppear`). Resets when Settings closes.
@@ -1041,7 +1039,7 @@ struct PopoverView: View {
                 // Styled like every other row (no red) so it doesn't draw the eye;
                 // sits above Quit so the bottom-most tap target stays harmless.
                 Button {
-                    showingUninstallConfirm = true
+                    openWindow(id: "uninstall")
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "trash")
@@ -1083,14 +1081,6 @@ struct PopoverView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
             }
-        }
-        .alert("Uninstall Tokenomics?", isPresented: $showingUninstallConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Uninstall", role: .destructive) {
-                UninstallService.uninstallAndQuit()
-            }
-        } message: {
-            Text("This removes Tokenomics and all its settings from your Mac, then moves the app to the Trash. Your AI tools (Claude Code, Cursor, etc.) are not affected. This can't be undone.")
         }
         .onAppear {
             // Reveal the Beta features section only if Option is held when

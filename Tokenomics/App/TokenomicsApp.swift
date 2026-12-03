@@ -31,6 +31,15 @@ struct TokenomicsApp: App {
         // MARK: - Onboarding Window
 
         onboardingWindow
+
+        // MARK: - Uninstall Window
+
+        Window("Uninstall Tokenomics", id: "uninstall") {
+            UninstallWindowRoot()
+        }
+        .windowResizability(.contentSize)
+        .windowStyle(.titleBar)
+        .handlesExternalEvents(matching: [])
     }
 
     /// Onboarding window with restoration disabled on macOS 15+.
@@ -92,6 +101,28 @@ struct OnboardingWindowRoot: View {
         }
         .frame(width: 720, height: 560)
         .background(Tokens.DynamicColor.bg.ignoresSafeArea())
+        .onAppear {
+            NSApplication.shared.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        .onDisappear {
+            NSApplication.shared.setActivationPolicy(.accessory)
+        }
+    }
+}
+
+// MARK: - Uninstall window root
+
+/// Hosts `UninstallView`. Like `OnboardingWindowRoot`, switches to `.regular` while
+/// visible so the window can take focus (LSUIElement apps can't otherwise).
+struct UninstallWindowRoot: View {
+    @Environment(\.dismissWindow) private var dismissWindow
+
+    var body: some View {
+        UninstallView(
+            onCancel: { dismissWindow(id: "uninstall") },
+            onUninstall: { UninstallService.uninstallAndQuit() }
+        )
         .onAppear {
             NSApplication.shared.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
