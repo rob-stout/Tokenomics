@@ -66,8 +66,12 @@ actor GuidedInstallRunner {
     /// `~/Library/CloudStorage`, and macOS asks the user about each one — prompts
     /// that look like Tokenomics wants their files. An empty folder gives them
     /// nothing to scan, so no prompts.
+    ///
+    /// Lives in Application Support (the Mac convention for app data), so
+    /// `UninstallService` removes it with the rest of Tokenomics' support files.
     static var cliWorkingDirectory: URL {
-        tokenomicsNpmPrefix.appendingPathComponent("workspace")
+        URL(fileURLWithPath: NSHomeDirectory())
+            .appendingPathComponent("Library/Application Support/Tokenomics/CLI Workspace")
     }
 
     /// Creates `cliWorkingDirectory` if needed and returns it. Falls back to the
