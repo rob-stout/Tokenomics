@@ -16,6 +16,7 @@ import { AuthError as UdioAuthError, fetchUdioUsage, type MonthlyPool, RateLimit
 import { AuthError as PxAuthError, fetchPerplexityUsage, RateLimitError as PxRateLimitError, type PerplexityPlan } from './perplexity';
 import { AuthError as LeoAuthError, fetchLeonardoSessionCredentials, fetchLeonardoUsage, fetchLeonardoUsageWithApiKey, RateLimitError as LeoRateLimitError } from './leonardo';
 import { applyRenewal, trackRenewal } from './renewal';
+import { skipForBackoff, type PollTrigger } from './poll-gate';
 
 // Daily free top-ups that must not be mistaken for the monthly refill (see renewal.ts).
 const SUNO_DAILY_CREDITS = 50;
@@ -272,14 +273,14 @@ browser.runtime.onMessage.addListener(
 
     if (msg.kind === 'SITE_ACTIVITY') {
       // The content script already waited (5 s / 30 s / 90 s after the send), so
-      // refresh now. 'manual' skips backoff like the refresh button does.
+      // refresh now — unless the site is rate-limiting us ('activity' respects backoff).
       const refresh: Record<string, () => Promise<unknown>> = {
         chatgpt: () => recomputeChatGPTSnapshot(),
-        claude: () => pollClaude('manual'),
-        grok: () => pollGrok('manual'),
-        perplexity: () => pollPerplexity('manual'),
-        midjourney: () => pollMidjourney('manual'),
-        udio: () => pollUdio('manual'),
+        claude: () => pollClaude('activity'),
+        grok: () => pollGrok('activity'),
+        perplexity: () => pollPerplexity('activity'),
+        midjourney: () => pollMidjourney('activity'),
+        udio: () => pollUdio('activity'),
       };
       void refresh[msg.provider]?.().catch(() => undefined);
       return { kind: 'ACK' };
@@ -395,13 +396,13 @@ async function scheduleAlarms(): Promise<void> {
 
 // ── Claude poll ─────────────────────────────────────────────
 
-export async function pollClaude(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollClaude(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
   const existing = await getBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping claude ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping claude ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -440,13 +441,13 @@ function nextBackoff(prev: { nextDelayMs: number } | null) {
 
 // ── Midjourney poll ─────────────────────────────────────────
 
-export async function pollMidjourney(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollMidjourney(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
   const existing = await getMidjourneyBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping midjourney ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping midjourney ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -485,13 +486,13 @@ export async function pollMidjourney(trigger: 'install' | 'alarm' | 'manual'): P
  * poll is skipped (the content script will deliver one when the user visits
  * elevenlabs.io).
  */
-export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollElevenLabs(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
   const existing = await getElevenLabsBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping elevenlabs ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping elevenlabs ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -536,13 +537,13 @@ export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): P
 
 // ── Grok poll ───────────────────────────────────────────────
 
-export async function pollGrok(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollGrok(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
   const existing = await getGrokBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping grok ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping grok ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -574,13 +575,13 @@ export async function pollGrok(trigger: 'install' | 'alarm' | 'manual'): Promise
 
 // ── Perplexity poll ─────────────────────────────────────────
 
-export async function pollPerplexity(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollPerplexity(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
   const existing = await getPerplexityBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping perplexity ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping perplexity ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -617,13 +618,13 @@ export async function pollPerplexity(trigger: 'install' | 'alarm' | 'manual'): P
 
 // ── Udio poll ───────────────────────────────────────────────
 
-export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollUdio(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
   const existing = await getUdioBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping udio ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping udio ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -663,13 +664,13 @@ export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise
  * delivers it via LEONARDO_TOKEN message. If no credentials are cached yet,
  * the poll is skipped.
  */
-export async function pollLeonardo(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollLeonardo(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
   const existing = await getLeonardoBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping leonardo ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping leonardo ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -808,7 +809,7 @@ export async function recomputeChatGPTSnapshot(): Promise<void> {
   await updateBadge();
 }
 
-async function redetectChatGPTPlan(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+async function redetectChatGPTPlan(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
