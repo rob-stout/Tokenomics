@@ -52,3 +52,4 @@ uninstall. See docs/onboarding-audit-progress.md.
 - MACUI follow-up merged (view side of A2-3, A2-2, M3-2; C3 markStopped on quit): agent's suite 930 pass / 3 skip / 0 fail.
 - feat/uninstall-checkoff merged into fix/bug-audit (no conflicts) so one branch holds everything.
 - CHECK phase started: full Swift suite running on the combined branch; independent Opus review writing review-final.md. Known gap to confirm: heartbeat can recreate the Bridge folder during uninstall.
+- CHECK: full Swift suite on the combined branch: 940 passed, 3 skipped, 0 failed (943), after two test-only fixes by me (AccessoryPolicyTests merge mismatch; NotificationServiceTests delivery-order flake, 30x clean). Extension: 361 pass. Waiting on review-final.md.
