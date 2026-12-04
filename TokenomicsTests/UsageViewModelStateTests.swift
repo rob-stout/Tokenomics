@@ -72,7 +72,7 @@ final class UsageViewModelStateTests: XCTestCase {
 
     /// Keys a stub-driven view model writes: the usage cache for the ids under test.
     private func preserveCache(for ids: [ProviderId]) {
-        preserved = PreservedDefaults(keys: ["hiddenProviders", "selectedTab", "hasCompletedOnboarding",
+        preserved = PreservedDefaults(keys: ["hiddenProviders", "selectedTab", "hasCompletedOnboarding", "providerVisibility",
                                              DemoModeService.userDefaultsKey]
             + ids.flatMap { ["cachedUsage_\($0.rawValue)", "cachedUsageTime_\($0.rawValue)"] })
     }
@@ -187,5 +187,46 @@ final class UsageViewModelStateTests: XCTestCase {
         vm.demoModeEnabled = false
         XCTAssertNil(vm.providerStates[.runway], "no cache, no real connection: nothing left from the demo")
         XCTAssertFalse(vm.visibleProviders.contains(.runway))
+    }
+
+    // MARK: C4: the extension stops showing a hidden or signed-out provider's Mac numbers
+
+    private func exportedNativeIds(in container: URL) throws -> Set<String> {
+        let data = try Data(contentsOf: container.appendingPathComponent("mac-side.json"))
+        return Set(try JSONDecoder.bridge.decode(MacSideState.self, from: data).nativeSnapshots.keys)
+    }
+
+    func testHidingOrSigningOut_clearsExportedNativeSnapshot() async throws {
+        preserveCache(for: [.runway, .copilot])
+        let container = FileManager.default.temporaryDirectory.appendingPathComponent("c4-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: container) }
+
+        let runway = StubUsageProvider(id: .runway, connection: .connected(plan: "API"),
+                                       result: .success(StubUsageProvider.snapshot()))
+        let copilot = StubUsageProvider(id: .copilot, connection: .connected(plan: "Pro"),
+                                        result: .success(StubUsageProvider.snapshot(plan: "Pro")))
+        let vm = UsageViewModel(providers: [.runway: runway, .copilot: copilot])
+        vm.macSideStateExporter = MacSideStateExporter(containerURL: container)
+        await vm.fetchProvider(.runway)
+        await vm.fetchProvider(.copilot)
+        try await Task.sleep(for: .milliseconds(400)) // exporter debounce
+        XCTAssertEqual(try exportedNativeIds(in: container), ["runway", "copilot"])
+
+        vm.toggleVisibility(for: .runway) // hide
+        await copilot.set(result: .failure(.tokenExpired)) // signed out → auth expired
+        await vm.fetchProvider(.copilot)
+        await vm.fetchProvider(.runway) // a hidden provider's poll must not re-export it
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(try exportedNativeIds(in: container), [])
+    }
+
+    // MARK: B2-3: an empty widget state is written once detection is done
+
+    func testWidgets_emptyListWrittenOnlyAfterDetection() {
+        XCTAssertFalse(UsageViewModel.shouldWriteWidgets(entryCount: 0, needsReauth: false, detectionDone: false))
+        XCTAssertTrue(UsageViewModel.shouldWriteWidgets(entryCount: 0, needsReauth: false, detectionDone: true))
+        XCTAssertTrue(UsageViewModel.shouldWriteWidgets(entryCount: 0, needsReauth: true, detectionDone: false))
+        XCTAssertTrue(UsageViewModel.shouldWriteWidgets(entryCount: 2, needsReauth: false, detectionDone: false))
     }
 }

@@ -721,6 +721,7 @@ final class UsageViewModel {
     private func setHidden(_ hide: Bool, for provider: ProviderId) {
         if hide {
             hiddenProviders.insert(provider)
+            clearExportedSnapshotIfNotShown(provider)
         } else {
             hiddenProviders.remove(provider)
         }
@@ -732,6 +733,8 @@ final class UsageViewModel {
         if let tab = selectedTab, hiddenProviders.contains(tab) {
             selectedTab = visibleProviders.first
         }
+        // Widgets follow at once (written only if the visible set changed them).
+        pushToWidgets()
     }
 
     /// Adopts the extension's tab order if it is newer than ours. Non-matches are skipped
@@ -926,8 +929,10 @@ final class UsageViewModel {
                     lastSynced: existing.lastSynced,
                     isLoading: false
                 )
+                clearExportedSnapshotIfNotShown(id)
             }
         }
+        hasDetected = true
     }
 
     /// Re-checks non-connected providers (called when popover opens or after connecting a
@@ -956,6 +961,7 @@ final class UsageViewModel {
                         lastSynced: existing.lastSynced,
                         isLoading: false
                     )
+                    clearExportedSnapshotIfNotShown(id)
                     // Re-login found on popover open: show numbers now, not at the next poll.
                     if connection.isConnected, usage == nil {
                         await fetchProvider(id)
@@ -1080,6 +1086,7 @@ final class UsageViewModel {
                 lastSynced: existing.lastSynced,
                 isLoading: false
             )
+            clearExportedSnapshotIfNotShown(.claude)
         }
         return providerStates[.claude]?.connection.isConnected == true
     }
@@ -1143,6 +1150,17 @@ final class UsageViewModel {
             return
         }
         providerStates[id] = newState
+        clearExportedSnapshotIfNotShown(id)
+    }
+
+    /// The extension shows the Mac's own readings. Once a provider can't show numbers
+    /// here (signed out, not installed, auth expired, …) or the user hid it, stop
+    /// serving its last reading to the browser (audit C4). No-op when nothing is exported.
+    private func clearExportedSnapshotIfNotShown(_ id: ProviderId) {
+        guard let exporter = macSideStateExporter else { return }
+        let connected = providerStates[id]?.connection.isConnected == true
+        guard !connected || hiddenProviders.contains(id) else { return }
+        Task { await exporter.clearNativeSnapshot(provider: id.rawValue) }
     }
 
     /// Fetch a single provider by ID (called by the per-provider polling loop).
@@ -1294,6 +1312,19 @@ final class UsageViewModel {
 
     // MARK: - Widget Push
 
+    /// Set once the first detection pass has finished: from then on an empty provider
+    /// list is the real answer, not startup noise.
+    @ObservationIgnored private var hasDetected = false
+
+    /// An empty write before detection would blank the widgets for nothing. After it,
+    /// an empty list must be written — every provider hidden, or the only one signed
+    /// out — or the widgets keep showing the old numbers forever (audit B2-3). A
+    /// visible provider needing re-auth also forces the write, so its frozen numbers
+    /// stop looking live.
+    nonisolated static func shouldWriteWidgets(entryCount: Int, needsReauth: Bool, detectionDone: Bool) -> Bool {
+        entryCount > 0 || needsReauth || detectionDone
+    }
+
     /// Push current usage data to the shared App Group store for WidgetKit.
     /// Uses visibleProviders so the widget respects the user's sort order and hidden providers.
     private func pushToWidgets() {
@@ -1301,10 +1332,9 @@ final class UsageViewModel {
             guard let usage = providerStates[id]?.usage else { return nil }
             return (id, usage)
         }
-        // An empty write is normally startup noise that would blank the widgets, but when
-        // a visible provider needs re-auth its frozen numbers must not keep looking live.
         let needsReauth = visibleProviders.contains { needsReauthorization(providerStates[$0]?.connection) }
-        guard !entries.isEmpty || needsReauth else { return }
+        guard Self.shouldWriteWidgets(entryCount: entries.count, needsReauth: needsReauth,
+                                      detectionDone: hasDetected) else { return }
         let syncedAt = providerStates.compactMapValues(\.lastSynced)
         WidgetDataStore.write(providers: entries, syncedAt: syncedAt)
     }
@@ -1348,7 +1378,9 @@ final class UsageViewModel {
             // "native" snapshot — it would loop (and the extension would show the Mac's
             // echo as if the Mac had measured it). Only the Mac's own reads are exported.
             if let exporter = macSideStateExporter {
-                if await Self.isBridgeSourced(provider) {
+                // A hidden provider isn't shown in the extension either (audit C4).
+                let bridgeSourced = await Self.isBridgeSourced(provider)
+                if hiddenProviders.contains(id) || bridgeSourced {
                     await exporter.clearNativeSnapshot(provider: id.rawValue)
                 } else {
                     let bridgeSnap = makeBridgeSnapshot(from: snapshot, provider: id)
