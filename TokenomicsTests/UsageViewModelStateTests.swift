@@ -72,7 +72,8 @@ final class UsageViewModelStateTests: XCTestCase {
 
     /// Keys a stub-driven view model writes: the usage cache for the ids under test.
     private func preserveCache(for ids: [ProviderId]) {
-        preserved = PreservedDefaults(keys: ["hiddenProviders", "selectedTab"]
+        preserved = PreservedDefaults(keys: ["hiddenProviders", "selectedTab", "hasCompletedOnboarding",
+                                             DemoModeService.userDefaultsKey]
             + ids.flatMap { ["cachedUsage_\($0.rawValue)", "cachedUsageTime_\($0.rawValue)"] })
     }
 
@@ -147,5 +148,44 @@ final class UsageViewModelStateTests: XCTestCase {
         XCTAssertEqual(vm.unavailableReason(for: .gemini), reason)
         XCTAssertNil(vm.providerStates[.gemini]?.usage)
         XCTAssertEqual(vm.menuBarState, .error)
+    }
+
+    // MARK: M3-5: cached numbers show at once, before detection returns
+
+    func testLaunch_cachedProvider_isVisibleBeforeDetection() {
+        preserveCache(for: [.copilot])
+        SettingsService.cacheUsage(StubUsageProvider.snapshot(44, plan: "Pro"), for: .copilot)
+        let stub = StubUsageProvider(id: .copilot, checkDelay: .seconds(60)) // a check that hangs
+        let vm = UsageViewModel(providers: [.copilot: stub])
+
+        XCTAssertTrue(vm.visibleProviders.contains(.copilot))
+        XCTAssertEqual(vm.providerStates[.copilot]?.usage?.shortWindow.utilization, 44)
+        XCTAssertNotEqual(vm.menuBarState, .unauthenticated)
+    }
+
+    func testDetection_correctsASeededProviderThatIsGone() async {
+        preserveCache(for: [.copilot])
+        SettingsService.cacheUsage(StubUsageProvider.snapshot(44, plan: "Pro"), for: .copilot)
+        let stub = StubUsageProvider(id: .copilot, connection: .notInstalled)
+        let vm = UsageViewModel(providers: [.copilot: stub])
+        await vm.detectProviders()
+        XCTAssertEqual(vm.providerStates[.copilot]?.connection, .notInstalled)
+        XCTAssertFalse(vm.visibleProviders.contains(.copilot))
+    }
+
+    // MARK: A13: leaving demo mode drops fake connections
+
+    func testDemoOff_providerUserDoesNotHave_isNotLeftConnected() throws {
+        try XCTSkipUnless(BuildInfo.showsDebugTools, "demo mode only exists in debug/beta builds")
+        preserveCache(for: [.runway])
+        let stub = StubUsageProvider(id: .runway, connection: .notInstalled, result: .failure(.notAuthenticated))
+        let vm = UsageViewModel(providers: [.runway: stub])
+
+        vm.demoModeEnabled = true
+        XCTAssertEqual(vm.providerStates[.runway]?.connection.isConnected, true, "demo marks everything connected")
+
+        vm.demoModeEnabled = false
+        XCTAssertNil(vm.providerStates[.runway], "no cache, no real connection: nothing left from the demo")
+        XCTAssertFalse(vm.visibleProviders.contains(.runway))
     }
 }

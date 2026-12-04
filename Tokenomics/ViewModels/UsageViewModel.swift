@@ -81,10 +81,8 @@ final class UsageViewModel {
             AppDefaults.store.set(demoModeEnabled, forKey: DemoModeService.userDefaultsKey)
             if demoModeEnabled {
                 applyDemoData(snapshots: DemoData.allSnapshots)
-            }
-            // When turning off, re-start normal polling so live data replaces fixture data.
-            if !demoModeEnabled && pollingStarted {
-                Task { await fetchAllProviders() }
+            } else {
+                leaveDemoMode()
             }
         }
     }
@@ -409,23 +407,7 @@ final class UsageViewModel {
         self.hiddenProviders = SettingsService.hiddenProviders
         self.selectedTab = SettingsService.selectedTab
 
-        // Pre-populate provider states with cached usage so data shows instantly
-        var hasAnyCached = false
-        for id in ProviderId.allCases {
-            if let cached = SettingsService.cachedUsage(for: id) {
-                hasAnyCached = true
-                providerStates[id] = ProviderState(
-                    connection: .notInstalled,
-                    usage: cached.snapshot,
-                    error: nil,
-                    lastSynced: cached.cachedAt,
-                    isLoading: false
-                )
-            }
-        }
-
-        // Yesterday's cached 95% must not come back if that window has since reset.
-        clearPassedResets()
+        let hasAnyCached = seedStatesFromCache()
 
         // Migration: pre-onboarding-flow versions never set hasCompletedOnboarding.
         // Treat any user with cached usage as already onboarded so the upgrade
@@ -443,6 +425,30 @@ final class UsageViewModel {
                 applyDemoData(snapshots: DemoData.allSnapshots)
             }
         }
+    }
+
+    /// Replaces every provider state with its cached last reading, so numbers show at
+    /// once at launch. Cached providers start as connected under their cached plan:
+    /// seeding them `.notInstalled` hid them (empty rings, "Connect a Provider") until
+    /// each one's detection returned, a minute or more behind a captive portal (audit
+    /// M3-5). Detection corrects any that are no longer connected moments later.
+    /// Returns whether anything was cached.
+    @discardableResult
+    private func seedStatesFromCache() -> Bool {
+        providerStates = [:]
+        for id in ProviderId.allCases {
+            guard let cached = SettingsService.cachedUsage(for: id) else { continue }
+            providerStates[id] = ProviderState(
+                connection: .connected(plan: cached.snapshot.planLabel),
+                usage: cached.snapshot,
+                error: nil,
+                lastSynced: cached.cachedAt,
+                isLoading: false
+            )
+        }
+        // Yesterday's cached 95% must not come back if that window has since reset.
+        clearPassedResets()
+        return !providerStates.isEmpty
     }
 
     // MARK: - Lifecycle
@@ -853,10 +859,18 @@ final class UsageViewModel {
         }
     }
 
-    private func detectProviders() async {
-        for id in ProviderId.allCases {
-            if let provider = providers[id] {
-                let connection = await provider.checkConnection()
+    /// Checks every provider side by side and applies each result as it arrives, so
+    /// one slow network check doesn't hold the others back.
+    func detectProviders() async {
+        for id in ProviderId.allCases where providers[id] == nil {
+            // Placeholder provider — no API implementation yet
+            providerStates[id] = providerStates[id] ?? .empty
+        }
+        await withTaskGroup(of: (ProviderId, ProviderConnectionState).self) { group in
+            for (id, provider) in providerPairs {
+                group.addTask { (id, await provider.checkConnection()) }
+            }
+            for await (id, connection) in group {
                 let existing = providerStates[id] ?? .empty
                 providerStates[id] = ProviderState(
                     connection: connection,
@@ -865,9 +879,6 @@ final class UsageViewModel {
                     lastSynced: existing.lastSynced,
                     isLoading: false
                 )
-            } else {
-                // Placeholder provider — no API implementation yet
-                providerStates[id] = providerStates[id] ?? .empty
             }
         }
     }
@@ -1370,6 +1381,22 @@ final class UsageViewModel {
     }
 
     // MARK: - Demo Data
+
+    /// Demo mode marked every provider connected with fixture numbers. Turning it off
+    /// starts again from the real cache and real detection (as at launch), so a provider
+    /// the user doesn't have can't stay "connected" with demo numbers (audit A13).
+    private func leaveDemoMode() {
+        seedStatesFromCache()
+        guard pollingStarted else {
+            // Demo mode was on at launch, so live polling never started.
+            startPolling()
+            return
+        }
+        Task {
+            await detectProviders()
+            await fetchAllProviders()
+        }
+    }
 
     /// Injects fixture snapshots for every known provider and writes them to
     /// the shared widget store so the menu-bar rings and widgets also reflect
