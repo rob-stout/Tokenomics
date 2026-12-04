@@ -192,7 +192,7 @@ struct UninstallView: View {
     /// guide v4 `.check-row` text and padding, without its icon slot:
     /// 12×16 padding · label 14/500 text · sublabel 12 text-muted.
     private func itemRow(_ row: Row) -> some View {
-        HStack(spacing: 0) {
+        CheckOffRow(isChecked: isChecked(row)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title)
                     .font(Tokens.Typography.Onboarding.body.weight(.medium))
@@ -202,28 +202,10 @@ struct UninstallView: View {
                     .foregroundStyle(Tokens.Color.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: Tokens.Spacing.s4)
-            checkSlot(isChecked: isChecked(row))
         }
         .padding(.vertical, Tokens.Spacing.s3)
         .padding(.horizontal, Tokens.Spacing.s4)
     }
-
-    /// Always takes its space, empty or not, so the text never shifts when the
-    /// check appears. The check pops in (`DoneCheck`) and is the row's only
-    /// motion: a per-row spinner too was too much movement for 0.8 s beats, and
-    /// the Uninstall button already says it's working.
-    private func checkSlot(isChecked: Bool) -> some View {
-        ZStack {
-            if isChecked {
-                DoneCheck(size: Self.checkSize)
-                    .accessibilityLabel("Removed")
-            }
-        }
-        .frame(width: Self.checkSize, height: Self.checkSize)
-    }
-
-    private static let checkSize: CGFloat = 18
 
     /// Removed: the `trash` symbol the guide assigns to Uninstall, muted rather than
     /// danger-red (nothing has failed). Kept: the `.ico.ok` success check.
@@ -240,6 +222,67 @@ struct UninstallView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Tokens.Color.success(scheme))
         }
+    }
+}
+
+// MARK: - Check-off row
+
+/// A row that, once checked, slides its text right and then pops the setup
+/// plan's check (`StepCheck`) into the room it opened. The check sits where the
+/// text starts, next to what it confirms, rather than off at the far edge.
+/// Unchecked rows keep the confirmation layout exactly, and
+/// the list's hairlines stay put since the section draws them, not the row.
+private struct CheckOffRow<Content: View>: View {
+    let isChecked: Bool
+    @ViewBuilder let content: Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Both start in their final state when the row is first drawn already
+    /// checked (a window reopened mid-run), so nothing replays.
+    @State private var textShifted: Bool
+    @State private var checkShown: Bool
+
+    /// The setup plan's check size and its gap to the text.
+    private static var checkSize: CGFloat { 24 }
+    private static var textShift: CGFloat { checkSize + Tokens.Spacing.s4 }
+
+    init(isChecked: Bool, @ViewBuilder content: () -> Content) {
+        self.isChecked = isChecked
+        self.content = content()
+        _textShifted = State(initialValue: isChecked)
+        _checkShown = State(initialValue: isChecked)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            content
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, textShifted ? Self.textShift : 0)
+        .overlay(alignment: .topLeading) {
+            if checkShown {
+                StepCheck(done: true, size: Self.checkSize)
+                    // Centred on the 14pt title's line rather than its top.
+                    .offset(y: -3)
+                    .successPop()
+                    .accessibilityLabel("Removed")
+            }
+        }
+        .task(id: isChecked) { await checkOff() }
+    }
+
+    /// Slide first, then the pop, so the check lands in space that's already
+    /// open. Slide (0.22 s) + pop (~0.45 s) fit inside the 0.8 s between checks.
+    private func checkOff() async {
+        guard isChecked, !checkShown else { return }
+        guard !reduceMotion else {
+            textShifted = true
+            checkShown = true
+            return
+        }
+        withAnimation(Tokens.Motion.ease) { textShifted = true }
+        try? await Task.sleep(for: .seconds(Tokens.Motion.standard))
+        checkShown = true
     }
 }
 
