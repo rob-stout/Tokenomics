@@ -23,7 +23,7 @@ struct StepCheck: View {
                 // as the fill in dark mode and would be invisible.
                 Image(systemName: "checkmark")
                     .font(.system(size: size * 11 / 24, weight: .bold))
-                    .foregroundStyle(scheme == .dark ? Tokens.Color.ink900 : Color.white)
+                    .foregroundStyle(scheme == .dark ? Tokens.Color.ink900 : Tokens.Color.white)
             }
         }
         .frame(width: size, height: size)
