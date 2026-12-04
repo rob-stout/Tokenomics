@@ -140,16 +140,15 @@ struct UninstallView: View {
             Button("Done", action: onDone)
                 .buttonStyle(.tokenPrimary)
                 .keyboardShortcut(.defaultAction)
-                .padding(.top, Tokens.Spacing.s7 - 12) // 36pt
+                // guided-onboarding-mockup.html done state: lede → buttons 32px.
+                .padding(.top, Tokens.Spacing.s6)
 
             Text("The browser extension stays until\nyou remove it from your browser.")
                 .font(Tokens.Typography.Onboarding.small)
                 .foregroundStyle(Tokens.Color.textSubtle(scheme))
                 .multilineTextAlignment(.center)
-                // Onboarding's 12pt sits below an "I'm all set" ghost button, so its
-                // footnote lands ~59pt under the primary. With no ghost button here,
-                // mirror the 36pt above so Done sits evenly between text and note.
-                .padding(.top, Tokens.Spacing.s7 - 12)
+                // guided-onboarding-mockup.html done state: buttons → disclosure 20px.
+                .padding(.top, Tokens.Spacing.s4 + 4)
         }
         .padding(.horizontal, 40)
         .frame(maxWidth: .infinity)
