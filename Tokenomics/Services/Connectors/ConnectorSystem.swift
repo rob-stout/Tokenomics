@@ -68,7 +68,7 @@ struct ConnectorSystem: Sendable {
                 of: url, args: ["--version"],
                 environment: GuidedInstallRunner.environment(for: .interactive, executable: url, extra: nil))
         },
-        isExecutable: { url in FileManager.default.isExecutableFile(atPath: url.path) }
+        isExecutable: { url in LoginShell.isExecutableFile(url.path) }
     )
 }
 
@@ -107,20 +107,46 @@ enum LoginShell {
 
     /// `command -v <name>` in an interactive login shell, so version managers set
     /// up in `.zshrc` (nvm, mise, asdf) are on PATH. Returns nil on timeout, when
-    /// the name is an alias or function, or when the result isn't executable.
+    /// the name is only a builtin, or when the result isn't an executable file.
     static func find(_ name: String, timeout: TimeInterval = 5) async -> URL? {
-        // The name goes into a shell command line; only allow plain tool names.
+        guard let command = lookupCommand(for: name) else { return nil }
+        let output = await run(URL(fileURLWithPath: path), args: ["-l", "-i", "-c", command], timeout: timeout)
+        return executablePath(inLookupOutput: output)
+    }
+
+    /// The shell command that prints where `name` lives, or nil for a name that
+    /// isn't a plain tool name (it goes into a shell command line).
+    ///
+    /// **Why the unalias:** for a name the user aliased (`alias ls='ls -G'`,
+    /// `alias claude=…`) or wrapped in a function, `command -v` prints the alias or
+    /// the bare name instead of a path. Dropping both first, in this throwaway
+    /// shell only, makes it report the program on PATH.
+    static func lookupCommand(for name: String) -> String? {
         guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
             return nil
         }
-        let output = await run(URL(fileURLWithPath: path), args: ["-l", "-i", "-c", "command -v \(name)"], timeout: timeout)
-        // Interactive shells can print banners first; the answer is the last path line.
+        return "unalias \(name) 2>/dev/null; unset -f \(name) 2>/dev/null; command -v \(name)"
+    }
+
+    /// The program path in a lookup's output. Interactive shells can print banners
+    /// first, so the answer is the last line that is an absolute path to an
+    /// executable file (not a folder, an alias or a function).
+    static func executablePath(inLookupOutput output: String?) -> URL? {
         let candidate = output?
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .last { $0.hasPrefix("/") }
-        guard let candidate, FileManager.default.isExecutableFile(atPath: candidate) else { return nil }
+        guard let candidate, isExecutableFile(candidate) else { return nil }
         return URL(fileURLWithPath: candidate)
+    }
+
+    /// An executable regular file (or a link to one). `isExecutableFile` alone
+    /// also accepts folders, which are "executable" in the searchable sense.
+    static func isExecutableFile(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+            && !isDirectory.boolValue
+            && FileManager.default.isExecutableFile(atPath: path)
     }
 
     /// First non-empty line a tool prints for `args`, or nil on failure/timeout.

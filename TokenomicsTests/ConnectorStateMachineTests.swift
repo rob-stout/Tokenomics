@@ -846,9 +846,37 @@ final class ConnectorErrorCopyTests: XCTestCase {
 // MARK: - Login shell
 
 final class LoginShellTests: XCTestCase {
+    /// `ls` is often aliased (`alias ls='ls -G'`) in the profile the login shell
+    /// reads; the lookup must still report the program.
     func testFindsAToolThroughTheLoginShell() async {
         let found = await LoginShell.find("ls")
         XCTAssertEqual(found?.path, "/bin/ls")
+    }
+
+    /// Runs the lookup in a shell where the name is both an alias and a function,
+    /// independent of this Mac's own profile files.
+    func testLookupSeesThroughAliasesAndFunctions() throws {
+        let lookup = try XCTUnwrap(LoginShell.lookupCommand(for: "ls"))
+        for shell in ["/bin/zsh", "/bin/bash"] {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: shell)
+            process.arguments = ["-c", "alias ls='ls -G'; function ls { :; }; \(lookup)"]
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let path = LoginShell.executablePath(inLookupOutput: String(data: data, encoding: .utf8))
+            XCTAssertEqual(path?.path, "/bin/ls", "in \(shell)")
+        }
+    }
+
+    func testLookupOutputThatIsNotAProgramIsIgnored() {
+        XCTAssertNil(LoginShell.executablePath(inLookupOutput: "alias claude='/opt/claude --fast'"))
+        XCTAssertNil(LoginShell.executablePath(inLookupOutput: "claude"))
+        XCTAssertNil(LoginShell.executablePath(inLookupOutput: "/bin"), "a folder isn't a program")
+        XCTAssertEqual(LoginShell.executablePath(inLookupOutput: "Welcome!\n/bin/ls\n")?.path, "/bin/ls")
     }
 
     func testRejectsNamesThatAreNotPlainToolNames() async {
