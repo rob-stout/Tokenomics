@@ -65,13 +65,14 @@ final class ConnectorViewModelTests: XCTestCase {
     private func makeViewModel(
         _ connector: ScriptedConnector,
         pollInterval: TimeInterval = 0.01,
-        timeoutLimit: @escaping @Sendable (ConnectorStep) -> TimeInterval? = ConnectorViewModel.timeoutLimit(for:)
+        timeoutLimit: @escaping @Sendable (ConnectorStep) -> TimeInterval? = ConnectorViewModel.timeoutLimit(for:),
+        onOutcome: @escaping (ConnectorViewModel.Outcome) -> Void = { _ in }
     ) -> ConnectorViewModel {
         ConnectorViewModel(
             connector: connector,
             pollInterval: pollInterval,
             timeoutLimit: timeoutLimit,
-            onOutcome: { _ in }
+            onOutcome: onOutcome
         )
     }
 
@@ -212,6 +213,41 @@ final class ConnectorViewModelTests: XCTestCase {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return await condition()
+    }
+
+    // MARK: Skip
+
+    /// "Skip for now" used to wait for the next poll to tell the container, and
+    /// the skipped step showed a blank screen meanwhile.
+    func testSkipIsReportedRightAwayAndOnce() async {
+        var outcomes: [ConnectorViewModel.Outcome] = []
+        let connector = ScriptedConnector(step: .needsAction)
+        await connector.script(result: .skipped)
+        // Fast polls, so the poll and the tap's refresh both see `.skipped`.
+        let viewModel = makeViewModel(connector, pollInterval: 0.01, onOutcome: { outcomes.append($0) })
+        viewModel.start()
+        defer { viewModel.stop() }
+        _ = await waitUntil { viewModel.step == .needsAction }
+
+        viewModel.tappedPrimary()
+        let reported = await waitUntil(0.5) { !outcomes.isEmpty }
+        XCTAssertTrue(reported)
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(outcomes.count, 1)
+    }
+
+    func testSkipFromATapIsReportedWithoutWaitingForAPoll() async {
+        var outcomes: [ConnectorViewModel.Outcome] = []
+        let connector = ScriptedConnector(step: .needsAction)
+        await connector.script(result: .skipped)
+        let viewModel = makeViewModel(connector, pollInterval: 60, onOutcome: { outcomes.append($0) })
+        viewModel.start()
+        defer { viewModel.stop() }
+        _ = await waitUntil { viewModel.step == .needsAction }
+
+        viewModel.tappedPrimary()
+        let reported = await waitUntil(0.5) { outcomes.count == 1 }
+        XCTAssertTrue(reported, "the tap's own refresh must report the skip")
     }
 
     // MARK: Taps refresh right away

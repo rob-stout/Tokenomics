@@ -161,6 +161,10 @@ final class ConnectorViewModel: Identifiable {
     /// Non-nil only while that timeout is on screen.
     private var timedOutStep: ConnectorStep?
 
+    /// `.skipped` reaches the view model from polls and from tap refreshes; the
+    /// container must hear about it once.
+    @ObservationIgnored private var didReportSkip = false
+
     /// Set once the user has left this connector (Back, Cancel, window closed),
     /// so leaving twice doesn't cancel twice. Cleared when the view appears again.
     @ObservationIgnored private var hasLeft = false
@@ -381,6 +385,12 @@ final class ConnectorViewModel: Identifiable {
         if case .failed = newStep {} else { lastLiveStep = newStep }
         if newStep != .failed(.detectionTimeout) { timedOutStep = nil }
         step = newStep
+        if newStep == .skipped, !didReportSkip {
+            // Right away, from whichever path saw it first: `.skipped` has no
+            // screen of its own, so waiting for the next poll showed a blank one.
+            didReportSkip = true
+            onOutcome(.skipped)
+        }
     }
 
     /// Runs a connector action and re-reads the step right after it starts, then
@@ -428,11 +438,6 @@ final class ConnectorViewModel: Identifiable {
             }
 
             apply(current)
-            if case .skipped = current {
-                // Propagate skip immediately — don't wait for a user tap.
-                onOutcome(.skipped)
-                return
-            }
             if Self.endsFlow(current) { return }
 
             // Reset the clock whenever the state changes so slow user-driven
