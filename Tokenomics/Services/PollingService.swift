@@ -7,9 +7,11 @@ import os
 /// based on their individual `pollInterval`. Local providers (Codex, Gemini)
 /// poll every minute; remote providers (Claude) poll less frequently.
 ///
-/// When idle (no activity for `idleTimeout`): keeps polling, but no more often than
-/// `idleInterval`. Stopping outright would freeze the menu bar and widgets for
-/// anyone whose tools ActivityMonitor can't see (it only watches ~/.claude).
+/// When idle (no activity for `idleTimeout`): network providers keep polling, but no
+/// more often than `idleInterval`. Stopping outright would freeze the menu bar and
+/// widgets for anyone whose tools ActivityMonitor can't see. Local-file providers
+/// (Codex, Gemini, the browser-fed pools) cost nothing to read and keep their own
+/// interval even when idle.
 /// When activity resumes: providers go back to their own interval on the next tick.
 /// Rate-limit backoff lives inside each provider's fetch, so slower polling never
 /// bypasses it.
@@ -31,10 +33,15 @@ actor PollingService {
         let interval: TimeInterval
         var lastFetched: Date?
 
-        /// `idleInterval` is a floor applied while idle; it never speeds a provider up.
+        /// Providers polled this often read local files only, so idling them saves nothing.
+        static let localReadInterval: TimeInterval = 60
+
+        /// `idleInterval` is a floor applied while idle to network providers; it never
+        /// speeds a provider up, and local-file providers ignore it.
         func isDue(now: Date, idleInterval: TimeInterval? = nil) -> Bool {
             guard let last = lastFetched else { return true }
-            let effective = max(interval, idleInterval ?? 0)
+            let floor = interval <= Self.localReadInterval ? 0 : (idleInterval ?? 0)
+            let effective = max(interval, floor)
             return now.timeIntervalSince(last) >= effective
         }
     }

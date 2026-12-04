@@ -1,14 +1,15 @@
 import Foundation
 import CoreServices
 
-/// Watches ~/.claude recursively for file system activity using FSEvents.
-/// Detects when Claude Code is actively in use (conversation writes happen
-/// deep in ~/.claude/projects/<hash>/), so polling can sleep when idle
-/// and wake immediately on activity.
+/// Watches the coding tools' local folders recursively for file system activity
+/// using FSEvents: ~/.claude (conversation writes happen deep in
+/// ~/.claude/projects/<hash>/), Codex's session logs and Gemini CLI's chats. Any of
+/// them in use counts as activity, so polling slows when idle and speeds up again on
+/// activity — for Codex and Gemini users too, not only Claude Code's.
 final class ActivityMonitor: @unchecked Sendable {
 
     private var stream: FSEventStreamRef?
-    private let path: String
+    private let paths: [String]
     private let onChange: @Sendable () -> Void
     private let queue = DispatchQueue(label: "com.tokenomics.activity-monitor", qos: .utility)
 
@@ -19,15 +20,22 @@ final class ActivityMonitor: @unchecked Sendable {
     }
     private var retainedBox: Unmanaged<CallbackBox>?
 
-    init(path: String = "\(NSHomeDirectory())/.claude", onChange: @escaping @Sendable () -> Void) {
-        self.path = path
+    static let defaultPaths = [
+        "\(NSHomeDirectory())/.claude",
+        "\(NSHomeDirectory())/.codex/sessions",
+        "\(NSHomeDirectory())/.gemini/tmp"
+    ]
+
+    init(paths: [String] = ActivityMonitor.defaultPaths, onChange: @escaping @Sendable () -> Void) {
+        // Tools that aren't installed have no folder to watch.
+        self.paths = paths.filter { FileManager.default.fileExists(atPath: $0) }
         self.onChange = onChange
     }
 
     deinit { stop() }
 
     func start() {
-        guard stream == nil else { return }
+        guard stream == nil, !paths.isEmpty else { return }
 
         let box = CallbackBox(onChange)
         let boxUnmanaged = Unmanaged.passRetained(box)
@@ -50,7 +58,7 @@ final class ActivityMonitor: @unchecked Sendable {
             nil,
             callback,
             &context,
-            [path] as CFArray,
+            paths as CFArray,
             FSEventsGetCurrentEventId(),
             5.0, // Coalesce events within 5-second windows
             UInt32(kFSEventStreamCreateFlagNoDefer)
