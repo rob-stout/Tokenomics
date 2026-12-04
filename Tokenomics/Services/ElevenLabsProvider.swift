@@ -77,7 +77,7 @@ actor ElevenLabsProvider: UsageProvider {
             return .connected(plan: sub.tierLabel)
         } catch {
             Self.log.warning("ElevenLabs connection check failed: \(error.localizedDescription)")
-            return .installedNoAuth
+            return ConnectionVerdict.state(after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .elevenlabs))
         }
     }
 

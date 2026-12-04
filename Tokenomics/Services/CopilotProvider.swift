@@ -54,8 +54,18 @@ actor CopilotProvider: UsageProvider {
             return .connected(plan: plan)
         } catch {
             Self.log.warning("Copilot connection check failed: \(error.localizedDescription)")
-            // Token exists but Copilot isn't enabled for this account
-            return .installedNoAuth
+            return Self.connectionState(after: error)
+        }
+    }
+
+    /// 403/404 mean the token works but this account has no Copilot; a 401 is an
+    /// expired gh token; anything else is transient (see `ConnectionVerdict`).
+    nonisolated static func connectionState(after error: Error) -> ProviderConnectionState {
+        ConnectionVerdict.state(after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .copilot)) { appError in
+            switch appError {
+            case .notAuthenticated, .httpError(statusCode: 404): return true
+            default: return false
+            }
         }
     }
 

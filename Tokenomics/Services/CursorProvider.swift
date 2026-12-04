@@ -36,15 +36,16 @@ actor CursorProvider: UsageProvider {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
         guard isCursorInstalled() else { return .notInstalled }
         guard let token = readAccessToken() else { return .installedNoAuth }
+        // An unreadable local token is as good as no sign-in.
+        guard let userId = try? extractUserId(from: token) else { return .installedNoAuth }
+        cachedUserId = userId
 
         do {
-            let userId = try extractUserId(from: token)
-            cachedUserId = userId
             let summary = try await fetchUsageSummary(token: token, userId: userId)
             return .connected(plan: summary.planLabel)
         } catch {
             Self.log.warning("Cursor connection check failed: \(error.localizedDescription)")
-            return .installedNoAuth
+            return ConnectionVerdict.state(after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .cursor))
         }
     }
 

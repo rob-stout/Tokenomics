@@ -19,25 +19,38 @@ actor StableDiffusionProvider: UsageProvider {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "StableDiffusionProvider")
 
+    private let apiKeyReader: @Sendable () -> String?
+    private let balanceFetcher: (@Sendable (String) async throws -> Double)?
+
+    /// Parameters default to production behaviour; tests inject fakes.
+    init(
+        apiKeyReader: @escaping @Sendable () -> String? = { APIKeyService.read(for: .stableDiffusion) },
+        balanceFetcher: (@Sendable (String) async throws -> Double)? = nil
+    ) {
+        self.apiKeyReader = apiKeyReader
+        self.balanceFetcher = balanceFetcher
+    }
+
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
-        guard let apiKey = APIKeyService.read(for: .stableDiffusion) else {
+        guard let apiKey = apiKeyReader() else {
             return .notInstalled // No API key = not connected
         }
         do {
-            let balance = try await fetchBalance(apiKey: apiKey)
+            let balance = try await fetchBalanceRetryingNewKey(apiKey)
             return .connected(plan: String(format: "%.1f credits", balance))
         } catch {
             Self.log.warning("Stable Diffusion connection check failed: \(error.localizedDescription)")
-            return .installedNoAuth
+            return ConnectionVerdict.state(
+                after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .stableDiffusion))
         }
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        guard let apiKey = APIKeyService.read(for: .stableDiffusion) else {
+        guard let apiKey = apiKeyReader() else {
             throw AppError.notAuthenticated
         }
-        let currentBalance = try await fetchBalance(apiKey: apiKey)
+        let currentBalance = try await fetchBalanceRetryingNewKey(apiKey)
 
         // Update local history
         var history = BalanceHistory.load()
@@ -64,7 +77,19 @@ actor StableDiffusionProvider: UsageProvider {
 
     // MARK: - API
 
+    /// Same mid-swap guard as Runway: a 401 for a key that is no longer the stored one
+    /// is retried once with the stored key rather than reported as revoked.
+    private func fetchBalanceRetryingNewKey(_ apiKey: String) async throws -> Double {
+        do {
+            return try await fetchBalance(apiKey: apiKey)
+        } catch let error as AppError where error.isTokenExpired {
+            guard let current = apiKeyReader(), current != apiKey else { throw error }
+            return try await fetchBalance(apiKey: current)
+        }
+    }
+
     private func fetchBalance(apiKey: String) async throws -> Double {
+        if let balanceFetcher { return try await balanceFetcher(apiKey) }
         var request = URLRequest(url: URL(string: "https://api.stability.ai/v1/user/balance")!)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
