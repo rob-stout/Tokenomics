@@ -25,7 +25,7 @@ const LEONARDO_DAILY_TOKENS = 150;
 import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import type { ProviderUsageSnapshot } from './snapshot';
-import { sendBridgeBatch, scheduleBridgeSend, registerRefreshWebProvidersHandler } from './bridge';
+import { sendBridgeBatch, scheduleBridgeSend, registerRefreshWebProvidersHandler, sendRevokeNotice } from './bridge';
 import {
   getBackoff,
   getPlanCache,
@@ -112,6 +112,7 @@ const UDIO_ALARM = 'udio-poll';
 const PLAN_REDETECT_ALARM = 'chatgpt-plan-redetect';
 const CHATGPT_ALARM = 'chatgpt-poll';
 const BRIDGE_HEARTBEAT_ALARM = 'bridgeHeartbeat';
+const REVOKE_NOTICE_TIMEOUT_MS = 5_000;
 const POLL_PERIOD_MIN = 5;
 const MIDJOURNEY_POLL_PERIOD_MIN = 10; // less frequent — billing data changes slowly
 const ELEVENLABS_POLL_PERIOD_MIN = 10; // monthly billing window, no need to poll rapidly
@@ -196,11 +197,10 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  // "Stop reading and delete my data" clears storage: drop the badge and tell the
-  // Mac to forget what this browser bridged (older Mac apps ignore the request).
+  // "Stop reading and delete my data" clears storage: drop the badge. (The Mac
+  // was already told to forget this browser's readings — REVOKE_CONSENT below.)
   if ('consent' in changes && !isConsentGranted(changes['consent']?.newValue)) {
     void clearBadge();
-    void sendBridgeBatch('revoke').catch(() => undefined);
     return;
   }
   // Visibility also arrives from the Mac through the bridge; a sign-in state
@@ -221,6 +221,16 @@ browser.runtime.onMessage.addListener(
   async (message: unknown): Promise<ExtensionResponse | undefined> => {
     const msg = message as ExtensionMessage | undefined;
     if (!msg) return undefined;
+
+    if (msg.kind === 'REVOKE_CONSENT') {
+      // Sent by revokeConsentAndClear before it clears storage. Bounded so a
+      // hung host can't hold up the user's delete; older Mac apps ignore it.
+      await Promise.race([
+        sendRevokeNotice().catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, REVOKE_NOTICE_TIMEOUT_MS)),
+      ]);
+      return { kind: 'ACK' };
+    }
 
     if (msg.kind === 'CONSENT_GRANTED') {
       startAllReaders();

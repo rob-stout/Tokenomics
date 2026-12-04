@@ -77,7 +77,18 @@ export interface BridgeResponse {
   /** `issuedAt` (ISO) lets the extension act on each command once; older apps omit it. */
   commands: { kind: string; issuedAt?: string }[];
   error?: string;
+  /**
+   * Whether the Tokenomics menu-bar app is running. Optional: older hosts omit
+   * it, which means "unknown" and keeps the earlier behaviour.
+   */
+  macAppRunning?: boolean;
 }
 
 export const BRIDGE_HOST_NAME = 'com.tokenomics.bridge';
+/**
+ * Bump only for a breaking change — one an older host could not decode. Additive
+ * changes stay on the same version as optional fields: Mac hosts accept a newer
+ * schemaVersion as long as the request still decodes, and the extension never
+ * sends more than the version the Mac last reported (bridge.ts).
+ */
 export const BRIDGE_SCHEMA_VERSION = 1;

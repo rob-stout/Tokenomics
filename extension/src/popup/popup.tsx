@@ -54,6 +54,7 @@ import {
   COMPANY_GROUPS,
   memberHasNothingCurrent,
   refreshNotice,
+  liveNativeSnapshots,
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
@@ -322,7 +323,7 @@ function UsageApp() {
   const visibleProviders = buildVisibleProviders({
     visibility,
     webSnapshots,
-    nativeSnapshots,
+    nativeSnapshots: liveNativeSnapshots(bridgeState, nativeSnapshots),
     order: tabOrder,
     signedOut,
   });

@@ -335,3 +335,32 @@ test('X3-5: refresh notice names the providers that failed, and says nothing on 
   assert.equal(refreshNotice(undefined, name), 'Couldn’t refresh');
   assert.match(refreshNotice({ kind: 'REFRESH_BACKOFF', until: Date.now() + 60_000 }, name) ?? '', /^Rate-limited until /);
 });
+
+// ── C3: "Mac app isn't running" is not "connected", and its numbers aren't live ──
+
+import { liveNativeSnapshots } from './popup-logic';
+
+test('C3: banner says the Mac app is not running only when the host says so', () => {
+  const now = 10_000_000;
+  const base = { lastSuccessAt: now - 1000, lastBridgeSchemaVersion: 1, lastMacAppVersion: '2.10.6', status: [] };
+  assert.equal(bridgeBannerKind({ ...base, macAppRunning: false }, now), 'macNotRunning');
+  assert.equal(bridgeBannerKind({ ...base, macAppRunning: true }, now), 'connected');
+  assert.equal(bridgeBannerKind({ ...base, macAppRunning: null }, now), 'connected', 'older host: unchanged');
+  assert.equal(bridgeBannerKind(base, now), 'connected', 'field absent: unchanged');
+  assert.equal(bridgeBannerKind({ ...base, lastSuccessAt: null, macAppRunning: false }, now), 'note');
+});
+
+test('C3: native snapshots are hidden while the Mac app is not running', () => {
+  const snaps = { codex: makeNativeSnapshot('codex', new Date().toISOString()) };
+  const base = { lastSuccessAt: 1, lastBridgeSchemaVersion: 1, lastMacAppVersion: null, status: [] };
+  assert.deepEqual(liveNativeSnapshots({ ...base, macAppRunning: false }, snaps), {});
+  assert.equal(liveNativeSnapshots({ ...base, macAppRunning: true }, snaps), snaps);
+  assert.equal(liveNativeSnapshots(base, snaps), snaps);
+  assert.equal(liveNativeSnapshots(null, snaps), snaps);
+  const list = buildVisibleProviders({
+    visibility: {},
+    webSnapshots: {},
+    nativeSnapshots: liveNativeSnapshots({ ...base, macAppRunning: false }, snaps),
+  });
+  assert.equal(list.some((vp) => vp.providerId === 'codex'), false);
+});
