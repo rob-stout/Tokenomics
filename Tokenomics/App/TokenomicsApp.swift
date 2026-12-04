@@ -34,12 +34,28 @@ struct TokenomicsApp: App {
 
         // MARK: - Uninstall Window
 
-        Window("Uninstall Tokenomics", id: "uninstall") {
+        uninstallWindow
+    }
+
+    /// Restoration disabled on macOS 15+ for the same reason as onboarding:
+    /// quitting with this window open would otherwise reopen it, unasked, on
+    /// the next launch.
+    private var uninstallWindow: some Scene {
+        uninstallScene()
+    }
+
+    private func uninstallScene() -> some Scene {
+        let base = Window("Uninstall Tokenomics", id: "uninstall") {
             UninstallWindowRoot()
         }
         .windowResizability(.contentSize)
         .windowStyle(.titleBar)
         .handlesExternalEvents(matching: [])
+
+        if #available(macOS 15.0, *) {
+            return base.restorationBehavior(.disabled)
+        }
+        return base
     }
 
     /// Onboarding window with restoration disabled on macOS 15+.
@@ -134,7 +150,19 @@ struct UninstallWindowRoot: View {
             // Closing the window after Uninstall was clicked (red button, ⌘W)
             // quits, now or as soon as the removal finishes.
             model.windowClosed()
-            NSApplication.shared.setActivationPolicy(.accessory)
+            Self.restoreAccessoryPolicyIfNoWindowsRemain()
+        }
+    }
+
+    /// The onboarding window also needs `.regular`. If it's still open, dropping
+    /// to `.accessory` would take away its Dock icon and menu bar. Deferred a
+    /// turn so the window that's closing has left the screen before we look.
+    private static func restoreAccessoryPolicyIfNoWindowsRemain() {
+        DispatchQueue.main.async {
+            let anotherWindowOpen = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
+            if !anotherWindowOpen {
+                NSApplication.shared.setActivationPolicy(.accessory)
+            }
         }
     }
 }
