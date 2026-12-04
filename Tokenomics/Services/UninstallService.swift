@@ -5,8 +5,9 @@ import os
 
 /// One-click, no-Terminal uninstaller for non-technical users.
 ///
-/// Drag-to-Trash leaves a tail behind: the login-item registration, eight
-/// browser native-messaging manifests, the app-group container, caches, prefs,
+/// Drag-to-Trash leaves a tail behind: the login-item registration, the browser
+/// native-messaging manifests (every path in `NMHManifestInstaller.allManifestURLs`),
+/// the app-group container, caches, prefs,
 /// and any Keychain items we created. Homebrew users get this cleanup via the
 /// cask's `zap` stanza (`brew uninstall --zap`), but DMG users have no Terminal.
 /// This service does the same cleanup from inside the app, then moves the app

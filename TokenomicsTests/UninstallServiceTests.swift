@@ -221,6 +221,44 @@ final class UninstallServiceFileTests: XCTestCase {
         XCTAssertTrue(exists(chromeData))
         XCTAssertTrue(exists(otherManifest))
     }
+
+    /// Installs a manifest at every path the installer can write (every channel's
+    /// browser "installed"), then uninstalls: none may be left. Fails if a path is
+    /// added to the installer without the uninstaller removing it (R5).
+    func testRemovesEveryManifestTheInstallerCanWrite() throws {
+        let appSupport = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let all = NMHManifestInstaller.allManifestURLs(appSupportURL: appSupport)
+        for (_, url) in all {
+            // The channel's user-data folder, so the installer treats the browser as installed.
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent().deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        let installed = NMHManifestInstaller.install(appSupportURL: appSupport, bridgePath: "/x/TokenomicsBridge")
+        XCTAssertEqual(installed.written, all.count)
+        XCTAssertEqual(installed.written + installed.skipped + installed.unchanged + installed.failed,
+                       all.count, "the installer writes nothing outside allManifestURLs")
+
+        service.removeBrowserManifests()
+
+        let leftovers = (FileManager.default.enumerator(at: home, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL } ?? [])
+            .filter { $0.lastPathComponent == manifest }
+        XCTAssertEqual(leftovers.map(\.path), [])
+    }
+
+    /// `brew uninstall --zap` must remove the same manifests as the in-app uninstaller.
+    /// The tap repo's copy of the cask is synced from this one at release (R5).
+    func testCaskZapListsEveryManifest() throws {
+        let cask = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Casks/tokenomics.rb")
+        let text = try String(contentsOf: cask, encoding: .utf8)
+        let appSupport = URL(fileURLWithPath: "/APPSUPPORT")
+        for (browser, url) in NMHManifestInstaller.allManifestURLs(appSupportURL: appSupport) {
+            let zapPath = url.path.replacingOccurrences(of: "/APPSUPPORT", with: "~/Library/Application Support")
+            XCTAssertTrue(text.contains("\"\(zapPath)\""), "zap is missing \(browser): \(zapPath)")
+        }
+    }
 }
 
 // MARK: - Preferences
