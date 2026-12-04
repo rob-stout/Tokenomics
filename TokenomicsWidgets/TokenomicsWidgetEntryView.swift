@@ -158,10 +158,29 @@ struct SmallWidgetView: View {
 
     @Environment(\.widgetTheme) private var theme
 
-    private var displayProvider: WidgetDataStore.WidgetSnapshot.ProviderEntry? {
-        guard let providers = entry.snapshot?.providers, !providers.isEmpty else { return nil }
+    /// What the small widget can show for its configured provider.
+    enum Resolution {
+        case provider(WidgetDataStore.WidgetSnapshot.ProviderEntry)
+        /// Data exists but not for the chosen provider: it's hidden or signed
+        /// out, which opening the app won't fix.
+        case missingSelection(WidgetProviderSelection)
+        case noData
+    }
 
-        switch entry.selectedProvider {
+    static func resolve(
+        selection: WidgetProviderSelection,
+        providers: [WidgetDataStore.WidgetSnapshot.ProviderEntry]?
+    ) -> Resolution {
+        guard let providers, !providers.isEmpty else { return .noData }
+        return displayProvider(selection: selection, providers: providers)
+            .map(Resolution.provider) ?? .missingSelection(selection)
+    }
+
+    private static func displayProvider(
+        selection: WidgetProviderSelection,
+        providers: [WidgetDataStore.WidgetSnapshot.ProviderEntry]
+    ) -> WidgetDataStore.WidgetSnapshot.ProviderEntry? {
+        switch selection {
         case .smart:
             return providers.max(by: { $0.shortWindow.utilization < $1.shortWindow.utilization })
         case .claude:
@@ -203,8 +222,38 @@ struct SmallWidgetView: View {
         }
     }
 
+    /// The line under the rings. Mirrors the popover's wording: a reset time
+    /// that has passed (stale data while the app is quit or backing off) reads
+    /// "Resetting now", not "Resets in Now", and day names read "Resets
+    /// tomorrow" / "Resets Mon", not "Resets in Tomorrow".
+    static func resetLine(
+        for window: WidgetDataStore.WidgetSnapshot.WindowEntry,
+        now: Date = Date()
+    ) -> String {
+        // An override (e.g. "No session") replaces the whole line.
+        if window.sublabelOverride != nil { return window.shortTimeUntilReset }
+        let interval = window.resetsAt.timeIntervalSince(now)
+        guard interval > 0 else { return "Resetting now" }
+        let short = window.shortTimeUntilReset
+        if interval >= 24 * 3600 {
+            return "Resets \(short == "Today" || short == "Tomorrow" ? short.lowercased() : short)"
+        }
+        return "Resets in \(short)"
+    }
+
     var body: some View {
-        if let provider = displayProvider {
+        switch Self.resolve(selection: entry.selectedProvider, providers: entry.snapshot?.providers) {
+        case .provider(let provider):
+            ringsView(provider)
+        case .missingSelection(let selection):
+            NoDataView(message: "\(selection.displayName) is hidden or not connected")
+        case .noData:
+            NoDataView()
+        }
+    }
+
+    @ViewBuilder
+    private func ringsView(_ provider: WidgetDataStore.WidgetSnapshot.ProviderEntry) -> some View {
             GeometryReader { geo in
                 let size = min(geo.size.width, geo.size.height)
                 let outerDia = size * 0.61
@@ -287,12 +336,8 @@ struct SmallWidgetView: View {
                     .offset(y: size * 0.024)
 
                     Spacer(minLength: 0)
-                    // Reset countdown — pinned to bottom. sublabelOverride (e.g.
-                    // "No session") replaces the whole line — it's not a countdown
-                    // fragment, so it must not get the "Resets in" prefix.
-                    Text(provider.shortWindow.sublabelOverride != nil
-                        ? provider.shortWindow.shortTimeUntilReset
-                        : "Resets in \(provider.shortWindow.shortTimeUntilReset)")
+                    // Reset countdown — pinned to bottom.
+                    Text(Self.resetLine(for: provider.shortWindow))
                         .font(.system(size: size * 0.052))
                         .foregroundStyle(theme.labelColor)
                         .padding(.bottom, size * 0.06)
@@ -321,9 +366,8 @@ struct SmallWidgetView: View {
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
-        } else {
-            NoDataView()
-        }
+            // Like the medium and large widgets: a tap opens the popover.
+            .widgetURL(URL(string: "tokenomics://open"))
     }
 }
 
@@ -994,6 +1038,8 @@ private struct ShareCTA: View {
 
 /// Shown when no provider data is available yet.
 struct NoDataView: View {
+    var message = "Open Tokenomics to sync"
+
     @Environment(\.widgetTheme) private var theme
 
     var body: some View {
@@ -1001,7 +1047,7 @@ struct NoDataView: View {
             Image(systemName: "chart.bar.doc.horizontal")
                 .font(.title2)
                 .foregroundStyle(theme.labelColor)
-            Text("Open Tokenomics to sync")
+            Text(message)
                 .font(.caption2)
                 .foregroundStyle(theme.labelColor)
                 .multilineTextAlignment(.center)

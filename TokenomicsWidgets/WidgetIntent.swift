@@ -61,6 +61,12 @@ enum WidgetProviderSelection: String, AppEnum {
         .suno:            "Suno",
         .udio:            "Udio"
     ]
+
+    /// The picker label as plain text, for widget messages.
+    var displayName: String {
+        guard let representation = Self.caseDisplayRepresentations[self] else { return rawValue }
+        return String(localized: representation.title)
+    }
 }
 
 #if WIDGET_EXTENSION
@@ -71,6 +77,17 @@ struct SelectProviderIntent: WidgetConfigurationIntent {
 
     @Parameter(title: "Provider", default: .smart)
     var provider: WidgetProviderSelection
+
+    /// Only the small widget reads the provider; medium and large always list
+    /// every provider. Showing the picker there offered a setting that did
+    /// nothing, so their Edit Widget sheet leaves it out.
+    static var parameterSummary: some ParameterSummary {
+        When(widgetFamily: .equalTo, .systemSmall) {
+            Summary("Show \(\.$provider)")
+        } otherwise: {
+            Summary("Every connected provider")
+        }
+    }
 }
 #endif
 
