@@ -59,4 +59,56 @@ final class UsageViewModelStateTests: XCTestCase {
         XCTAssertNil(UsageViewModel.refreshProblemNote(
             for: state(usage: nil, error: .networkUnavailable, synced: now), now: now))
     }
+
+    // MARK: - Live view model with stub providers
+
+    private var preserved: PreservedDefaults?
+
+    override func tearDown() {
+        preserved?.restore()
+        preserved = nil
+        super.tearDown()
+    }
+
+    /// Keys a stub-driven view model writes: the usage cache for the ids under test.
+    private func preserveCache(for ids: [ProviderId]) {
+        preserved = PreservedDefaults(keys: ids.flatMap { ["cachedUsage_\($0.rawValue)", "cachedUsageTime_\($0.rawValue)"] })
+    }
+
+    /// A connected Runway stub with numbers, fetched once through the real path.
+    private func connectedRunway() async -> (UsageViewModel, StubUsageProvider) {
+        let stub = StubUsageProvider(id: .runway, connection: .connected(plan: "API"),
+                                     result: .success(StubUsageProvider.snapshot()))
+        let vm = UsageViewModel(providers: [.runway: stub])
+        await vm.rederiveAfterCredentialRemoved(.runway) // connected → re-fetched
+        return (vm, stub)
+    }
+
+    // MARK: M3-2: Disconnect takes effect at once
+
+    func testDisconnect_runway_isNotConnectedAndDropsNumbers() async {
+        preserveCache(for: [.runway])
+        let (vm, stub) = await connectedRunway()
+        XCTAssertNotNil(vm.providerStates[.runway]?.usage)
+
+        await stub.set(connection: .notInstalled) // key deleted
+        await stub.set(result: .failure(.notAuthenticated))
+        await vm.rederiveAfterCredentialRemoved(.runway)
+
+        XCTAssertEqual(vm.providerStates[.runway]?.connection, .notInstalled)
+        XCTAssertNil(vm.providerStates[.runway]?.usage)
+        XCTAssertFalse(vm.visibleProviders.contains(.runway))
+    }
+
+    func testPoll_notAuthenticated_rederivesInsteadOfStayingConnected() async {
+        preserveCache(for: [.runway])
+        let (vm, stub) = await connectedRunway()
+
+        await stub.set(connection: .notInstalled)
+        await stub.set(result: .failure(.notAuthenticated))
+        await vm.fetchProvider(.runway)
+
+        XCTAssertEqual(vm.providerStates[.runway]?.connection, .notInstalled)
+        XCTAssertNil(vm.providerStates[.runway]?.usage)
+    }
 }

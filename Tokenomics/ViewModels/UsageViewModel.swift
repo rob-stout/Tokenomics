@@ -94,7 +94,9 @@ final class UsageViewModel {
     /// Native providers read the Mac's own credentials; web-only pools are fed by the
     /// browser extension over the bridge (`WebCompanionProvider`). Claude stays native-only:
     /// see `WebCompanionProvider.webOnlyPools`.
-    private let providers: [ProviderId: any UsageProvider] = {
+    private let providers: [ProviderId: any UsageProvider]
+
+    private static func liveProviders() -> [ProviderId: any UsageProvider] {
         var all: [ProviderId: any UsageProvider] = [
             .claude: ClaudeProvider(),
             .copilot: CopilotProvider(),
@@ -109,7 +111,7 @@ final class UsageViewModel {
             all[id] = WebCompanionProvider(id: id)
         }
         return all
-    }()
+    }
 
     private let pollingService = PollingService()
     @ObservationIgnored private var activityMonitor: ActivityMonitor?
@@ -383,7 +385,9 @@ final class UsageViewModel {
 
     // MARK: - Init
 
-    init() {
+    /// `providers` is a test seam (stub providers); nil means the real ones.
+    init(providers: [ProviderId: any UsageProvider]? = nil) {
+        self.providers = providers ?? Self.liveProviders()
         self.hasCompletedOnboarding = SettingsService.hasCompletedOnboarding
         self.pinnedProviders = SettingsService.pinnedProviders
         // Loading the saved order isn't a user reorder: don't stamp it "now", or every
@@ -857,7 +861,9 @@ final class UsageViewModel {
         }
     }
 
-    /// Re-checks only non-connected providers (called when popover opens or after connecting a provider)
+    /// Re-checks non-connected providers (called when popover opens or after connecting a
+    /// provider), plus connected API-key providers whose key has been deleted — a
+    /// Disconnect, which must take effect at once rather than at the next 10-minute poll.
     func redetectProviders() {
         guard !isDetecting else { return }
         isDetecting = true
@@ -865,8 +871,9 @@ final class UsageViewModel {
             defer { isDetecting = false }
             for (id, provider) in providerPairs {
                 let current = providerStates[id]?.connection ?? .notInstalled
-                // Skip already-connected providers — no need to re-check
-                guard !current.isConnected else { continue }
+                // Skip connected providers — no need to re-check — unless their key is gone.
+                let keyRemoved = id.usesAPIKeyAuth && APIKeyService.read(for: id) == nil
+                guard !current.isConnected || keyRemoved else { continue }
 
                 let connection = await provider.checkConnection()
                 if connection != current {
@@ -885,6 +892,42 @@ final class UsageViewModel {
             if selectedTab == nil || !visibleProviders.contains(selectedTab ?? .claude) {
                 selectedTab = visibleProviders.first ?? .claude
             }
+        }
+    }
+
+    // MARK: - Disconnect
+
+    /// Settings → AI Connections "Disconnect": deletes the stored credential (an API key,
+    /// or Copilot's legacy PAT) and updates the provider's state immediately.
+    func disconnect(_ id: ProviderId) async {
+        if id.usesAPIKeyAuth {
+            APIKeyService.delete(for: id)
+        } else if id == .copilot {
+            CopilotKeychainService.deletePAT()
+        }
+        await rederiveAfterCredentialRemoved(id)
+    }
+
+    /// Re-checks a provider whose credential was just removed. Old numbers are dropped and
+    /// stop being exported; a provider still signed in another way (Copilot via `gh`)
+    /// stays connected and is re-fetched. Internal so tests can skip the Keychain delete.
+    func rederiveAfterCredentialRemoved(_ id: ProviderId) async {
+        guard let provider = providers[id] else { return }
+        let connection = await provider.checkConnection()
+        providerStates[id] = ProviderState(
+            connection: connection,
+            usage: nil,
+            error: nil,
+            lastSynced: nil,
+            isLoading: false
+        )
+        if let exporter = macSideStateExporter {
+            await exporter.clearNativeSnapshot(provider: id.rawValue)
+        }
+        if connection.isConnected {
+            await fetchProvider(id)
+        } else {
+            pushToWidgets()
         }
     }
 
@@ -1019,8 +1062,9 @@ final class UsageViewModel {
         providerStates[id] = newState
     }
 
-    /// Fetch a single provider by ID (called by the per-provider polling loop)
-    private func fetchProvider(_ id: ProviderId) async {
+    /// Fetch a single provider by ID (called by the per-provider polling loop).
+    /// Internal rather than private so the state machine can be tested.
+    func fetchProvider(_ id: ProviderId) async {
         // A poll loop already running when demo mode turns on keeps ticking. Its
         // real numbers would hit the notification evaluator and fire "ready again"
         // alerts against slammed demo values, so demo mode skips live fetches here.
@@ -1243,11 +1287,12 @@ final class UsageViewModel {
                     isLoading: false
                 )
             }
-            // ElevenLabs / web pools: key removed, or the extension's reading expired — same re-derive.
-            if id == .claude || id == .elevenlabs || provider is WebCompanionProvider,
-               case .notAuthenticated = error {
-                // Token disappeared (signed out / item removed): re-derive the real
-                // state (.installedNoAuth / .notInstalled) instead of staying "connected".
+            // The credential is gone (signed out, key or PAT deleted, the extension's reading
+            // expired) or, for Copilot, the account has no access: re-derive the real state
+            // (.installedNoAuth / .notInstalled) instead of staying "connected" over frozen
+            // numbers. Applies to every provider: Runway, Stability and Copilot used to
+            // stay connected until relaunch after a Disconnect (audit M3-2).
+            if case .notAuthenticated = error {
                 return ProviderState(
                     connection: await provider.checkConnection(),
                     usage: nil,
