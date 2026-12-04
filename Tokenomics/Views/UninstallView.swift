@@ -58,7 +58,8 @@ struct UninstallView: View {
                 }
             }
         }
-        .frame(width: 560)
+        // Same width as the onboarding window; height fits the content (~613pt).
+        .frame(width: 720)
         .fixedSize(horizontal: false, vertical: true)
         .background(Tokens.Color.bg(scheme).ignoresSafeArea())
     }
