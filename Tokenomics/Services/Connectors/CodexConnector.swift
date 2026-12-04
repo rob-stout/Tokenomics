@@ -5,11 +5,12 @@ import os
 /// Guided-mode connector for OpenAI's Codex CLI.
 ///
 /// Flow (system-Node path):
-///   1. `.detecting` — `SystemPrerequisiteDetector` checks Homebrew → Node → Codex CLI in parallel.
+///   1. `.detecting` — checks for the Codex CLI, then (only if needed) Node.js, then Homebrew.
 ///   2. For each missing prerequisite, the connector waits in `.confirmingInstall` until the
 ///      user taps "Continue". Then it installs via `GuidedInstallRunner` and re-detects.
 ///   3. Once all prerequisites are present, it launches `codex login` as a hidden subprocess
-///      and transitions to `.awaitingOAuth`.
+///      (`.startingSignIn`). `codex login` opens the browser itself and prints the sign-in
+///      link; seeing the link moves us to `.awaitingOAuth`.
 ///   4. The polling loop re-calls `currentStep()` every 1.5s. When `~/.codex/auth.json`
 ///      appears, `CodexProvider` returns `.connected` and the flow is done.
 ///
@@ -22,14 +23,17 @@ actor CodexConnector: ProviderConnector {
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "CodexConnector")
     private static let npmPackage = "@openai/codex"
 
-    private let provider: CodexProvider
-    private let runner: GuidedInstallRunner
+    private let provider: any UsageProvider
+    private let runner: any ConnectorCommandRunning
+    private let system: ConnectorSystem
 
     // MARK: - Internal state machine
 
     /// Which prerequisite (or login phase) the connector is currently handling.
     private enum ActivePhase {
         case none
+        /// User tapped "Already have it? Skip"; looking for the tool through their login shell.
+        case lookingForSkippedTool
         /// Waiting for user to confirm before installing a prerequisite or the CLI itself.
         case confirmingInstall(PrerequisiteKind)
         /// Installing a prerequisite (Homebrew, Node.js).
@@ -38,12 +42,31 @@ actor CodexConnector: ProviderConnector {
         case installingInTerminal(name: String)
         /// Installing the primary Codex CLI.
         case installingCLI(progress: Double?)
-        /// `codex login` is running; waiting for the OAuth browser flow to complete.
-        case awaitingOAuth(code: String?)
+        /// `codex login` is starting; it hasn't opened the browser yet.
+        case startingSignIn
+        /// `codex login` opened the browser; waiting for the OAuth flow to complete.
+        case awaitingOAuth
     }
 
     private enum PrerequisiteKind {
         case homebrew, node, codexCLI
+
+        var displayName: String {
+            switch self {
+            case .homebrew: return "Homebrew"
+            case .node: return "Node.js"
+            case .codexCLI: return "Codex CLI"
+            }
+        }
+
+        /// The command the rest of the flow needs from this prerequisite.
+        var commandName: String {
+            switch self {
+            case .homebrew: return "brew"
+            case .node: return "npm"
+            case .codexCLI: return "codex"
+            }
+        }
     }
 
     private var activePhase: ActivePhase = .none
@@ -58,11 +81,34 @@ actor CodexConnector: ProviderConnector {
     /// When set, `currentStep()` returns `.failed` immediately. Cleared on cancel/skip.
     private var failedState: ConnectorError?
 
+    /// Bumped on every `launchLogin()` and on cancel, so a stopped `codex login`'s
+    /// late events can't touch the current attempt's state.
+    private var launchGeneration = 0
+
+    /// Bumped on cancel / retry. An install still finishing in the background checks
+    /// it so a cancelled install can't come back later as an error screen.
+    private var flowGeneration = 0
+
+    /// The sign-in link the running `codex login` printed. "Reopen browser" opens
+    /// it again instead of starting a second login (which would fight the first
+    /// one for its local callback port).
+    private var signInURL: URL?
+
+    /// Where the user's login shell found a tool after they tapped "Skip this step".
+    private var foundBrew: URL?
+    private var foundNpm: URL?
+    private var foundCLI: URL?
+
     // MARK: - Init
 
-    init(provider: CodexProvider = CodexProvider()) {
+    init(
+        provider: any UsageProvider = CodexProvider(),
+        runner: any ConnectorCommandRunning = GuidedInstallRunner(),
+        system: ConnectorSystem = .live
+    ) {
         self.provider = provider
-        self.runner = GuidedInstallRunner()
+        self.runner = runner
+        self.system = system
     }
 
     // MARK: - ProviderConnector
@@ -71,6 +117,8 @@ actor CodexConnector: ProviderConnector {
         if let failure = failedState { return .failed(failure) }
 
         switch activePhase {
+        case .lookingForSkippedTool:
+            return .detecting
         case .confirmingInstall(let kind):
             return confirmStep(for: kind)
         case .installingDependency(let name, let progress):
@@ -79,28 +127,33 @@ actor CodexConnector: ProviderConnector {
             return .installingInTerminal(name: name)
         case .installingCLI(let progress):
             return .installing(progress: progress)
-        case .awaitingOAuth(let code):
+        case .startingSignIn, .awaitingOAuth:
             // Peek at the provider — auth.json may have just appeared.
             let state = await provider.checkConnection()
             if case .connected(let plan) = state {
                 activePhase = .none
+                signInURL = nil
                 return .connected(plan: plan)
             }
-            return .awaitingOAuth(code: code)
+            if case .awaitingOAuth = activePhase { return .awaitingOAuth(code: nil) }
+            if case .startingSignIn = activePhase { return .startingSignIn }
+            return await currentStep()
         case .none:
             break
         }
 
         // No active phase — delegate to provider for terminal states.
-        let state = await provider.checkConnection()
+        let state = requiringBinary(await provider.checkConnection())
+        // Reentrancy: a tap may have moved the phase while we awaited.
+        guard case .none = activePhase, failedState == nil else { return await currentStep() }
         switch state {
         case .connected(let plan):
             return .connected(plan: plan)
         case .notInstalled:
             // Land on the prereq checklist, not the misleading "Sign in with
             // OpenAI" CTA. Kick off the chain async — by the next 1.5s poll
-            // tick activePhase will be `.confirmingInstall(.homebrew)` (or
-            // whichever prereq is missing first).
+            // tick activePhase will be `.confirmingInstall(...)` for whichever
+            // prereq is missing first.
             if !didStartDetection {
                 didStartDetection = true
                 Task { await self.startPrerequisiteChain() }
@@ -124,17 +177,23 @@ actor CodexConnector: ProviderConnector {
     func performPrimaryAction() async {
         switch activePhase {
         case .awaitingOAuth:
-            // User tapped "Reopen browser" — re-launch login.
-            await launchLogin()
+            // "Reopen browser": show the same sign-in page again while the login is
+            // still waiting for it; start a fresh login only if that one is gone.
+            if let signInURL {
+                await system.openURL(signInURL)
+            } else {
+                await launchLogin()
+            }
             return
         case .none:
             break
         default:
-            // Mid-install — nothing to do on primary tap.
+            // Mid-install or still starting — nothing to do on primary tap.
             return
         }
 
-        let state = await provider.checkConnection()
+        let state = requiringBinary(await provider.checkConnection())
+        guard case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -148,17 +207,12 @@ actor CodexConnector: ProviderConnector {
     }
 
     func cancel() async {
-        await runner.cancel()
-        activePhase = .none
-        failedState = nil
-        didStartDetection = false
+        await reset()
     }
 
     func clearFailure() async {
-        failedState = nil
-        activePhase = .none
-        // Re-arm so retry replays the detect → install intro.
-        didStartDetection = false
+        // Retry starts over, so anything still running from the failed attempt stops too.
+        await reset()
     }
 
     func clearInstallCache() async {
@@ -177,41 +231,101 @@ actor CodexConnector: ProviderConnector {
         }
     }
 
+    /// "Already have X? Skip this step": look where the user's Terminal would. If
+    /// X turns up, carry on with it; if not, say so instead of showing the same
+    /// install screen again.
     func skipInstall() async {
-        // User claims the prerequisite is already installed — re-detect from scratch.
+        guard case .confirmingInstall(let kind) = activePhase else { return }
+        failedState = nil
+        activePhase = .lookingForSkippedTool
+        let generation = flowGeneration
+        let found = await locate(kind)
+        guard generation == flowGeneration, case .lookingForSkippedTool = activePhase else { return }
+        guard let found else {
+            Self.log.info("Skipped \(kind.displayName) but it couldn't be found")
+            activePhase = .none
+            failedState = .prerequisiteNotFound(kind.displayName)
+            return
+        }
+        switch kind {
+        case .homebrew: foundBrew = found
+        case .node: foundNpm = found
+        case .codexCLI: foundCLI = found
+        }
+        activePhase = .none
+        await startPrerequisiteChain()
+    }
+
+    // MARK: - Reset
+
+    private func reset() async {
+        // Bump first: the runner cancel below suspends, and events arriving meanwhile
+        // must already see themselves as stale.
+        flowGeneration += 1
+        launchGeneration += 1
         activePhase = .none
         failedState = nil
-        await startPrerequisiteChain()
+        signInURL = nil
+        didStartDetection = false
+        await runner.cancel()
     }
 
     // MARK: - Prerequisite chain
 
-    /// Checks which prerequisites are missing and starts the confirm → install flow
-    /// for the first missing one. Each install step transitions cleanly to the next.
+    /// Asks only for what's missing: an existing Codex CLI goes straight to sign-in,
+    /// and an existing Node.js doesn't need Homebrew.
     private func startPrerequisiteChain() async {
-        if SystemPrerequisiteDetector.homebrewPath() == nil {
-            activePhase = .confirmingInstall(.homebrew)
+        if codexURL() != nil {
+            await launchLogin()
             return
         }
-        if SystemPrerequisiteDetector.nodePath() == nil {
-            activePhase = .confirmingInstall(.node)
-            return
-        }
-        if codexBinaryURL() == nil {
+        if npmURL() != nil {
             activePhase = .confirmingInstall(.codexCLI)
             return
         }
-        // Everything present — go straight to login.
-        await launchLogin()
+        if brewURL() != nil {
+            activePhase = .confirmingInstall(.node)
+            return
+        }
+        activePhase = .confirmingInstall(.homebrew)
+    }
+
+    private func brewURL() -> URL? { foundBrew ?? system.homebrewPath() }
+    private func npmURL() -> URL? { foundNpm ?? system.npmPath() }
+    private func codexURL() -> URL? { foundCLI ?? system.cliPath("codex") }
+
+    private func locate(_ kind: PrerequisiteKind) async -> URL? {
+        let fixed: URL?
+        switch kind {
+        case .homebrew: fixed = system.homebrewPath()
+        case .node: fixed = system.npmPath()
+        case .codexCLI: fixed = system.cliPath("codex")
+        }
+        if let fixed { return fixed }
+        return await system.findInLoginShell(kind.commandName)
+    }
+
+    /// `CodexProvider` counts a leftover `~/.codex` folder as "installed". Signing in
+    /// needs the program itself, so without it we route to the install chain instead
+    /// of a "Sign in" button that can't work.
+    private func requiringBinary(_ state: ProviderConnectionState) -> ProviderConnectionState {
+        switch state {
+        case .installedNoAuth, .authExpired, .needsKeychainAccess:
+            return codexURL() != nil ? state : .notInstalled
+        default:
+            return state
+        }
     }
 
     // MARK: - Install steps
 
     private func installHomebrew() async {
+        let generation = flowGeneration
         activePhase = .installingInTerminal(name: "Homebrew")
         do {
             let events = try await runner.installHomebrew()
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress:
                     break
@@ -226,9 +340,12 @@ actor CodexConnector: ProviderConnector {
                     Self.log.error("Homebrew install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyHomebrewFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Homebrew install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
@@ -236,16 +353,18 @@ actor CodexConnector: ProviderConnector {
     }
 
     private func installNode() async {
-        guard let brewPath = SystemPrerequisiteDetector.homebrewPath() else {
+        guard let brewPath = brewURL() else {
             Self.log.error("brew not found — cannot install Node.js")
             activePhase = .none
             failedState = .missingPrerequisite("Homebrew")
             return
         }
+        let generation = flowGeneration
         activePhase = .installingDependency(name: "Node.js", progress: nil)
         do {
             let events = try await runner.installViaHomebrew(brewPath: brewPath, formula: "node", isCask: false)
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress(let p):
                     activePhase = .installingDependency(name: "Node.js", progress: p)
@@ -260,9 +379,12 @@ actor CodexConnector: ProviderConnector {
                     Self.log.error("Node.js install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyBrewFormulaFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Node.js install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
@@ -270,16 +392,18 @@ actor CodexConnector: ProviderConnector {
     }
 
     private func installCLI() async {
-        guard let npmPath = SystemPrerequisiteDetector.npmPath() else {
+        guard let npmPath = npmURL() else {
             Self.log.error("npm not found — cannot install Codex CLI")
             activePhase = .none
             failedState = .missingPrerequisite("Node.js")
             return
         }
+        let generation = flowGeneration
         activePhase = .installingCLI(progress: nil)
         do {
             let events = try await runner.installNpmPackage(npmPath: npmPath, package: Self.npmPackage)
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress(let p):
                     activePhase = .installingCLI(progress: p)
@@ -287,19 +411,36 @@ actor CodexConnector: ProviderConnector {
                     Self.log.debug("[npm] \(line)")
                 case .completed:
                     Self.log.info("Codex CLI installed successfully")
+                    guard codexURL() != nil else {
+                        activePhase = .none
+                        failedState = .missingPrerequisite("Codex CLI")
+                        return
+                    }
                     await launchLogin()
                     return
                 case .failed(let reason):
                     Self.log.error("Codex CLI install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyNpmFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Codex CLI install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
         }
+    }
+
+    /// An install stream that stops without saying how it went would otherwise
+    /// leave the progress screen up until the stuck timer fires.
+    private func endedWithoutResult(_ generation: Int) {
+        guard generation == flowGeneration else { return }
+        Self.log.error("Install stream ended without a result")
+        activePhase = .none
+        failedState = .cliInstallFailed("")
     }
 
     private func classifyNpmFailure(_ reason: String) -> ConnectorError {
@@ -350,50 +491,63 @@ actor CodexConnector: ProviderConnector {
 
     // MARK: - Login pipeline
 
-    /// Resolves the codex binary — checks system paths then the Tokenomics per-user npm prefix.
-    private func codexBinaryURL() -> URL? {
-        let systemPaths = [
-            "/usr/local/bin/codex",
-            "\(NSHomeDirectory())/.local/bin/codex",
-            "/opt/homebrew/bin/codex",
-        ]
-        let fm = FileManager.default
-        for path in systemPaths where fm.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
-        }
-        return SystemPrerequisiteDetector.tokenomicsNpmBinPath("codex")
-    }
-
+    /// Runs `codex login`, which starts a local callback server, opens the browser
+    /// itself and prints the same link "if your browser did not open". We only
+    /// read that link (opening it too would show a second tab).
     private func launchLogin() async {
-        guard let binary = codexBinaryURL() else {
+        guard let binary = codexURL() else {
             Self.log.error("codex binary not found — cannot launch login")
             activePhase = .none
+            failedState = .prerequisiteNotFound("Codex CLI")
             return
         }
 
-        activePhase = .awaitingOAuth(code: nil)
+        launchGeneration += 1
+        let generation = launchGeneration
+        signInURL = nil
+        activePhase = .startingSignIn
+        // A previous login would still hold the local callback port.
+        await runner.cancel()
+        guard generation == launchGeneration else { return }
 
         do {
             let handle = try await runner.runCommand(executable: binary, args: ["login"])
             for await event in handle.events {
+                guard generation == launchGeneration else { return }
                 switch event {
                 case .stdout(let line):
                     Self.log.debug("[codex stdout] \(line)")
                 case .stderr(let line):
                     Self.log.debug("[codex stderr] \(line)")
-                case .deviceCode(let url, let code):
-                    activePhase = .awaitingOAuth(code: code)
-                    await openOnMain(url)
-                    Self.log.info("Codex device-code URL detected: \(url)")
+                case .deviceCode(let url, _):
+                    // Not a device code: the browser sign-in link. Any "code" the
+                    // scanner pulled out of it is noise from the URL's query string.
+                    signInURL = url
+                    activePhase = .awaitingOAuth
+                    Self.log.info("Codex sign-in link detected")
                 case .exited(let code):
                     Self.log.info("codex login exited with code \(code)")
-                    // Don't clear phase — let the polling loop detect auth.json.
+                    await handleLoginExit(generation: generation)
                 }
             }
         } catch {
+            guard generation == launchGeneration else { return }
             Self.log.error("codex login error: \(error.localizedDescription)")
             activePhase = .none
+            failedState = .oauthFailed("Tokenomics couldn't start Codex CLI. Try again.")
         }
+    }
+
+    /// `codex login` exits once it has saved the sign-in. Exiting without one means
+    /// the sign-in can't finish anymore (an error, a timeout, the port was busy),
+    /// so say so instead of waiting on a process that's gone.
+    private func handleLoginExit(generation: Int) async {
+        signInURL = nil
+        let state = await provider.checkConnection()
+        guard generation == launchGeneration else { return }
+        if case .connected = state { return }  // the next poll reports it
+        activePhase = .none
+        failedState = .oauthFailed("Codex CLI stopped before sign-in finished.")
     }
 
     // MARK: - Helpers
@@ -425,10 +579,5 @@ actor CodexConnector: ProviderConnector {
                 skipLabel: "Already have Codex? Skip this step"
             )
         }
-    }
-
-    @MainActor
-    private func openOnMain(_ url: URL) {
-        NSWorkspace.shared.open(url)
     }
 }
