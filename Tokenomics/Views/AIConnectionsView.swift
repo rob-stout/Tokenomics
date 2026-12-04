@@ -396,15 +396,12 @@ struct AIConnectionsView: View {
     private func disconnectButton(for provider: ProviderId) -> some View {
         // Only API-key providers and Copilot PAT are disconnectable.
         // CLI providers (Claude, Codex, Gemini, Cursor) auth via filesystem — no disconnect.
-        if provider.usesAPIKeyAuth {
+        // The view model deletes the credential and re-checks the provider at
+        // once, so a Copilot connected only by a saved token drops right away
+        // instead of on the next poll.
+        if provider.usesAPIKeyAuth || provider == .copilot {
             smallActionButton("Disconnect") {
-                APIKeyService.delete(for: provider)
-                viewModel.redetectProviders()
-            }
-        } else if provider == .copilot {
-            smallActionButton("Disconnect") {
-                CopilotKeychainService.deletePAT()
-                viewModel.redetectProviders()
+                Task { await viewModel.disconnect(provider) }
             }
         }
     }

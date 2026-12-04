@@ -4,7 +4,12 @@ Branch `fix/audit-macui` (from `fix/bug-audit`), 2026-12-04. Not pushed.
 
 Verification: full `xcodebuild test` on the Tokenomics scheme: **841 tests, 838 passed,
 3 skipped, 0 failed** (baseline 805 passed, 3 skipped). The `TokenomicsWidgets` target
-builds on its own. No real notification was posted, the installed app was not launched.
+builds on its own.
+
+Follow-up (after merging `fix/bug-audit`, which already held the other three packages; a fast-forward, then
+the commits in "Follow-up" below): after the merge alone, 926 passed / 3 skipped / 0 failed;
+with the follow-up commits, **933 tests, 930 passed, 3 skipped, 0 failed**. Widget target
+builds. No real notification was posted, the installed app was not launched.
 
 ## Status per ID
 
@@ -20,7 +25,7 @@ builds on its own. No real notification was posted, the installed app was not la
 | B2 | FIXED | 36f2d8f | `ProviderReorderTests` (every slot to every slot, hidden ids interleaved) | `moveProvider` maps the visible slot into the full order via `reorderedProviderOrder(moving:toVisibleIndex:visible:order:)`. |
 | B3 | FIXED | 2f2080b | `PopoverActiveBrandTests` | `activeBrand(selected:enabled:)` plus `.onChange(of: enabledBrands)`. |
 | B8 | FIXED | 359c4fe | none (Sparkle callback) | `standardUserDriverWillFinishUpdateSession` → `AccessoryPolicy.restoreIfNoWindowsRemain()`. Checked in the Sparkle source: `dismissUpdateInstallation` calls the delegate, then closes its windows in the same turn; the policy check runs a turn later, so Sparkle's windows don't keep the app `.regular`. |
-| B10 | PARTIAL | 05ad4ae | `MenuBarLabelTextTests` (B10 cases) | Menu bar: all-hidden now shows empty rings, not the red triangle. Not done: the popover still shows `LoginView` ("Connect a provider") when everything is hidden; a dedicated "All providers hidden" line is new copy for Rob to decide. |
+| B10 | PARTIAL | 05ad4ae | `MenuBarLabelTextTests` (B10 cases) | Menu bar: all-hidden now shows empty rings, not the red triangle. Left as is on purpose (coordinator, follow-up item 5): the popover still shows `LoginView` ("Connect a provider") when everything is hidden. New copy is Rob's call; it's on the owner-review list. |
 | B11 | FIXED | 05ad4ae | `MenuBarLabelTextTests` (B11 cases) | Tooltip / VoiceOver label uses each window's label. |
 | B13 | FIXED | 359c4fe | none (private API) | `responds(to: "statusItem")` checked before `value(forKey:)`. |
 | B2-3 | SKIPPED | — | — | The fix is in `UsageViewModel.pushToWidgets`, which the data agent owns and is rewriting for B5/A6 (write only on change). Suggested change for them: write an empty snapshot once detection has finished and `visibleProviders` is empty (factor the guard into `shouldWriteWidgets(entries:needsReauth:detectionDone:)`). |
@@ -37,7 +42,23 @@ Totals: 13 FIXED (B1, B4/A2-4 counted once, B9, B7, B6, B2-2, B2, B3, B8, B11, B
 accessibility labels), 6 PARTIAL (A2-8, B10, B2-4, B12, B14, B2-6), 3 SKIPPED
 (B2-3, B2-7, A15/B2-5).
 
+## Follow-up (view/app side of other packages' fixes)
+
+| ID | Status | Commit | Test added | Notes |
+|----|--------|--------|------------|-------|
+| A2-3 (view) | FIXED | c607f2d | none (view branch; state tested by the data package) | Each pool's card shows `refreshProblemNote(for:)` as a caption under the bars, same style as the browser-reading note (`.caption`, `.tertiary`). |
+| A2-2 (view) | FIXED | c607f2d | none (view branch; state tested by the data package) | New `unavailableView`: the reason from `unavailableReason(for:)` in the coming-soon notice layout, plus a "Choose your Gemini plan" button for Gemini CLI that opens the existing plan setup. Replaces the endless "Loading usage data..." spinner. |
+| M3-2 (view) | FIXED | 0ec4700 | none (covered by the data package's `disconnect` tests) | Disconnect calls `viewModel.disconnect(_:)` for API-key providers and Copilot. |
+| C3 (app) | FIXED | 5148371 | `MacSideStateExporterAuditTests.testMarkStopped_readsAsNotRunningAtOnce`, `BridgeStopOnQuitTests` | `applicationWillTerminate` → new `MacSideStateExporter.markStopped()`: cancels the heartbeat and pending write, writes `heartbeatAt` = 1970 (nil would read as "unknown", not "not running"), waits up to 1 s. Skipped once an uninstall has started (`phase != .confirming`): the uninstall deletes the Bridge folder and the write would recreate it. `applicationShouldTerminate`'s hold is untouched; `applicationWillTerminate` only runs after it lets the quit go. |
+| B10 leftover | LEFT (owner review) | — | — | See B10 above. |
+
+
 ## Needs other agents (described, not done)
+
+- **Bridge agent, C3:** the heartbeat keeps running during an uninstall, between the Bridge
+  folder being deleted and the quit, so a beat in that window could recreate it. Stopping
+  the heartbeat when the uninstall starts would close that gap (e.g. call `markStopped()`-like
+  cancel without the write).
 
 - **Data agent, B6:** the throttle sits at the entry points. A per-provider "skip if fetched
   less than `min(pollInterval, 60 s)` ago" inside `refresh()` would also cover the error-view
@@ -70,6 +91,18 @@ accessibility labels), 6 PARTIAL (A2-8, B10, B2-4, B12, B14, B2-6), 3 SKIPPED
     Login Items.
 11. **Share link** picker appears anchored to the menu bar icon.
 12. **Popover tabs** stay on a visible brand after hiding the open one.
+13. **Failed refresh over old numbers** (A2-3): caption under the pool's bars, text from the
+    data layer: "Couldn't refresh · last read 40m ago" (or "Couldn't refresh" with no sync time).
+14. **Unavailable provider** (A2-2): instead of "Loading usage data..." the tab shows the
+    provider's reason, e.g. "Personal Google accounts no longer work with Gemini CLI", with
+    the chart icon used by the coming-soon notice; for Gemini CLI a small bordered button
+    "Choose your Gemini plan" (same words as the plan setup screen's title).
+15. **Disconnect** (M3-2): a Copilot connected only by a saved token disappears from
+    Connections at once instead of on the next poll.
+16. **Browser extension after quitting the Mac app** (C3): says the Mac app isn't running
+    straight away instead of up to 5 minutes later. Not after Uninstall.
+17. **Still open, B10:** every provider hidden → the popover says "Connect a provider".
+    Needs new copy from Rob.
 
 ## Manual checks (Rob)
 
@@ -82,3 +115,7 @@ accessibility labels), 6 PARTIAL (A2-8, B10, B2-4, B12, B14, B2-6), 3 SKIPPED
 - B14: VoiceOver with 4+ brands, VO-arrow through the tab bar; tabs are named and VO-Space
   switches them.
 - B2-6: with the popover closed, tap the medium widget's share link.
+- A2-2: with Gemini CLI signed in with a personal Google account and plan Free, the Gemini
+  tab shows the reason and the button (not a spinner); the button opens plan setup.
+- C3: quit Tokenomics with the extension popup open (or reopen it): "Mac app isn't running"
+  shows at once. Quit is not noticeably slower.

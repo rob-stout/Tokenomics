@@ -331,6 +331,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
+    /// A clean quit tells the browser extension at once that the app stopped,
+    /// instead of it noticing when the heartbeat goes stale (up to 5 minutes).
+    /// Runs only once the quit is really happening, so it comes after any quit
+    /// `applicationShouldTerminate` held for an uninstall.
+    func applicationWillTerminate(_ notification: Notification) {
+        guard Self.shouldMarkBridgeStopped(
+            isRunningTests: RuntimeEnvironment.isRunningTests,
+            uninstallPhase: UninstallViewModel.shared.phase
+        ) else { return }
+        // The process ends when this returns, so wait (briefly) for the write.
+        // The exporter is an actor off the main thread, so this can't deadlock.
+        let exporter = macSideStateExporter
+        let written = DispatchSemaphore(value: 0)
+        Task.detached {
+            await exporter.markStopped()
+            written.signal()
+        }
+        if written.wait(timeout: .now() + 1) == .timedOut {
+            Self.log.error("Timed out marking the bridge stopped on quit")
+        }
+    }
+
+    /// Not under tests (no bridge running), and not once an uninstall has
+    /// started: it deletes the Bridge folder, and writing would recreate it.
+    nonisolated static func shouldMarkBridgeStopped(
+        isRunningTests: Bool,
+        uninstallPhase: UninstallView.Phase
+    ) -> Bool {
+        !isRunningTests && uninstallPhase == .confirming
+    }
+
     // MARK: - NMH Manifest Install
 
     private func installNMHManifests() {
