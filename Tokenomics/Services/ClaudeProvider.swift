@@ -21,10 +21,22 @@ actor ClaudeProvider: UsageProvider {
 
     private let usageService = UsageService()
     private let credentials: ClaudeCredentialStore
+    /// Test seam: replaces the network request. Nil = `UsageService`.
+    private let usageFetcher: (@Sendable (String) async throws -> UsageData)?
 
-    init(credentials: ClaudeCredentialStore = .shared) {
+    init(
+        credentials: ClaudeCredentialStore = .shared,
+        usageFetcher: (@Sendable (String) async throws -> UsageData)? = nil
+    ) {
         self.credentials = credentials
+        self.usageFetcher = usageFetcher
     }
+
+    /// The reading a successful connection check fetched. The next `fetchUsage()` within
+    /// a minute returns it instead of asking again: launch runs detection and then the
+    /// first poll seconds later, and this endpoint 429s on bursts (audit A8).
+    private var validatedSnapshot: (snapshot: ProviderUsageSnapshot, at: Date)?
+    private static let validatedSnapshotReuse: TimeInterval = 60
 
     /// Track the last token we used so we can detect when Claude Code has refreshed
     private var lastUsedToken: String?
@@ -79,6 +91,7 @@ actor ClaudeProvider: UsageProvider {
         let state: ProviderConnectionState
         do {
             let snapshot = try await fetchUsage(using: token)
+            validatedSnapshot = (snapshot, Date())
             state = .connected(plan: snapshot.planLabel)
         } catch let error as AppError where error.isTokenExpired {
             Self.log.info("checkConnection → authExpired (token rejected, Claude Code must re-login)")
@@ -105,6 +118,12 @@ actor ClaudeProvider: UsageProvider {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
+        if let validated = validatedSnapshot {
+            validatedSnapshot = nil
+            if Date().timeIntervalSince(validated.at) < Self.validatedSnapshotReuse {
+                return validated.snapshot
+            }
+        }
         switch await credentials.currentToken() {
         case .found(let token): return try await fetchUsage(using: token)
         case .notFound: throw AppError.notAuthenticated
@@ -125,8 +144,8 @@ actor ClaudeProvider: UsageProvider {
         lastUsedToken = token
 
         do {
-            let data = try await usageService.fetchUsage(token: token)
-            return mapToSnapshot(data)
+            let data = try await requestUsage(token: token)
+            return try Self.mapToSnapshot(data)
         } catch let error as AppError where error.isTokenExpired {
             // Claude Code may have refreshed — silently re-read and retry once
             Self.log.info("Token rejected — re-reading silently")
@@ -134,8 +153,8 @@ actor ClaudeProvider: UsageProvider {
             case .found(let freshToken) where freshToken != token:
                 lastUsedToken = freshToken
                 await usageService.resetRateLimit()
-                let data = try await usageService.fetchUsage(token: freshToken)
-                return mapToSnapshot(data)
+                let data = try await requestUsage(token: freshToken)
+                return try Self.mapToSnapshot(data)
             case .found, .staleToken:
                 // Same (or an already-rejected) token: Claude Code hasn't re-authenticated,
                 // so the user must. Also covers a one-time "Allow" token that has since expired.
@@ -150,6 +169,11 @@ actor ClaudeProvider: UsageProvider {
         }
     }
 
+    private func requestUsage(token: String) async throws -> UsageData {
+        if let usageFetcher { return try await usageFetcher(token) }
+        return try await usageService.fetchUsage(token: token)
+    }
+
     private func notSignedInState() -> ProviderConnectionState {
         isClaudeCodeInstalled() ? .installedNoAuth : .notInstalled
     }
@@ -159,30 +183,50 @@ actor ClaudeProvider: UsageProvider {
             || FileManager.default.fileExists(atPath: "\(NSHomeDirectory())/.claude/.credentials.json")
     }
 
-    private func mapToSnapshot(_ data: UsageData) -> ProviderUsageSnapshot {
-        // Anthropic returns `resets_at: null` when a window has no active
-        // reset cycle yet (e.g. zero usage). `.distantFuture` is only a pace
-        // sentinel here — without an override, timeUntilReset would format it
-        // as a real calendar date ("Resets Sunday"), so we say so plainly instead.
-        ProviderUsageSnapshot(
-            shortWindow: WindowUsage(
-                label: "5-Hour Window",
-                utilization: data.fiveHour.utilization,
-                resetsAt: data.fiveHour.resetsAt ?? .distantFuture,
-                windowDuration: 5 * 3600,
-                sublabelOverride: data.fiveHour.resetsAt == nil ? "No active session" : nil
-            ),
-            longWindow: WindowUsage(
-                label: "7-Day Window",
-                utilization: data.sevenDay.utilization,
-                resetsAt: data.sevenDay.resetsAt ?? .distantFuture,
-                windowDuration: 7 * 24 * 3600,
-                sublabelOverride: data.sevenDay.resetsAt == nil ? "No usage yet" : nil
-            ),
+    /// Anthropic returns `resets_at: null` when a window has no active reset cycle
+    /// yet (e.g. zero usage). `.distantFuture` is only a pace sentinel there — without
+    /// an override, timeUntilReset would format it as a real calendar date ("Resets
+    /// Sunday"), so we say so plainly instead.
+    ///
+    /// A plan with no session limit (Ultra) has no 5-hour window: the weekly one is
+    /// promoted to the main bar instead of inventing a 0% session, as the extension does.
+    /// The `limits` list fills in when a top-level window key is null or missing.
+    static func mapToSnapshot(_ data: UsageData) throws -> ProviderUsageSnapshot {
+        let fiveHour = data.fiveHour ?? period(kind: "session", in: data.limits)
+        let sevenDay = data.sevenDay ?? period(kind: "weekly_all", in: data.limits)
+        let session = fiveHour.map {
+            window(label: "5-Hour Window", $0, duration: 5 * 3600, noResetText: "No active session")
+        }
+        let weekly = sevenDay.map {
+            window(label: "7-Day Window", $0, duration: 7 * 24 * 3600, noResetText: "No usage yet")
+        }
+        guard let shortWindow = session ?? weekly else {
+            throw AppError.decodingFailed(underlying: ClaudeMappingError.noUsageWindows)
+        }
+        return ProviderUsageSnapshot(
+            shortWindow: shortWindow,
+            longWindow: session == nil ? nil : weekly,
             planLabel: data.inferredPlan.rawValue,
             extraUsage: data.extraUsage,
             creditsBalance: nil,
             extraWindows: Self.scopedWeeklyWindows(data.limits)
+        )
+    }
+
+    private static func period(kind: String, in limits: [UsageLimit]?) -> UsagePeriod? {
+        guard let limit = limits?.first(where: { $0.kind == kind }) else { return nil }
+        return UsagePeriod(utilization: limit.percent ?? 0, resetsAt: limit.resetsAt)
+    }
+
+    private static func window(
+        label: String, _ period: UsagePeriod, duration: TimeInterval, noResetText: String
+    ) -> WindowUsage {
+        WindowUsage(
+            label: label,
+            utilization: period.utilization,
+            resetsAt: period.resetsAt ?? .distantFuture,
+            windowDuration: duration,
+            sublabelOverride: period.resetsAt == nil ? noResetText : nil
         )
     }
 
@@ -201,4 +245,9 @@ actor ClaudeProvider: UsageProvider {
         }
         return windows.isEmpty ? nil : windows
     }
+}
+
+private enum ClaudeMappingError: Error {
+    /// Neither a session nor a weekly window anywhere in the response.
+    case noUsageWindows
 }

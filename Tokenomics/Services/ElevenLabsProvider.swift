@@ -77,7 +77,7 @@ actor ElevenLabsProvider: UsageProvider {
             return .connected(plan: sub.tierLabel)
         } catch {
             Self.log.warning("ElevenLabs connection check failed: \(error.localizedDescription)")
-            return .installedNoAuth
+            return ConnectionVerdict.state(after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .elevenlabs))
         }
     }
 
@@ -105,6 +105,8 @@ actor ElevenLabsProvider: UsageProvider {
         if let subscriptionFetcher { return try await subscriptionFetcher(apiKey) }
         var request = URLRequest(url: URL(string: "https://api.elevenlabs.io/v1/user/subscription")!)
         request.setValue(apiKey, forHTTPHeaderField: "xi-api-key")
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
         let (data, response) = try await URLSession.shared.data(for: request)

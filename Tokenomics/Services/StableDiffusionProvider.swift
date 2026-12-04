@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 
@@ -19,28 +20,42 @@ actor StableDiffusionProvider: UsageProvider {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "StableDiffusionProvider")
 
+    private let apiKeyReader: @Sendable () -> String?
+    private let balanceFetcher: (@Sendable (String) async throws -> Double)?
+
+    /// Parameters default to production behaviour; tests inject fakes.
+    init(
+        apiKeyReader: @escaping @Sendable () -> String? = { APIKeyService.read(for: .stableDiffusion) },
+        balanceFetcher: (@Sendable (String) async throws -> Double)? = nil
+    ) {
+        self.apiKeyReader = apiKeyReader
+        self.balanceFetcher = balanceFetcher
+    }
+
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
-        guard let apiKey = APIKeyService.read(for: .stableDiffusion) else {
+        guard let apiKey = apiKeyReader() else {
             return .notInstalled // No API key = not connected
         }
         do {
-            let balance = try await fetchBalance(apiKey: apiKey)
+            let (balance, _) = try await fetchBalanceRetryingNewKey(apiKey)
             return .connected(plan: String(format: "%.1f credits", balance))
         } catch {
             Self.log.warning("Stable Diffusion connection check failed: \(error.localizedDescription)")
-            return .installedNoAuth
+            return ConnectionVerdict.state(
+                after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .stableDiffusion))
         }
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        guard let apiKey = APIKeyService.read(for: .stableDiffusion) else {
+        guard let apiKey = apiKeyReader() else {
             throw AppError.notAuthenticated
         }
-        let currentBalance = try await fetchBalance(apiKey: apiKey)
+        let (currentBalance, usedKey) = try await fetchBalanceRetryingNewKey(apiKey)
 
         // Update local history
         var history = BalanceHistory.load()
+        history.resetIfKeyChanged(to: usedKey)
 
         // Detect purchase: balance went up meaningfully
         if currentBalance > (history.lastKnownBalance ?? 0) + 0.01 {
@@ -64,8 +79,23 @@ actor StableDiffusionProvider: UsageProvider {
 
     // MARK: - API
 
+    /// Same mid-swap guard as Runway: a 401 for a key that is no longer the stored one
+    /// is retried once with the stored key rather than reported as revoked.
+    /// Returns the balance and the key that got it.
+    private func fetchBalanceRetryingNewKey(_ apiKey: String) async throws -> (Double, usedKey: String) {
+        do {
+            return (try await fetchBalance(apiKey: apiKey), apiKey)
+        } catch let error as AppError where error.isTokenExpired {
+            guard let current = apiKeyReader(), current != apiKey else { throw error }
+            return (try await fetchBalance(apiKey: current), current)
+        }
+    }
+
     private func fetchBalance(apiKey: String) async throws -> Double {
+        if let balanceFetcher { return try await balanceFetcher(apiKey) }
         var request = URLRequest(url: URL(string: "https://api.stability.ai/v1/user/balance")!)
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 
@@ -149,6 +179,24 @@ struct BalanceHistory: Codable {
     var lastKnownBalance: Double?
     /// Rolling daily snapshots — keep last 30 days
     var dailySnapshots: [DailySnapshot] = []
+    /// Short one-way hash of the API key this history belongs to (never the key itself).
+    /// Nil in histories saved before it existed.
+    var keyFingerprint: String?
+
+    /// A key for another account must not inherit this one's cycle: moving from a
+    /// 1,000-credit account to a 100-credit one read as 90% used at once (audit A14).
+    /// A history saved before fingerprints existed is adopted, not reset.
+    mutating func resetIfKeyChanged(to apiKey: String) {
+        let fingerprint = Self.fingerprint(of: apiKey)
+        if let keyFingerprint, keyFingerprint != fingerprint {
+            self = BalanceHistory()
+        }
+        keyFingerprint = fingerprint
+    }
+
+    static func fingerprint(of apiKey: String) -> String {
+        SHA256.hash(data: Data(apiKey.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
 
     struct DailySnapshot: Codable {
         let date: Date

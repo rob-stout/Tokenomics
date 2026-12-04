@@ -2,8 +2,10 @@ import Foundation
 
 /// Maps directly to the API response from /api/oauth/usage
 struct UsageData: Decodable, Sendable {
-    let fiveHour: UsagePeriod
-    let sevenDay: UsagePeriod
+    /// Optional: plans without a session limit (Ultra, per the extension's captures)
+    /// send `five_hour: null`. A strict decode would fail every poll for them.
+    let fiveHour: UsagePeriod?
+    let sevenDay: UsagePeriod?
     let sevenDayOauthApps: UsagePeriod?
     let sevenDayOpus: UsagePeriod?
     let sevenDaySonnet: UsagePeriod?
@@ -69,6 +71,16 @@ struct UsagePeriod: Decodable, Sendable {
     enum CodingKeys: String, CodingKey {
         case utilization
         case resetsAt = "resets_at"
+    }
+}
+
+// In an extension so the memberwise init stays available.
+extension UsagePeriod {
+    /// A null or missing `utilization` reads as 0 rather than failing the whole response.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        utilization = try container.decodeIfPresent(Double.self, forKey: .utilization) ?? 0
+        resetsAt = try container.decodeIfPresent(Date.self, forKey: .resetsAt)
     }
 }
 

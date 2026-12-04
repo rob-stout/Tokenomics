@@ -7,9 +7,11 @@ import os
 /// based on their individual `pollInterval`. Local providers (Codex, Gemini)
 /// poll every minute; remote providers (Claude) poll less frequently.
 ///
-/// When idle (no activity for `idleTimeout`): keeps polling, but no more often than
-/// `idleInterval`. Stopping outright would freeze the menu bar and widgets for
-/// anyone whose tools ActivityMonitor can't see (it only watches ~/.claude).
+/// When idle (no activity for `idleTimeout`): network providers keep polling, but no
+/// more often than `idleInterval`. Stopping outright would freeze the menu bar and
+/// widgets for anyone whose tools ActivityMonitor can't see. Local-file providers
+/// (Codex, Gemini, the browser-fed pools) cost nothing to read and keep their own
+/// interval even when idle.
 /// When activity resumes: providers go back to their own interval on the next tick.
 /// Rate-limit backoff lives inside each provider's fetch, so slower polling never
 /// bypasses it.
@@ -17,7 +19,10 @@ actor PollingService {
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "PollingService")
 
     private var task: Task<Void, Never>?
-    private let tickInterval: TimeInterval = 60 // Check every minute
+    private let tickInterval: TimeInterval
+    /// One task per provider fetch in flight. Each provider runs on its own, so a slow or
+    /// hung one (captive portal, stuck subprocess) can't hold up the others or the tick.
+    private var inFlight: [ProviderId: Task<Void, Never>] = [:]
     private let idleTimeout: TimeInterval
     private let idleInterval: TimeInterval
     private var lastActivity: Date = Date()
@@ -28,15 +33,23 @@ actor PollingService {
         let interval: TimeInterval
         var lastFetched: Date?
 
-        /// `idleInterval` is a floor applied while idle; it never speeds a provider up.
+        /// Providers polled this often read local files only, so idling them saves nothing.
+        static let localReadInterval: TimeInterval = 60
+
+        /// `idleInterval` is a floor applied while idle to network providers; it never
+        /// speeds a provider up, and local-file providers ignore it.
         func isDue(now: Date, idleInterval: TimeInterval? = nil) -> Bool {
             guard let last = lastFetched else { return true }
-            let effective = max(interval, idleInterval ?? 0)
+            let floor = interval <= Self.localReadInterval ? 0 : (idleInterval ?? 0)
+            let effective = max(interval, floor)
             return now.timeIntervalSince(last) >= effective
         }
     }
 
-    init(idleTimeout: TimeInterval = 540, idleInterval: TimeInterval = 900) { // 9 min idle, then every 15 min
+    /// `tickInterval` is a test seam; the app checks once a minute.
+    init(idleTimeout: TimeInterval = 540, idleInterval: TimeInterval = 900, tickInterval: TimeInterval = 60) {
+        // 9 min idle, then every 15 min
+        self.tickInterval = tickInterval
         self.idleTimeout = idleTimeout
         self.idleInterval = idleInterval
     }
@@ -74,6 +87,8 @@ actor PollingService {
         Self.log.info("Polling stopping")
         task?.cancel()
         task = nil
+        for fetch in inFlight.values { fetch.cancel() }
+        inFlight.removeAll()
         storedAction = nil
     }
 
@@ -100,9 +115,8 @@ actor PollingService {
             let now = Date()
             let initialIds = Array(providerSchedules.keys)
             Self.log.info("Polling loop started — initial tick for \(initialIds.map(\.rawValue).joined(separator: ", "))")
-            for id in providerSchedules.keys {
-                providerSchedules[id]?.lastFetched = now
-                await action(id)
+            for id in initialIds {
+                launch(id, at: now, action: action)
             }
 
             while !Task.isCancelled {
@@ -117,11 +131,28 @@ actor PollingService {
                 if !dueIds.isEmpty {
                     Self.log.debug("Ticking providers: \(dueIds.map(\.rawValue).joined(separator: ", "))")
                 }
-                for (id, schedule) in providerSchedules where schedule.isDue(now: now, idleInterval: idleFloor) {
-                    providerSchedules[id]?.lastFetched = now
-                    await action(id)
+                for id in dueIds {
+                    launch(id, at: now, action: action)
                 }
             }
         }
+    }
+
+    /// Starts one provider's fetch without waiting for it. A provider whose previous
+    /// fetch is still running is skipped rather than stacked up behind itself.
+    private func launch(_ id: ProviderId, at now: Date, action: @escaping @Sendable (ProviderId) async -> Void) {
+        guard inFlight[id] == nil else {
+            Self.log.info("\(id.rawValue) is still fetching — skipping this tick")
+            return
+        }
+        providerSchedules[id]?.lastFetched = now
+        inFlight[id] = Task {
+            await action(id)
+            self.finished(id)
+        }
+    }
+
+    private func finished(_ id: ProviderId) {
+        inFlight[id] = nil
     }
 }

@@ -74,6 +74,10 @@ enum WidgetDataStore {
             /// API-key pools and legacy snapshots.
             let surfaceSymbol: String?
 
+            /// When this pool's numbers were read (`ProviderState.lastSynced`). Lets the
+            /// widget show each row's own age. Nil in legacy snapshots.
+            let lastSynced: Date?
+
             // Backward-compatible memberwise init so all existing call sites that
             // omit the newer fields keep compiling without changes.
             init(
@@ -85,7 +89,8 @@ enum WidgetDataStore {
                 planLabel: String,
                 brandId: String? = nil,
                 iconBaseName: String? = nil,
-                surfaceSymbol: String? = nil
+                surfaceSymbol: String? = nil,
+                lastSynced: Date? = nil
             ) {
                 self.id = id
                 self.displayName = displayName
@@ -96,6 +101,7 @@ enum WidgetDataStore {
                 self.brandId = brandId
                 self.iconBaseName = iconBaseName
                 self.surfaceSymbol = surfaceSymbol
+                self.lastSynced = lastSynced
             }
         }
 
@@ -178,7 +184,8 @@ enum WidgetDataStore {
     /// Builds the snapshot entries from provider states. Pure (no I/O) so the
     /// label bake is unit-testable — see `PoolLabelAlignmentTests`.
     static func makeEntries(
-        providers: [(ProviderId, ProviderUsageSnapshot)]
+        providers: [(ProviderId, ProviderUsageSnapshot)],
+        syncedAt: [ProviderId: Date] = [:]
     ) -> [WidgetSnapshot.ProviderEntry] {
         providers.map { id, snapshot in
             WidgetSnapshot.ProviderEntry(
@@ -213,7 +220,8 @@ enum WidgetDataStore {
                 // Bake the icon + surface so the widget renders them from the SoT
                 // instead of its own drift-prone copies.
                 iconBaseName: id.iconBaseName,
-                surfaceSymbol: id.surfaceSymbol
+                surfaceSymbol: id.surfaceSymbol,
+                lastSynced: syncedAt[id]
             )
         }
     }
@@ -221,12 +229,25 @@ enum WidgetDataStore {
     /// `fileURL` is a test seam: tests pass a temp file so they never touch the
     /// real App Group container (which would overwrite the user's live widget
     /// data, and on macOS 15+ blocks unentitled ad-hoc builds anyway).
-    static func write(providers: [(ProviderId, ProviderUsageSnapshot)], to fileURL: URL? = nil) {
-        let entries = makeEntries(providers: providers)
+    ///
+    /// `syncedAt` is each pool's read time. The snapshot's `updatedAt` — the widget's
+    /// "updated" label — is the OLDEST of them, so a provider that keeps fetching can't
+    /// make frozen numbers from another look fresh. Without any it falls back to now.
+    ///
+    /// Returns whether anything was written. An identical payload is skipped: polls run
+    /// every minute for several providers, and reloading widget timelines that often
+    /// for no change would burn WidgetKit's reload budget.
+    @discardableResult
+    static func write(
+        providers: [(ProviderId, ProviderUsageSnapshot)],
+        syncedAt: [ProviderId: Date] = [:],
+        to fileURL: URL? = nil
+    ) -> Bool {
+        let entries = makeEntries(providers: providers, syncedAt: syncedAt)
 
         let widgetSnapshot = WidgetSnapshot(
             providers: entries,
-            updatedAt: Date(),
+            updatedAt: entries.compactMap(\.lastSynced).min() ?? Date(),
             // Stamp the flag so the widget extension (a separate process) can
             // read the value that was current when the snapshot was written.
             brandAggregationEnabled: FeatureFlags.brandAggregation
@@ -234,8 +255,13 @@ enum WidgetDataStore {
 
         // A test that forgets the seam must still never reach the real widgets.
         let liveFileURL = RuntimeEnvironment.isRunningTests ? nil : sharedFileURL
+        let encoder = JSONEncoder()
+        // Stable key order, so an unchanged snapshot encodes to identical bytes.
+        encoder.outputFormatting = .sortedKeys
         guard let url = fileURL ?? liveFileURL,
-              let data = try? JSONEncoder().encode(widgetSnapshot) else { return }
+              let data = try? encoder.encode(widgetSnapshot) else { return false }
+
+        if let existing = try? Data(contentsOf: url), existing == data { return false }
 
         // Ensure the directory exists
         try? FileManager.default.createDirectory(
@@ -250,6 +276,7 @@ enum WidgetDataStore {
         if fileURL == nil {
             Task { @MainActor in WidgetReloadGate.reload() }
         }
+        return true
     }
 
     /// Shorten labels for widget display: "5-Hour Window" → "5-Hour", "Tokens Today" → "Tokens"

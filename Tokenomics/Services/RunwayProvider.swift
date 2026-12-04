@@ -19,28 +19,41 @@ actor RunwayProvider: UsageProvider {
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "RunwayProvider")
     private static let historyKey = "runway_balanceHistory"
 
+    private let apiKeyReader: @Sendable () -> String?
+    private let organizationFetcher: (@Sendable (String) async throws -> RunwayOrganizationResponse)?
+
+    /// Parameters default to production behaviour; tests inject fakes.
+    init(
+        apiKeyReader: @escaping @Sendable () -> String? = { APIKeyService.read(for: .runway) },
+        organizationFetcher: (@Sendable (String) async throws -> RunwayOrganizationResponse)? = nil
+    ) {
+        self.apiKeyReader = apiKeyReader
+        self.organizationFetcher = organizationFetcher
+    }
+
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
-        guard let apiKey = APIKeyService.read(for: .runway) else {
+        guard let apiKey = apiKeyReader() else {
             return .notInstalled // No API key = not connected
         }
         do {
-            _ = try await fetchOrganization(apiKey: apiKey)
+            _ = try await fetchOrganizationRetryingNewKey(apiKey)
             return .connected(plan: "API")
         } catch {
             Self.log.warning("Runway connection check failed: \(error.localizedDescription)")
-            return .installedNoAuth
+            return ConnectionVerdict.state(after: error, cachedPlan: "API")
         }
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        guard let apiKey = APIKeyService.read(for: .runway) else {
+        guard let apiKey = apiKeyReader() else {
             throw AppError.notAuthenticated
         }
-        let org = try await fetchOrganization(apiKey: apiKey)
+        let (org, usedKey) = try await fetchOrganizationRetryingNewKey(apiKey)
         let balance = Double(org.creditBalance)
 
         var history = BalanceHistory.load(key: Self.historyKey)
+        history.resetIfKeyChanged(to: usedKey)
         Self.recordBalance(balance, in: &history)
         history.save(key: Self.historyKey)
 
@@ -49,12 +62,30 @@ actor RunwayProvider: UsageProvider {
 
     // MARK: - API
 
+    /// Adding a key saves it before trying it, and puts the old one back if it fails.
+    /// A poll that read the key mid-swap gets a 401 for a key that is no longer the
+    /// stored one; retry once with the stored key instead of reporting it revoked.
+    /// Returns the response and the key that got it.
+    private func fetchOrganizationRetryingNewKey(
+        _ apiKey: String
+    ) async throws -> (RunwayOrganizationResponse, usedKey: String) {
+        do {
+            return (try await fetchOrganization(apiKey: apiKey), apiKey)
+        } catch let error as AppError where error.isTokenExpired {
+            guard let current = apiKeyReader(), current != apiKey else { throw error }
+            return (try await fetchOrganization(apiKey: current), current)
+        }
+    }
+
     private func fetchOrganization(apiKey: String) async throws -> RunwayOrganizationResponse {
+        if let organizationFetcher { return try await organizationFetcher(apiKey) }
         var request = URLRequest(url: URL(string: "https://api.dev.runwayml.com/v1/organization")!)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         // Required by Runway — omitting this header returns HTTP 400 regardless of key validity
         request.setValue("2024-11-06", forHTTPHeaderField: "X-Runway-Version")
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateResponse(response)

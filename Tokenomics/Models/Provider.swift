@@ -124,6 +124,12 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         return false
     }
 
+    /// Prepaid-credit pools (Runway, Stability) put an estimated run-out date in
+    /// `resetsAt`; nothing resets then, so a passed date must not empty the bar.
+    var resetsAtIsRunOutEstimate: Bool {
+        self == .runway || self == .stableDiffusion
+    }
+
     /// Whether auth is handled automatically by the provider's own app (no CLI/PAT needed)
     var hasAutoAuth: Bool {
         switch self {
@@ -548,6 +554,34 @@ struct ProviderUsageSnapshot: Codable, Sendable {
     }
 }
 
+extension ProviderUsageSnapshot {
+    /// A copy with every window whose reset has passed emptied (see
+    /// `WindowUsage.clearedIfReset`), or nil when nothing has reset. Applies to cached,
+    /// frozen and failed-fetch snapshots alike, so a passed reset never keeps showing
+    /// its old number on any surface.
+    func clearingPassedResets(now: Date, readAt: Date? = nil) -> ProviderUsageSnapshot? {
+        let readAt = capturedAt ?? readAt
+        let short = shortWindow.clearedIfReset(now: now, readAt: readAt)
+        let long = longWindow?.clearedIfReset(now: now, readAt: readAt)
+        let extras = extraWindows?.map { $0.clearedIfReset(now: now, readAt: readAt) }
+        let extrasChanged = extras?.contains { $0 != nil } ?? false
+        guard short != nil || long != nil || extrasChanged else { return nil }
+        return ProviderUsageSnapshot(
+            shortWindow: short ?? shortWindow,
+            longWindow: long ?? longWindow,
+            planLabel: planLabel,
+            extraUsage: extraUsage,
+            creditsBalance: creditsBalance,
+            capturedAt: capturedAt,
+            estimated: estimated,
+            extraWindows: extraWindows.map { windows in
+                zip(windows, extras ?? []).map { original, cleared in cleared ?? original }
+            },
+            usageCredits: usageCredits
+        )
+    }
+}
+
 /// A single usage window (e.g. 5-hour or 7-day)
 struct WindowUsage: Codable, Sendable {
     let label: String
@@ -568,6 +602,27 @@ struct WindowUsage: Codable, Sendable {
         self.windowDuration = windowDuration
         self.sublabelOverride = sublabelOverride
         self.showsResetWithOverride = showsResetWithOverride
+    }
+
+    /// Sublabel for a window whose reset time passed before a fresh reading arrived.
+    static let resetPendingText = "Reset — refreshing…"
+
+    /// Once `resetsAt` has passed the window has started over, so a percentage read
+    /// before then is known to be wrong — whether or not a fetch has confirmed it yet.
+    /// A reading taken *after* its own reset time (a provider that rolls over late, or
+    /// reports a day-granular date) is the server's current number and is kept.
+    /// Returns the emptied window, or nil when this one hasn't reset since `readAt`.
+    func clearedIfReset(now: Date, readAt: Date? = nil) -> WindowUsage? {
+        guard resetsAt != .distantFuture, resetsAt <= now else { return nil }
+        if let readAt, readAt >= resetsAt { return nil }
+        return WindowUsage(
+            label: label,
+            utilization: 0,
+            // .distantFuture is the pace sentinel: no countdown, no pace dot.
+            resetsAt: .distantFuture,
+            windowDuration: windowDuration,
+            sublabelOverride: Self.resetPendingText
+        )
     }
 
     /// Pace: how far through the window we are (0–1).

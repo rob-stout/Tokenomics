@@ -14,18 +14,16 @@ final class PollingServiceTests: XCTestCase {
         await service.registerProvider(.claude, interval: 600)
         await service.registerProvider(.codex, interval: 60)
 
-        var firedIds: [ProviderId] = []
-        let expectation = expectation(description: "Both providers tick immediately")
-        expectation.expectedFulfillmentCount = 2
+        // Providers now fetch side by side, so the expectations record who ticked.
+        let claudeTicked = expectation(description: "Claude receives the initial tick")
+        let codexTicked = expectation(description: "Codex receives the initial tick")
 
         await service.start { id in
-            firedIds.append(id)
-            expectation.fulfill()
+            if id == .claude { claudeTicked.fulfill() }
+            if id == .codex { codexTicked.fulfill() }
         }
 
-        await fulfillment(of: [expectation], timeout: 2.0)
-        XCTAssertTrue(firedIds.contains(.claude), "Claude must receive initial tick")
-        XCTAssertTrue(firedIds.contains(.codex), "Codex must receive initial tick")
+        await fulfillment(of: [claudeTicked, codexTicked], timeout: 2.0)
 
         await service.stop()
     }
@@ -114,11 +112,11 @@ final class PollingServiceTests: XCTestCase {
 
     // MARK: - Idle cadence
 
-    /// Idle polling must slow down, not stop: a provider fetched 5 min ago is due on its
-    /// own 60s interval but not under the 15 min idle floor.
+    /// Idle polling must slow down, not stop: a network provider fetched 5 min ago is due
+    /// on its own 3-min interval but not under the 15 min idle floor.
     func testProviderSchedule_idleFloor_delaysDueness() {
         let fetched = Date().addingTimeInterval(-300)
-        let schedule = PollingService.ProviderSchedule(interval: 60, lastFetched: fetched)
+        let schedule = PollingService.ProviderSchedule(interval: 180, lastFetched: fetched)
         XCTAssertTrue(schedule.isDue(now: Date()))
         XCTAssertFalse(schedule.isDue(now: Date(), idleInterval: 900))
     }
@@ -126,6 +124,16 @@ final class PollingServiceTests: XCTestCase {
     func testProviderSchedule_idleFloor_dueOnceFloorElapsed() {
         let schedule = PollingService.ProviderSchedule(interval: 60, lastFetched: Date().addingTimeInterval(-901))
         XCTAssertTrue(schedule.isDue(now: Date(), idleInterval: 900))
+    }
+
+    /// Local-file providers (Codex, Gemini, web pools at 60 s) cost nothing to read, so
+    /// idle mode must not hold them to the 15-min floor (audit A5).
+    func testIdleFloor_doesNotApplyToLocalProviders() {
+        let fetched = Date().addingTimeInterval(-61)
+        let codex = PollingService.ProviderSchedule(interval: 60, lastFetched: fetched)
+        let claude = PollingService.ProviderSchedule(interval: 180, lastFetched: fetched)
+        XCTAssertTrue(codex.isDue(now: Date(), idleInterval: 900))
+        XCTAssertFalse(claude.isDue(now: Date(), idleInterval: 900))
     }
 
     /// The idle floor never makes a slow provider poll faster than its own interval.
@@ -162,5 +170,46 @@ final class PollingServiceTests: XCTestCase {
         // Later, only the short-interval provider is stale again.
         let later = await service.claimStaleProviders(now: Date().addingTimeInterval(120))
         XCTAssertEqual(later, [.codex])
+    }
+
+    // MARK: - A7: one slow provider must not hold up the rest
+
+    func testSlowProvider_doesNotDelayOthers() async {
+        let service = PollingService(idleTimeout: 600)
+        await service.registerProvider(.claude, interval: 180)
+        await service.registerProvider(.codex, interval: 60)
+
+        let codexTicked = expectation(description: "Codex ticks while Claude is still fetching")
+        await service.start { id in
+            if id == .claude {
+                try? await Task.sleep(for: .seconds(2))
+            } else {
+                codexTicked.fulfill()
+            }
+        }
+        await fulfillment(of: [codexTicked], timeout: 0.5)
+        await service.stop()
+    }
+
+    func testHungProvider_doesNotStopLaterTicks_andIsNotStacked() async {
+        let service = PollingService(idleTimeout: 600, tickInterval: 0.05)
+        await service.registerProvider(.claude, interval: 0)
+        await service.registerProvider(.codex, interval: 0)
+
+        let claudeCalls = Counter()
+        let codexCalls = Counter()
+        let codexKeepsTicking = expectation(description: "Codex keeps polling past a hung Claude")
+        codexKeepsTicking.assertForOverFulfill = false
+        await service.start { id in
+            if id == .claude {
+                _ = claudeCalls.next()
+                try? await Task.sleep(for: .seconds(30)) // effectively hung
+            } else if codexCalls.next() >= 3 {
+                codexKeepsTicking.fulfill()
+            }
+        }
+        await fulfillment(of: [codexKeepsTicking], timeout: 2)
+        await service.stop()
+        XCTAssertEqual(claudeCalls.next(), 1, "a provider still fetching must not be started again")
     }
 }

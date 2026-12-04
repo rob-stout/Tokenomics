@@ -88,6 +88,8 @@ actor UsageService {
 
     private func performFetch(token: String) async throws -> UsageData {
         var request = URLRequest(url: baseURL)
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

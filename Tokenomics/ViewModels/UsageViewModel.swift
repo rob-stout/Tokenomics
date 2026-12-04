@@ -81,10 +81,8 @@ final class UsageViewModel {
             AppDefaults.store.set(demoModeEnabled, forKey: DemoModeService.userDefaultsKey)
             if demoModeEnabled {
                 applyDemoData(snapshots: DemoData.allSnapshots)
-            }
-            // When turning off, re-start normal polling so live data replaces fixture data.
-            if !demoModeEnabled && pollingStarted {
-                Task { await fetchAllProviders() }
+            } else {
+                leaveDemoMode()
             }
         }
     }
@@ -94,7 +92,9 @@ final class UsageViewModel {
     /// Native providers read the Mac's own credentials; web-only pools are fed by the
     /// browser extension over the bridge (`WebCompanionProvider`). Claude stays native-only:
     /// see `WebCompanionProvider.webOnlyPools`.
-    private let providers: [ProviderId: any UsageProvider] = {
+    private let providers: [ProviderId: any UsageProvider]
+
+    private static func liveProviders() -> [ProviderId: any UsageProvider] {
         var all: [ProviderId: any UsageProvider] = [
             .claude: ClaudeProvider(),
             .copilot: CopilotProvider(),
@@ -109,10 +109,11 @@ final class UsageViewModel {
             all[id] = WebCompanionProvider(id: id)
         }
         return all
-    }()
+    }
 
     private let pollingService = PollingService()
     @ObservationIgnored private var activityMonitor: ActivityMonitor?
+    @ObservationIgnored private var systemEventMonitor: SystemEventMonitor?
 
     /// Polling is gated behind onboarding completion so first-launch users don't
     /// hit keychain / cross-app TCC prompts before the guided flow can explain
@@ -297,11 +298,22 @@ final class UsageViewModel {
         }
     }
 
+    /// The user has to act before this provider can show numbers again. Includes
+    /// `.unavailable` (Gemini CLI with a personal Google login): otherwise a menu bar
+    /// whose only provider is unavailable spins as "loading" forever (audit A2-2).
     private func needsReauthorization(_ connection: ProviderConnectionState?) -> Bool {
         switch connection {
-        case .needsKeychainAccess, .authExpired: return true
+        case .needsKeychainAccess, .authExpired, .unavailable: return true
         default: return false
         }
+    }
+
+    /// Why a provider can't be used, for the popover to show in place of its bars.
+    /// Nil unless the provider is `.unavailable` (today: Gemini CLI signed in with a
+    /// personal Google account, which Google no longer serves).
+    func unavailableReason(for id: ProviderId) -> String? {
+        if case .unavailable(let reason) = providerStates[id]?.connection { return reason }
+        return nil
     }
 
     /// Menu bar data for Smart mode (worst-of-N), respects visibility settings
@@ -345,11 +357,32 @@ final class UsageViewModel {
         return parts.joined(separator: "\n")
     }
 
-    /// Overall sync text (uses the most recent sync time across providers)
+    /// Age of the numbers on screen, for the footer's "Updated …" line: the OLDEST
+    /// reading among the selected tab's visible pools (all visible pools when nothing is
+    /// selected). Taking the newest across every provider let a Codex file read every
+    /// minute vouch for Claude numbers an hour old.
     var lastSynced: Date? {
-        providerStates.values
-            .compactMap(\.lastSynced)
-            .max()
+        let visible = visibleProviders
+        let onScreen = selectedTab.map { tab in visible.filter { $0.brand == tab.brand } } ?? []
+        return Self.dataAge(of: (onScreen.isEmpty ? visible : onScreen).compactMap { providerStates[$0] })
+    }
+
+    /// Oldest `lastSynced` among states that are showing numbers. Pure for tests.
+    nonisolated static func dataAge(of states: [ProviderState]) -> Date? {
+        states.filter { $0.usage != nil }.compactMap(\.lastSynced).min()
+    }
+
+    /// One line for a pool whose last fetch failed while older numbers stay on screen,
+    /// e.g. "Couldn't refresh · last read 40m ago". Nil when there's nothing to flag.
+    /// The popover renders it under that pool (see `refreshProblemNote(for:now:)`).
+    func refreshProblemNote(for id: ProviderId) -> String? {
+        providerStates[id].flatMap { Self.refreshProblemNote(for: $0) }
+    }
+
+    nonisolated static func refreshProblemNote(for state: ProviderState, now: Date = Date()) -> String? {
+        guard state.error != nil, state.usage != nil else { return nil }
+        guard let synced = state.lastSynced else { return "Couldn't refresh" }
+        return "Couldn't refresh · last read \(WebPoolFreshness.ageText(since: synced, now: now)) ago"
     }
 
     /// Whether any provider is currently loading
@@ -379,7 +412,9 @@ final class UsageViewModel {
 
     // MARK: - Init
 
-    init() {
+    /// `providers` is a test seam (stub providers); nil means the real ones.
+    init(providers: [ProviderId: any UsageProvider]? = nil) {
+        self.providers = providers ?? Self.liveProviders()
         self.hasCompletedOnboarding = SettingsService.hasCompletedOnboarding
         self.pinnedProviders = SettingsService.pinnedProviders
         // Loading the saved order isn't a user reorder: don't stamp it "now", or every
@@ -390,20 +425,7 @@ final class UsageViewModel {
         self.hiddenProviders = SettingsService.hiddenProviders
         self.selectedTab = SettingsService.selectedTab
 
-        // Pre-populate provider states with cached usage so data shows instantly
-        var hasAnyCached = false
-        for id in ProviderId.allCases {
-            if let cached = SettingsService.cachedUsage(for: id) {
-                hasAnyCached = true
-                providerStates[id] = ProviderState(
-                    connection: .notInstalled,
-                    usage: cached.snapshot,
-                    error: nil,
-                    lastSynced: cached.cachedAt,
-                    isLoading: false
-                )
-            }
-        }
+        let hasAnyCached = seedStatesFromCache()
 
         // Migration: pre-onboarding-flow versions never set hasCompletedOnboarding.
         // Treat any user with cached usage as already onboarded so the upgrade
@@ -421,6 +443,30 @@ final class UsageViewModel {
                 applyDemoData(snapshots: DemoData.allSnapshots)
             }
         }
+    }
+
+    /// Replaces every provider state with its cached last reading, so numbers show at
+    /// once at launch. Cached providers start as connected under their cached plan:
+    /// seeding them `.notInstalled` hid them (empty rings, "Connect a Provider") until
+    /// each one's detection returned, a minute or more behind a captive portal (audit
+    /// M3-5). Detection corrects any that are no longer connected moments later.
+    /// Returns whether anything was cached.
+    @discardableResult
+    private func seedStatesFromCache() -> Bool {
+        providerStates = [:]
+        for id in ProviderId.allCases {
+            guard let cached = SettingsService.cachedUsage(for: id) else { continue }
+            providerStates[id] = ProviderState(
+                connection: .connected(plan: cached.snapshot.planLabel),
+                usage: cached.snapshot,
+                error: nil,
+                lastSynced: cached.cachedAt,
+                isLoading: false
+            )
+        }
+        // Yesterday's cached 95% must not come back if that window has since reset.
+        clearPassedResets()
+        return !providerStates.isEmpty
     }
 
     // MARK: - Lifecycle
@@ -468,8 +514,9 @@ final class UsageViewModel {
                 await self?.fetchProvider(providerId)
             }
 
-            // Watch ~/.claude for activity to sleep/wake polling
+            // Watch the tools' folders for activity to sleep/wake polling
             startActivityMonitor()
+            startSystemEventMonitor()
         }
     }
 
@@ -549,9 +596,52 @@ final class UsageViewModel {
         activityMonitor?.start()
     }
 
+    /// Sleep/wake and network changes (audit A2-5). Waking counts as activity, so polling
+    /// isn't stuck at the idle cadence; when the network comes back, providers whose
+    /// last fetch failed are retried and not-connected ones re-checked straight away.
+    private func startSystemEventMonitor() {
+        let monitor = SystemEventMonitor(
+            onWake: { [weak self] in
+                guard let self else { return }
+                Task { await self.pollingService.noteActivity() }
+            },
+            onNetworkRestored: { [weak self] in
+                guard let self else { return }
+                self.redetectProviders()
+                self.retryFailedProviders()
+            }
+        )
+        monitor.start()
+        systemEventMonitor = monitor
+    }
+
+    /// Connected providers whose last fetch failed: the ones worth retrying once the
+    /// network is back. Pure for tests.
+    nonisolated static func providersToRetry(_ states: [ProviderId: ProviderState]) -> [ProviderId] {
+        states.filter { $0.value.connection.isConnected && $0.value.error != nil }
+            .map(\.key)
+            .sorted { $0.rawValue < $1.rawValue }
+    }
+
+    private func retryFailedProviders() {
+        guard !demoModeEnabled, pollingStarted else { return }
+        let ids = Self.providersToRetry(providerStates)
+        guard !ids.isEmpty else { return }
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                for id in ids {
+                    await pollingService.markFetched(id)
+                    group.addTask { await self.fetchProvider(id) }
+                }
+            }
+        }
+    }
+
     func stopPolling() {
         activityMonitor?.stop()
         activityMonitor = nil
+        systemEventMonitor?.stop()
+        systemEventMonitor = nil
         Task { await pollingService.stop() }
     }
 
@@ -560,8 +650,11 @@ final class UsageViewModel {
     func refreshStaleProviders() {
         guard !demoModeEnabled, pollingStarted else { return }
         Task {
-            for id in await pollingService.claimStaleProviders() {
-                await fetchProvider(id)
+            // Side by side, so one slow provider doesn't hold up the rest of the popover.
+            await withTaskGroup(of: Void.self) { group in
+                for id in await pollingService.claimStaleProviders() {
+                    group.addTask { await self.fetchProvider(id) }
+                }
             }
         }
     }
@@ -673,6 +766,7 @@ final class UsageViewModel {
     private func setHidden(_ hide: Bool, for provider: ProviderId) {
         if hide {
             hiddenProviders.insert(provider)
+            clearExportedSnapshotIfNotShown(provider)
         } else {
             hiddenProviders.remove(provider)
         }
@@ -684,6 +778,8 @@ final class UsageViewModel {
         if let tab = selectedTab, hiddenProviders.contains(tab) {
             selectedTab = visibleProviders.first
         }
+        // Widgets follow at once (written only if the visible set changed them).
+        pushToWidgets()
     }
 
     /// Adopts the extension's tab order if it is newer than ours. Non-matches are skipped
@@ -858,10 +954,18 @@ final class UsageViewModel {
         }
     }
 
-    private func detectProviders() async {
-        for id in ProviderId.allCases {
-            if let provider = providers[id] {
-                let connection = await provider.checkConnection()
+    /// Checks every provider side by side and applies each result as it arrives, so
+    /// one slow network check doesn't hold the others back.
+    func detectProviders() async {
+        for id in ProviderId.allCases where providers[id] == nil {
+            // Placeholder provider — no API implementation yet
+            providerStates[id] = providerStates[id] ?? .empty
+        }
+        await withTaskGroup(of: (ProviderId, ProviderConnectionState).self) { group in
+            for (id, provider) in providerPairs {
+                group.addTask { (id, await provider.checkConnection()) }
+            }
+            for await (id, connection) in group {
                 let existing = providerStates[id] ?? .empty
                 providerStates[id] = ProviderState(
                     connection: connection,
@@ -870,14 +974,15 @@ final class UsageViewModel {
                     lastSynced: existing.lastSynced,
                     isLoading: false
                 )
-            } else {
-                // Placeholder provider — no API implementation yet
-                providerStates[id] = providerStates[id] ?? .empty
+                clearExportedSnapshotIfNotShown(id)
             }
         }
+        hasDetected = true
     }
 
-    /// Re-checks only non-connected providers (called when popover opens or after connecting a provider)
+    /// Re-checks non-connected providers (called when popover opens or after connecting a
+    /// provider), plus connected API-key providers whose key has been deleted — a
+    /// Disconnect, which must take effect at once rather than at the next 10-minute poll.
     func redetectProviders() {
         guard !isDetecting else { return }
         isDetecting = true
@@ -885,19 +990,27 @@ final class UsageViewModel {
             defer { isDetecting = false }
             for (id, provider) in providerPairs {
                 let current = providerStates[id]?.connection ?? .notInstalled
-                // Skip already-connected providers — no need to re-check
-                guard !current.isConnected else { continue }
+                // Skip connected providers — no need to re-check — unless their key is gone.
+                let keyRemoved = id.usesAPIKeyAuth && APIKeyService.read(for: id) == nil
+                guard !current.isConnected || keyRemoved else { continue }
 
                 let connection = await provider.checkConnection()
                 if connection != current {
                     let existing = providerStates[id] ?? .empty
+                    // A deleted key's numbers belong to no one now.
+                    let usage = keyRemoved ? nil : usageToKeep(existing.usage, for: connection)
                     providerStates[id] = ProviderState(
                         connection: connection,
-                        usage: usageToKeep(existing.usage, for: connection),
+                        usage: usage,
                         error: existing.error,
                         lastSynced: existing.lastSynced,
                         isLoading: false
                     )
+                    clearExportedSnapshotIfNotShown(id)
+                    // Re-login found on popover open: show numbers now, not at the next poll.
+                    if connection.isConnected, usage == nil {
+                        await fetchProvider(id)
+                    }
                 }
             }
 
@@ -905,6 +1018,42 @@ final class UsageViewModel {
             if selectedTab == nil || !visibleProviders.contains(selectedTab ?? .claude) {
                 selectedTab = visibleProviders.first ?? .claude
             }
+        }
+    }
+
+    // MARK: - Disconnect
+
+    /// Settings → AI Connections "Disconnect": deletes the stored credential (an API key,
+    /// or Copilot's legacy PAT) and updates the provider's state immediately.
+    func disconnect(_ id: ProviderId) async {
+        if id.usesAPIKeyAuth {
+            APIKeyService.delete(for: id)
+        } else if id == .copilot {
+            CopilotKeychainService.deletePAT()
+        }
+        await rederiveAfterCredentialRemoved(id)
+    }
+
+    /// Re-checks a provider whose credential was just removed. Old numbers are dropped and
+    /// stop being exported; a provider still signed in another way (Copilot via `gh`)
+    /// stays connected and is re-fetched. Internal so tests can skip the Keychain delete.
+    func rederiveAfterCredentialRemoved(_ id: ProviderId) async {
+        guard let provider = providers[id] else { return }
+        let connection = await provider.checkConnection()
+        providerStates[id] = ProviderState(
+            connection: connection,
+            usage: nil,
+            error: nil,
+            lastSynced: nil,
+            isLoading: false
+        )
+        if let exporter = macSideStateExporter {
+            await exporter.clearNativeSnapshot(provider: id.rawValue)
+        }
+        if connection.isConnected {
+            await fetchProvider(id)
+        } else {
+            pushToWidgets()
         }
     }
 
@@ -982,20 +1131,60 @@ final class UsageViewModel {
                 lastSynced: existing.lastSynced,
                 isLoading: false
             )
+            clearExportedSnapshotIfNotShown(.claude)
         }
         return providerStates[.claude]?.connection.isConnected == true
     }
 
+    // MARK: - Passed resets
+
+    /// Usage as it may be shown: windows whose reset has passed are emptied, so a fetch
+    /// that keeps failing (429 backoff, offline, 5xx) can't hold a reset window at its
+    /// old number. `CodexProvider.window(_:now:)` already does this for fresh reads.
+    nonisolated static func usageClearingPassedResets(
+        _ usage: ProviderUsageSnapshot?,
+        for id: ProviderId,
+        readAt: Date?,
+        now: Date = Date()
+    ) -> ProviderUsageSnapshot? {
+        guard let usage, !id.resetsAtIsRunOutEstimate else { return usage }
+        return usage.clearingPassedResets(now: now, readAt: readAt) ?? usage
+    }
+
+    /// Applies `usageClearingPassedResets` to every stored state. Runs before each fetch,
+    /// so every surface (popover, menu bar, widgets) drops a reset window within a poll
+    /// tick even when that provider's own fetch isn't due or keeps failing.
+    private func clearPassedResets(now: Date = Date()) {
+        for (id, state) in providerStates where !id.resetsAtIsRunOutEstimate {
+            guard let cleared = state.usage?.clearingPassedResets(now: now, readAt: state.lastSynced) else { continue }
+            providerStates[id] = ProviderState(
+                connection: state.connection,
+                usage: cleared,
+                error: state.error,
+                lastSynced: state.lastSynced,
+                isLoading: state.isLoading
+            )
+        }
+    }
+
     /// Frozen numbers must not read as live: once a provider needs re-authorization
-    /// its old usage would otherwise keep driving the menu bar ring, widgets and badge.
-    private func usageToKeep(
+    /// (or can't be used at all) its old usage would otherwise keep driving the menu
+    /// bar ring, widgets and badge — e.g. a Gemini tab frozen on its last day forever.
+    nonisolated static func usageToKeep(
         _ usage: ProviderUsageSnapshot?,
         for connection: ProviderConnectionState
     ) -> ProviderUsageSnapshot? {
         switch connection {
-        case .needsKeychainAccess, .authExpired: return nil
+        case .needsKeychainAccess, .authExpired, .unavailable: return nil
         default: return usage
         }
+    }
+
+    private func usageToKeep(
+        _ usage: ProviderUsageSnapshot?,
+        for connection: ProviderConnectionState
+    ) -> ProviderUsageSnapshot? {
+        Self.usageToKeep(usage, for: connection)
     }
 
     /// Actor reentrancy guard: a "not connected" result computed from a stale snapshot
@@ -1007,15 +1196,28 @@ final class UsageViewModel {
             return
         }
         providerStates[id] = newState
+        clearExportedSnapshotIfNotShown(id)
     }
 
-    /// Fetch a single provider by ID (called by the per-provider polling loop)
-    private func fetchProvider(_ id: ProviderId) async {
+    /// The extension shows the Mac's own readings. Once a provider can't show numbers
+    /// here (signed out, not installed, auth expired, …) or the user hid it, stop
+    /// serving its last reading to the browser (audit C4). No-op when nothing is exported.
+    private func clearExportedSnapshotIfNotShown(_ id: ProviderId) {
+        guard let exporter = macSideStateExporter else { return }
+        let connected = providerStates[id]?.connection.isConnected == true
+        guard !connected || hiddenProviders.contains(id) else { return }
+        Task { await exporter.clearNativeSnapshot(provider: id.rawValue) }
+    }
+
+    /// Fetch a single provider by ID (called by the per-provider polling loop).
+    /// Internal rather than private so the state machine can be tested.
+    func fetchProvider(_ id: ProviderId) async {
         // A poll loop already running when demo mode turns on keeps ticking. Its
         // real numbers would hit the notification evaluator and fire "ready again"
         // alerts against slammed demo values, so demo mode skips live fetches here.
         guard !demoModeEnabled else { return }
         guard let provider = providers[id] else { return }
+        clearPassedResets()
         let currentState = providerStates[id] ?? .empty
         if currentState.connection.isConnected {
             providerStates[id] = ProviderState(
@@ -1026,9 +1228,15 @@ final class UsageViewModel {
                 isLoading: true
             )
         }
-        let newState = await fetchSingleProvider(
+        var newState = await fetchSingleProvider(
             id: id, provider: provider, currentState: currentState
         )
+        // Just (re)connected with no numbers: fetch them now rather than leaving the tab
+        // empty until the next poll. Cheap for Claude, which reuses the reading its
+        // connection check just made (audit A8).
+        if !currentState.connection.isConnected, newState.connection.isConnected, newState.usage == nil {
+            newState = await fetchSingleProvider(id: id, provider: provider, currentState: newState)
+        }
         applyFetched(newState, id: id, startedFrom: currentState)
         pushToWidgets()
     }
@@ -1042,6 +1250,7 @@ final class UsageViewModel {
     /// minute, and reloading widget timelines that often would burn WidgetKit's budget.
     func refreshBridgeProviders() async {
         guard !demoModeEnabled, pollingStarted else { return }
+        clearPassedResets()
         var changed = false
         for id in await bridgeFedProviderIds() {
             guard let provider = providers[id] else { continue }
@@ -1077,6 +1286,7 @@ final class UsageViewModel {
 
     /// Fetch all providers concurrently (used by manual refresh)
     private func fetchAllProviders() async {
+        clearPassedResets()
         for (id, _) in providerPairs {
             let currentState = providerStates[id] ?? .empty
             if currentState.connection.isConnected {
@@ -1148,6 +1358,19 @@ final class UsageViewModel {
 
     // MARK: - Widget Push
 
+    /// Set once the first detection pass has finished: from then on an empty provider
+    /// list is the real answer, not startup noise.
+    @ObservationIgnored private var hasDetected = false
+
+    /// An empty write before detection would blank the widgets for nothing. After it,
+    /// an empty list must be written — every provider hidden, or the only one signed
+    /// out — or the widgets keep showing the old numbers forever (audit B2-3). A
+    /// visible provider needing re-auth also forces the write, so its frozen numbers
+    /// stop looking live.
+    nonisolated static func shouldWriteWidgets(entryCount: Int, needsReauth: Bool, detectionDone: Bool) -> Bool {
+        entryCount > 0 || needsReauth || detectionDone
+    }
+
     /// Push current usage data to the shared App Group store for WidgetKit.
     /// Uses visibleProviders so the widget respects the user's sort order and hidden providers.
     private func pushToWidgets() {
@@ -1155,11 +1378,11 @@ final class UsageViewModel {
             guard let usage = providerStates[id]?.usage else { return nil }
             return (id, usage)
         }
-        // An empty write is normally startup noise that would blank the widgets, but when
-        // a visible provider needs re-auth its frozen numbers must not keep looking live.
         let needsReauth = visibleProviders.contains { needsReauthorization(providerStates[$0]?.connection) }
-        guard !entries.isEmpty || needsReauth else { return }
-        WidgetDataStore.write(providers: entries)
+        guard Self.shouldWriteWidgets(entryCount: entries.count, needsReauth: needsReauth,
+                                      detectionDone: hasDetected) else { return }
+        let syncedAt = providerStates.compactMapValues(\.lastSynced)
+        WidgetDataStore.write(providers: entries, syncedAt: syncedAt)
     }
 
     private func fetchSingleProvider(
@@ -1201,7 +1424,9 @@ final class UsageViewModel {
             // "native" snapshot — it would loop (and the extension would show the Mac's
             // echo as if the Mac had measured it). Only the Mac's own reads are exported.
             if let exporter = macSideStateExporter {
-                if await Self.isBridgeSourced(provider) {
+                // A hidden provider isn't shown in the extension either (audit C4).
+                let bridgeSourced = await Self.isBridgeSourced(provider)
+                if hiddenProviders.contains(id) || bridgeSourced {
                     await exporter.clearNativeSnapshot(provider: id.rawValue)
                 } else {
                     let bridgeSnap = makeBridgeSnapshot(from: snapshot, provider: id)
@@ -1229,11 +1454,12 @@ final class UsageViewModel {
                     isLoading: false
                 )
             }
-            // ElevenLabs / web pools: key removed, or the extension's reading expired — same re-derive.
-            if id == .claude || id == .elevenlabs || provider is WebCompanionProvider,
-               case .notAuthenticated = error {
-                // Token disappeared (signed out / item removed): re-derive the real
-                // state (.installedNoAuth / .notInstalled) instead of staying "connected".
+            // The credential is gone (signed out, key or PAT deleted, the extension's reading
+            // expired) or, for Copilot, the account has no access: re-derive the real state
+            // (.installedNoAuth / .notInstalled) instead of staying "connected" over frozen
+            // numbers. Applies to every provider: Runway, Stability and Copilot used to
+            // stay connected until relaunch after a Disconnect (audit M3-2).
+            if case .notAuthenticated = error {
                 return ProviderState(
                     connection: await provider.checkConnection(),
                     usage: nil,
@@ -1251,9 +1477,10 @@ final class UsageViewModel {
                     isLoading: false
                 )
             }
+            // The old numbers stay (marked by `error`), minus any window that has reset.
             return ProviderState(
                 connection: currentState.connection,
-                usage: currentState.usage,
+                usage: Self.usageClearingPassedResets(currentState.usage, for: id, readAt: currentState.lastSynced),
                 error: error,
                 lastSynced: currentState.lastSynced,
                 isLoading: false
@@ -1261,7 +1488,7 @@ final class UsageViewModel {
         } catch {
             return ProviderState(
                 connection: currentState.connection,
-                usage: currentState.usage,
+                usage: Self.usageClearingPassedResets(currentState.usage, for: id, readAt: currentState.lastSynced),
                 error: .unexpectedError(underlying: error),
                 lastSynced: currentState.lastSynced,
                 isLoading: false
@@ -1279,6 +1506,22 @@ final class UsageViewModel {
     }
 
     // MARK: - Demo Data
+
+    /// Demo mode marked every provider connected with fixture numbers. Turning it off
+    /// starts again from the real cache and real detection (as at launch), so a provider
+    /// the user doesn't have can't stay "connected" with demo numbers (audit A13).
+    private func leaveDemoMode() {
+        seedStatesFromCache()
+        guard pollingStarted else {
+            // Demo mode was on at launch, so live polling never started.
+            startPolling()
+            return
+        }
+        Task {
+            await detectProviders()
+            await fetchAllProviders()
+        }
+    }
 
     /// Injects fixture snapshots for every known provider and writes them to
     /// the shared widget store so the menu-bar rings and widgets also reflect

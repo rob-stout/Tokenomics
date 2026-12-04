@@ -43,7 +43,7 @@ actor CopilotProvider: UsageProvider {
 
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
-        guard let token = readToken(gh: await ghExecutable()) else {
+        guard let token = await readToken(gh: await ghExecutable()) else {
             if isGitHubCLIInstalled() { return .installedNoAuth }
             return .notInstalled
         }
@@ -54,13 +54,23 @@ actor CopilotProvider: UsageProvider {
             return .connected(plan: plan)
         } catch {
             Self.log.warning("Copilot connection check failed: \(error.localizedDescription)")
-            // Token exists but Copilot isn't enabled for this account
-            return .installedNoAuth
+            return Self.connectionState(after: error)
+        }
+    }
+
+    /// 403/404 mean the token works but this account has no Copilot; a 401 is an
+    /// expired gh token; anything else is transient (see `ConnectionVerdict`).
+    nonisolated static func connectionState(after error: Error) -> ProviderConnectionState {
+        ConnectionVerdict.state(after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .copilot)) { appError in
+            switch appError {
+            case .notAuthenticated, .httpError(statusCode: 404): return true
+            default: return false
+            }
         }
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        guard let token = readToken(gh: await ghExecutable()) else {
+        guard let token = await readToken(gh: await ghExecutable()) else {
             throw AppError.notAuthenticated
         }
 
@@ -71,35 +81,18 @@ actor CopilotProvider: UsageProvider {
     // MARK: - Token Reading
 
     /// Read token via `gh auth token` (gh stores tokens in the system keyring)
-    private func readToken(gh: URL?) -> String? {
+    private func readToken(gh: URL?) async -> String? {
         // Check for a manually-saved PAT first (legacy fallback)
         if let pat = CopilotKeychainService.readPAT() {
             return pat
         }
 
-        guard let gh else { return nil }
-
-        let process = Process()
-        process.executableURL = gh
-        process.arguments = ["auth", "token"]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return nil }
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let token = String(data: data, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return (token?.isEmpty == false) ? token : nil
-        } catch {
-            Self.log.error("gh auth token subprocess failed: \(error.localizedDescription)")
-            return nil
-        }
+        guard let gh,
+              let result = await TimedProcess.run(gh, arguments: ["auth", "token"]),
+              result.status == 0 else { return nil }
+        let token = String(data: result.output, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (token?.isEmpty == false) ? token : nil
     }
 
     private func isGitHubCLIInstalled() -> Bool {
@@ -117,6 +110,8 @@ actor CopilotProvider: UsageProvider {
         var request = URLRequest(url: URL(string: "https://api.github.com/copilot_internal/user")!)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("token \(token)", forHTTPHeaderField: "Authorization")
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateResponse(response)
@@ -206,9 +201,7 @@ actor CopilotProvider: UsageProvider {
         // Parse reset date
         let resetsAt: Date
         if let resetStr = info.limitedUserResetDate {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            resetsAt = formatter.date(from: resetStr) ?? Date.distantFuture
+            resetsAt = CopilotUserInfo.parseResetDate(resetStr) ?? Date.distantFuture
         } else if let paidReset = info.paidResetDate {
             resetsAt = paidReset
         } else {
@@ -444,12 +437,25 @@ struct CopilotUserInfo: Decodable {
     /// date part matters, and it is a UTC date.
     var paidResetDate: Date? {
         guard let raw = quotaResetDateUTC ?? quotaResetDate else { return nil }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter.date(from: String(raw.prefix(10)))
+        return Self.parseResetDate(raw)
     }
+
+    /// "2026-12-01" (or the date part of a timestamp) as a UTC date. The formatter is
+    /// pinned to the Gregorian calendar and POSIX locale: with the user's calendar a
+    /// Buddhist or Japanese setting read the year as 1483 or 4044. (Free and paid
+    /// reset dates both go through here.)
+    static func parseResetDate(_ raw: String) -> Date? {
+        resetDateFormatter.date(from: String(raw.prefix(10)))
+    }
+
+    static let resetDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
     struct Quotas: Decodable {
         let chat: Int?
