@@ -122,3 +122,80 @@ final class ClaudeInstallGateTests: XCTestCase {
         XCTAssertEqual(ClaudeConnector.requiringBinary(.connected(plan: "Max"), binaryPresent: { false }), .connected(plan: "Max"))
     }
 }
+
+/// Installs run as hidden processes too. They used to block the runner until they
+/// ended, so Cancel did nothing, and a cancel then looked like a failed install.
+final class GuidedInstallCancelTests: XCTestCase {
+
+    private var scriptDirectory: URL!
+
+    override func setUpWithError() throws {
+        scriptDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("install-stub-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: scriptDirectory, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: scriptDirectory)
+    }
+
+    /// A stand-in for `brew`: `installViaHomebrew` runs it as `<script> install <formula>`.
+    private func stubInstaller(_ body: String) throws -> URL {
+        let url = scriptDirectory.appendingPathComponent("brew")
+        try "#!/bin/sh\n\(body)\n".write(to: url, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
+        return url
+    }
+
+    private static func collect(_ events: AsyncStream<InstallEvent>) async -> [InstallEvent] {
+        var all: [InstallEvent] = []
+        for await event in events { all.append(event) }
+        return all
+    }
+
+    func testCancelDuringAnInstallStopsItQuicklyWithoutAFailure() async throws {
+        let runner = GuidedInstallRunner()
+        let brew = try stubInstaller("echo starting; sleep 30; echo done")
+        let events = try await runner.installViaHomebrew(brewPath: brew, formula: "node")
+
+        let collector = Task { await Self.collect(events) }
+        try await Task.sleep(for: .milliseconds(400))
+
+        let cancelStarted = Date()
+        await runner.cancel()
+        XCTAssertLessThan(Date().timeIntervalSince(cancelStarted), 1, "cancel() waited for the install")
+
+        let all = await collector.value
+        XCTAssertLessThan(Date().timeIntervalSince(cancelStarted), 5)
+        for event in all {
+            switch event {
+            case .failed(let reason): XCTFail("cancel reported as failure: \(reason)")
+            case .completed: XCTFail("cancelled install reported as completed")
+            case .progress, .log: break
+            }
+        }
+    }
+
+    func testAFailingInstallStillReportsWhy() async throws {
+        let runner = GuidedInstallRunner()
+        let brew = try stubInstaller("""
+        echo 'npm error code E404' >&2
+        echo 'npm error 404 Not Found - GET https://registry.npmjs.org/nope' >&2
+        echo 'npm error A complete log of this run can be found in: /tmp/x.log' >&2
+        exit 1
+        """)
+        let all = await Self.collect(try await runner.installViaHomebrew(brewPath: brew, formula: "x"))
+
+        guard case .failed(let reason) = all.last else { return XCTFail("expected .failed, got \(all)") }
+        XCTAssertFalse(reason.isEmpty)
+    }
+
+    func testASuccessfulInstallCompletes() async throws {
+        let runner = GuidedInstallRunner()
+        let brew = try stubInstaller("echo \"$1 $2\"")
+        let all = await Self.collect(try await runner.installViaHomebrew(brewPath: brew, formula: "gh"))
+
+        guard case .completed = all.last else { return XCTFail("expected .completed, got \(all)") }
+        XCTAssertTrue(all.contains { if case .log("install gh") = $0 { return true }; return false })
+    }
+}

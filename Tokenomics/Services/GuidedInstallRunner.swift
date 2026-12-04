@@ -92,6 +92,11 @@ actor GuidedInstallRunner {
     /// The currently-running process, if any. Stored so `cancel()` can terminate it.
     private var runningProcess: Process?
 
+    /// Processes stopped by `cancel()`. An install that ends because the user
+    /// cancelled finishes its stream quietly instead of reporting `.failed`, which
+    /// connectors would show as an error screen.
+    private var cancelledProcesses: Set<ObjectIdentifier> = []
+
     // MARK: - Cancel
 
     /// Terminates the running process, if any. Safe to call multiple times.
@@ -100,8 +105,31 @@ actor GuidedInstallRunner {
         terminalWaitTask = nil
         guard let process = runningProcess, process.isRunning else { return }
         Self.log.info("[GuidedInstallRunner] Cancelling process \(process.processIdentifier)")
-        process.terminate()
+        cancelledProcesses.insert(ObjectIdentifier(process))
+        Self.terminateProcessGroup(of: process)
         runningProcess = nil
+    }
+
+    /// Whether `cancel()` stopped `process`; forgets it either way.
+    private func wasCancelled(_ process: Process) -> Bool {
+        cancelledProcesses.remove(ObjectIdentifier(process)) != nil
+    }
+
+    /// Stops `process` and everything it started.
+    ///
+    /// **Why the group:** installs are trees — `bash` running `curl | bash`, npm's
+    /// node running install scripts, brew running curl. `terminate()` only reaches
+    /// the top one; the children kept running (still downloading) and kept the
+    /// output pipes open, so the cancelled install's stream didn't end until they
+    /// did. `Process` starts each child as its own process-group leader, so
+    /// signalling the group reaches the whole tree and nothing of the app's.
+    private static func terminateProcessGroup(of process: Process) {
+        let pid = process.processIdentifier
+        if pid > 0, getpgid(pid) == pid {
+            kill(-pid, SIGTERM)
+        } else {
+            process.terminate()
+        }
     }
 
     // MARK: - Generic command runner
@@ -217,68 +245,15 @@ actor GuidedInstallRunner {
         extraEnv: [String: String],
         continuation: AsyncStream<InstallEvent>.Continuation
     ) async throws {
-        let process = Process()
-        self.runningProcess = process
-
-        process.executableURL = npmPath
-        process.arguments = [
-            "install",
-            "--global",
-            "--no-fund",
-            "--no-audit",
-            package
-        ]
-        process.environment = Self.environment(for: .install, executable: npmPath, extra: extraEnv)
-        process.currentDirectoryURL = Self.preparedWorkingDirectory()
-        process.standardInput = Pipe()  // stdin closed — npm should not prompt
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        continuation.yield(.progress(nil))   // indeterminate — npm has no machine-readable progress
-
-        try process.run()
-        Self.log.info("[GuidedInstallRunner] npm install \(package) started (pid=\(process.processIdentifier))")
-
-        // Detached so stderr drains while this actor blocks reading stdout below.
-        // An actor-inherited Task couldn't start until the actor suspends, so a
-        // chatty install that filled the ~64KB stderr pipe would deadlock.
-        let stderrTask = Task.detached { () -> [String] in
-            let data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            guard let text = String(data: data, encoding: .utf8) else { return [] }
-            let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
-            for line in lines { continuation.yield(.log("[npm stderr] \(line)")) }
-            return lines
-        }
-
-        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        if let text = String(data: stdoutData, encoding: .utf8) {
-            for line in text.components(separatedBy: .newlines) where !line.isEmpty {
-                continuation.yield(.log(line))
-            }
-        }
-
-        process.waitUntilExit()
-        let stderrLines = await stderrTask.value
-        self.runningProcess = nil
-
-        let exitCode = process.terminationStatus
-        if exitCode == 0 {
-            Self.log.info("[GuidedInstallRunner] npm install \(package) succeeded")
-            continuation.yield(.completed)
-        } else {
-            let lastStderr = stderrLines.last ?? "npm exited with code \(exitCode)"
-            Self.log.error("[GuidedInstallRunner] npm install \(package) failed (exit=\(exitCode)): \(lastStderr)")
-            // Surface EACCES as a typed failure token so connectors can classify it.
-            if let eacces = extractEACCESPath(from: stderrLines) {
-                continuation.yield(.failed("EACCES:\(eacces)"))
-            } else {
-                continuation.yield(.failed(lastStderr))
-            }
-        }
-        continuation.finish()
+        // stdin is closed and npm has no machine-readable progress, so the shared
+        // install runner (indeterminate progress, exit → completed/failed) fits as is.
+        try await runInstallProcess(
+            executable: npmPath,
+            args: ["install", "--global", "--no-fund", "--no-audit", package],
+            label: "npm install \(package)",
+            extraEnv: extraEnv,
+            continuation: continuation
+        )
     }
 
     // MARK: - Homebrew formula/cask install
@@ -416,11 +391,15 @@ actor GuidedInstallRunner {
     }
 
     /// Runs an install command as a hidden subprocess and maps its exit to
-    /// `.completed` / `.failed`. Shared by brew and the Claude native installer.
+    /// `.completed` / `.failed`. Shared by npm, brew and the Claude native installer.
+    ///
+    /// If `cancel()` stopped it, the stream just finishes: the user asked for that,
+    /// and `.failed` would put an error screen in front of them.
     private func runInstallProcess(
         executable: URL,
         args: [String],
         label: String,
+        extraEnv: [String: String]? = nil,
         continuation: AsyncStream<InstallEvent>.Continuation
     ) async throws {
         let process = Process()
@@ -428,57 +407,74 @@ actor GuidedInstallRunner {
 
         process.executableURL = executable
         process.arguments = args
-        process.environment = Self.environment(for: .install, executable: executable, extra: nil)
+        process.environment = Self.environment(for: .install, executable: executable, extra: extraEnv)
         process.currentDirectoryURL = Self.preparedWorkingDirectory()
-        process.standardInput = Pipe()
+        process.standardInput = Pipe()  // closed: nobody can answer an install's questions
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
+        // Same reason as `runProcess`: waiting with `waitUntilExit()` held the actor
+        // for the whole install, so `cancel()` queued behind it and Cancel did nothing.
+        let exitSignal = Self.exitSignal(for: process)
+
         continuation.yield(.progress(nil))
 
         try process.run()
         Self.log.info("[GuidedInstallRunner] \(label) started (pid=\(process.processIdentifier))")
 
-        // Detached so stderr drains while this actor blocks reading stdout below.
-        // An actor-inherited Task couldn't start until the actor suspends, so a
-        // chatty install that filled the ~64KB stderr pipe would deadlock.
-        let stderrTask = Task.detached { () -> [String] in
-            let data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            guard let text = String(data: data, encoding: .utf8) else { return [] }
-            let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
-            for line in lines { continuation.yield(.log("[stderr] \(line)")) }
-            return lines
-        }
-
-        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        if let text = String(data: stdoutData, encoding: .utf8) {
-            for line in text.components(separatedBy: .newlines) where !line.isEmpty {
+        let stdoutTask = Task.detached {
+            await self.streamLines(from: stdoutPipe.fileHandleForReading) { line in
                 continuation.yield(.log(line))
             }
         }
+        let stderrTask = Task.detached {
+            await self.streamLines(from: stderrPipe.fileHandleForReading, keepingLines: true) { line in
+                continuation.yield(.log("[stderr] \(line)"))
+            }
+        }
 
-        process.waitUntilExit()
+        for await _ in exitSignal {}
+        if self.runningProcess === process { self.runningProcess = nil }
+
+        // Not waiting for the output readers here: a child forked at the instant
+        // of the group signal can escape it and hold the pipes open until it ends.
+        if wasCancelled(process) {
+            Self.log.info("[GuidedInstallRunner] \(label) cancelled by the user")
+            continuation.finish()
+            return
+        }
+        _ = await stdoutTask.value
         let stderrLines = await stderrTask.value
-        self.runningProcess = nil
 
         let exitCode = process.terminationStatus
-        if exitCode == 0 {
+        if process.terminationReason == .exit, exitCode == 0 {
             Self.log.info("[GuidedInstallRunner] \(label) succeeded")
             continuation.yield(.completed)
         } else {
-            let lastStderr = stderrLines.last ?? "\(label) exited with code \(exitCode)"
-            Self.log.error("[GuidedInstallRunner] \(label) failed (exit=\(exitCode)): \(lastStderr)")
+            let reason = stderrLines.last ?? "\(label) exited with code \(exitCode)"
+            Self.log.error("[GuidedInstallRunner] \(label) failed (exit=\(exitCode)): \(stderrLines.last ?? "")")
             // Surface EACCES as a typed failure token so connectors can classify it.
             if let eacces = extractEACCESPath(from: stderrLines) {
                 continuation.yield(.failed("EACCES:\(eacces)"))
             } else {
-                continuation.yield(.failed(lastStderr))
+                continuation.yield(.failed(reason))
             }
         }
         continuation.finish()
+    }
+
+    /// A stream that ends when `process` exits. Set it up before `run()` so a
+    /// process that exits instantly can't be missed.
+    private static func exitSignal(for process: Process) -> AsyncStream<Void> {
+        let (signal, continuation) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in
+            continuation.yield()
+            continuation.finish()
+        }
+        return signal
     }
 
     // MARK: - Homebrew itself
@@ -657,11 +653,7 @@ actor GuidedInstallRunner {
         // Wait for exit without blocking the actor. `waitUntilExit()` would hold the
         // actor for the process's whole life, so `cancel()` couldn't run until a
         // long-lived CLI (the interactive `gemini`) exited on its own — i.e. never.
-        let (exitSignal, exitContinuation) = AsyncStream<Void>.makeStream()
-        process.terminationHandler = { _ in
-            exitContinuation.yield()
-            exitContinuation.finish()
-        }
+        let exitSignal = Self.exitSignal(for: process)
 
         try process.run()
         Self.log.info("[GuidedInstallRunner] \(executable.lastPathComponent) \(args.joined(separator: " ")) (pid=\(process.processIdentifier))")
@@ -690,8 +682,11 @@ actor GuidedInstallRunner {
         }
 
         for await _ in exitSignal {}
-        _ = await stdoutTask.result
-        _ = await stderrTask.result
+        // After a cancel, don't wait for output a stray child might keep open.
+        if !wasCancelled(process) {
+            _ = await stdoutTask.result
+            _ = await stderrTask.result
+        }
         // A relaunch may already have replaced this with a newer process; keep that one.
         if self.runningProcess === process { self.runningProcess = nil }
 
@@ -802,19 +797,29 @@ actor GuidedInstallRunner {
     /// A question the CLI is waiting on is delivered too, even without a line
     /// break: gemini prints "Do you want to continue? [Y/n]: " and blocks on stdin,
     /// so a newline-only reader never saw it and the browser never opened.
+    ///
+    /// With `keepingLines`, also returns every line, for failure classification.
+    @discardableResult
     nonisolated private func streamLines(
         from handle: FileHandle,
+        keepingLines: Bool = false,
         handler: @Sendable (String) -> Void
-    ) async {
+    ) async -> [String] {
         var splitter = OutputLineSplitter()
+        var kept: [String] = []
+        func deliver(_ line: String) {
+            handler(line)
+            if keepingLines { kept.append(line) }
+        }
         do {
             for try await byte in handle.bytes {
-                if let line = splitter.append(byte) { handler(line) }
+                if let line = splitter.append(byte) { deliver(line) }
             }
-            if let rest = splitter.finish() { handler(rest) }
+            if let rest = splitter.finish() { deliver(rest) }
         } catch {
             Self.log.error("[GuidedInstallRunner] output stream ended with error: \(error.localizedDescription)")
         }
+        return kept
     }
 
     // MARK: - EACCES classification helper
