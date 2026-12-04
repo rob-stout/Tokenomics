@@ -157,6 +157,11 @@ actor GuidedInstallRunner {
 
         let stdinPipe = Pipe()
         let stdinHandle = stdinPipe.fileHandleForWriting
+        // Writing to a pipe whose reader is gone raises SIGPIPE, which kills the
+        // whole app — not an error `try?` can catch. It happens whenever an answer
+        // ("y") races the CLI exiting or being cancelled. With this flag the write
+        // fails with EPIPE instead, which the `try?` below absorbs.
+        _ = fcntl(stdinHandle.fileDescriptor, F_SETNOSIGPIPE, 1)
 
         let stream = AsyncStream<RunEvent> { [weak self] continuation in
             guard let self else {

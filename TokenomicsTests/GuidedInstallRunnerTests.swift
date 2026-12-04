@@ -84,6 +84,15 @@ final class GuidedInstallRunnerTests: XCTestCase {
             XCTAssertLessThan(Date().timeIntervalSince(started), 5)
         }
     }
+    /// Answering a CLI that already exited used to kill the app with SIGPIPE
+    /// (the test host crashed with "signal pipe" before the fix).
+    func testAnsweringACommandThatAlreadyExitedDoesNotCrash() async throws {
+        let runner = GuidedInstallRunner()
+        let handle = try await runner.runCommand(executable: URL(fileURLWithPath: "/usr/bin/true"), args: [])
+        for await _ in handle.events {}
+
+        for _ in 0..<3 { handle.writeStdin("y\n") }
+    }
 }
 
 final class OutputLineSplitterTests: XCTestCase {
