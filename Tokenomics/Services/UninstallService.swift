@@ -60,13 +60,22 @@ struct UninstallService: Sendable {
 
     // MARK: - Login item
 
+    /// Only unregisters when there's something registered: unregistering a login
+    /// item that was never turned on fails with an error that means nothing.
     private static func unregisterLoginItem() {
-        do {
-            try SMAppService.mainApp.unregister()
-            log.info("Unregistered login item")
-        } catch {
-            // Already-unregistered or user-denied — nothing actionable.
-            log.error("Login-item unregister failed: \(error.localizedDescription)")
+        let service = SMAppService.mainApp
+        switch service.status {
+        case .enabled, .requiresApproval:
+            do {
+                try service.unregister()
+                log.info("Unregistered login item")
+            } catch {
+                log.error("Login-item unregister failed: \(error.localizedDescription)")
+            }
+        case .notRegistered, .notFound:
+            log.info("No login item to unregister")
+        @unknown default:
+            log.info("Unknown login-item status; leaving it alone")
         }
     }
 
@@ -94,7 +103,10 @@ struct UninstallService: Sendable {
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service
             ]
-            SecItemDelete(query as CFDictionary) // errSecItemNotFound is fine
+            let status = SecItemDelete(query as CFDictionary)
+            if status != errSecSuccess && status != errSecItemNotFound {
+                log.error("Keychain delete failed for \(service): OSStatus \(status)")
+            }
         }
         log.info("Removed Tokenomics-owned Keychain items")
     }
@@ -105,7 +117,14 @@ struct UninstallService: Sendable {
 
     /// Everything on disk Tokenomics created, other than the browser manifests.
     ///
-    /// Not listed: the preferences file. Deleting it under `cfprefsd`
+    /// Not listed: `~/Library/Containers/com.robstout.tokenomics.widgets`, the
+    /// widget extension's sandbox. macOS (Sonoma and later) protects every app's
+    /// container from other apps, so removing it fails with "Operation not
+    /// permitted", and touching it can even raise a "would like to access data
+    /// from other apps" prompt mid-uninstall. macOS never removes containers
+    /// itself either; it holds only the widget's own system bookkeeping.
+    ///
+    /// Not listed either: the preferences file. Deleting it under `cfprefsd`
     /// doesn't erase the settings (they're cached and written back); see
     /// `removePreferences()`.
     var supportFilePaths: [URL] {
@@ -113,7 +132,6 @@ struct UninstallService: Sendable {
             library.appendingPathComponent("Caches/com.robstout.tokenomics"),
             // Only exists if an early sandboxed build ran; the current app isn't sandboxed.
             library.appendingPathComponent("Containers/com.robstout.tokenomics"),
-            library.appendingPathComponent("Containers/com.robstout.tokenomics.widgets"),
             library.appendingPathComponent("Group Containers/group.com.robstout.tokenomics"),
             library.appendingPathComponent("HTTPStorages/com.robstout.tokenomics"),
             library.appendingPathComponent("Application Support/Tokenomics"),

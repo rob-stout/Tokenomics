@@ -109,7 +109,6 @@ final class UninstallServiceFileTests: XCTestCase {
         let removed = [
             "Library/Caches/com.robstout.tokenomics/org.sparkle-project.Sparkle/x",
             "Library/Containers/com.robstout.tokenomics/Data/x",
-            "Library/Containers/com.robstout.tokenomics.widgets/Data/x",
             "Library/Group Containers/group.com.robstout.tokenomics/mac-side.json",
             "Library/HTTPStorages/com.robstout.tokenomics/httpstorages.sqlite",
             "Library/Application Support/Tokenomics/Bridge/ext-side.json",
@@ -130,6 +129,8 @@ final class UninstallServiceFileTests: XCTestCase {
             "Library/Caches/com.robstout.cortex/x",
             "Library/HTTPStorages/com.robstout.cortex.binarycookies",
             "Library/Preferences/com.robstout.cortex.plist",
+            // macOS protects this one; trying to remove it fails or prompts.
+            "Library/Containers/com.robstout.tokenomics.widgets/Data/x",
         ]
         for path in removed + kept { try make(path) }
 
