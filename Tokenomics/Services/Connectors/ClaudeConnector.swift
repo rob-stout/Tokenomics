@@ -119,6 +119,9 @@ actor ClaudeConnector: ProviderConnector {
         if let failure = failedState {
             return .failed(failure)
         }
+        // A poll can be mid-check when the user cancels; what it then learns
+        // belongs to the flow they left and must not start anything.
+        let generation = flowGeneration
 
         switch activePhase {
         case .lookingForSkippedTool, .checkingVersion:
@@ -142,6 +145,7 @@ actor ClaudeConnector: ProviderConnector {
         case .awaitingExternalAuth:
             // Peek at the provider — credentials may have just appeared.
             let state = await provider.checkConnection()
+            guard generation == flowGeneration else { return .detecting }
             guard case .awaitingExternalAuth = activePhase else { return await currentStep() }
             if case .connected(let plan) = state {
                 activePhase = .none
@@ -165,6 +169,7 @@ actor ClaudeConnector: ProviderConnector {
 
         // No active phase — delegate to provider for terminal states.
         let state = Self.requiringBinary(await provider.checkConnection(), binaryPresent: { claudeURL() != nil })
+        guard generation == flowGeneration else { return .detecting }
         // Reentrancy: a tap (skip, install) may have moved the phase while we awaited;
         // answer for the new phase instead of overwriting it with a stale verdict.
         guard case .none = activePhase, failedState == nil else { return await currentStep() }
@@ -190,7 +195,7 @@ actor ClaudeConnector: ProviderConnector {
             // poll tick (or `.previewingSignIn` if the binary turns up after all).
             if !didStartDetection {
                 didStartDetection = true
-                Task { await self.startPrerequisiteChain() }
+                Task { await self.startPrerequisiteChainFromPoll(generation: generation) }
             }
             return .detecting
         case .installedNoAuth, .authExpired:
@@ -225,6 +230,7 @@ actor ClaudeConnector: ProviderConnector {
     }
 
     func performPrimaryAction() async {
+        let generation = flowGeneration
         switch activePhase {
         case .awaitingExternalAuth:
             // "Open Terminal again" — the window was closed, or macOS's permission
@@ -238,7 +244,9 @@ actor ClaudeConnector: ProviderConnector {
         }
 
         let state = Self.requiringBinary(await provider.checkConnection(), binaryPresent: { claudeURL() != nil })
-        guard case .none = activePhase else { return }
+        // The check can take seconds; a Back or Cancel meanwhile means the user
+        // has left, so don't move on to the install or sign-in screens.
+        guard generation == flowGeneration, case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -331,8 +339,11 @@ actor ClaudeConnector: ProviderConnector {
     private func openTerminalAndAwaitAuth() async {
         let generation = flowGeneration
         activePhase = .openingTerminal
-        guard let command = await signInCommand() else {
-            guard generation == flowGeneration else { return }
+        let command = await signInCommand()
+        // Reading the version can take seconds; a Back or Cancel meanwhile means
+        // Terminal must not open.
+        guard generation == flowGeneration else { return }
+        guard let command else {
             activePhase = .none
             failedState = .prerequisiteNotFound("Claude Code")
             return
@@ -399,6 +410,13 @@ actor ClaudeConnector: ProviderConnector {
             return
         }
         await enterSignInPreview()
+    }
+
+    /// Started by a poll, so the user may have cancelled, or a tap may have
+    /// started the flow, by the time it runs.
+    private func startPrerequisiteChainFromPoll(generation: Int) async {
+        guard generation == flowGeneration, case .none = activePhase, failedState == nil else { return }
+        await startPrerequisiteChain()
     }
 
     private func claudeURL() -> URL? { foundClaude ?? system.claudePath() }

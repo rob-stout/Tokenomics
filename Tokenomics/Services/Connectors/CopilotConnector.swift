@@ -114,6 +114,9 @@ actor CopilotConnector: ProviderConnector {
 
     func currentStep() async -> ConnectorStep {
         if let failure = failedState { return .failed(failure) }
+        // A poll can be mid-check when the user cancels; what it then learns
+        // belongs to the flow they left and must not start anything.
+        let generation = flowGeneration
 
         switch activePhase {
         case .lookingForSkippedTool:
@@ -134,6 +137,7 @@ actor CopilotConnector: ProviderConnector {
         case .startingSignIn, .awaitingOAuth:
             // Peek at the provider — the gh token may have just appeared.
             let state = await provider.checkConnection()
+            guard generation == flowGeneration else { return .detecting }
             if case .connected(let plan) = state {
                 activePhase = .none
                 signInURL = nil
@@ -149,6 +153,7 @@ actor CopilotConnector: ProviderConnector {
 
         // No active phase — delegate to provider for terminal states.
         let state = requiringBinary(await provider.checkConnection())
+        guard generation == flowGeneration else { return .detecting }
         guard case .none = activePhase, failedState == nil else { return await currentStep() }
         switch state {
         case .connected(let plan):
@@ -160,7 +165,7 @@ actor CopilotConnector: ProviderConnector {
             // does nothing once a phase is set, and a latch left on by an earlier
             // check would leave this screen checking forever.
             didStartDetection = true
-            Task { await self.startInstallChainFromDetection() }
+            Task { await self.startInstallChainFromDetection(generation: generation) }
             return .detecting
         case .notInstalled, .installedNoAuth, .authExpired, .needsKeychainAccess:
             // Show "Checking your Mac" interstitial once before the
@@ -177,6 +182,7 @@ actor CopilotConnector: ProviderConnector {
     }
 
     func performPrimaryAction() async {
+        let generation = flowGeneration
         switch activePhase {
         case .awaitingOAuth:
             // "Reopen browser": same page, same code, while that login is still waiting.
@@ -200,7 +206,9 @@ actor CopilotConnector: ProviderConnector {
         }
 
         let state = requiringBinary(await provider.checkConnection())
-        guard case .none = activePhase else { return }
+        // The check can take seconds; a Back or Cancel meanwhile means the user
+        // has left, and `gh auth login` must not start (it opens the browser).
+        guard generation == flowGeneration, case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -288,8 +296,8 @@ actor CopilotConnector: ProviderConnector {
     /// Started by a poll, so the user may have moved on (Cancel, a tap) by the
     /// time it runs. Only asks what to install; with `gh` present the sign-in
     /// waits for the user's tap.
-    private func startInstallChainFromDetection() async {
-        guard case .none = activePhase, failedState == nil, ghURL() == nil else { return }
+    private func startInstallChainFromDetection(generation: Int) async {
+        guard generation == flowGeneration, case .none = activePhase, failedState == nil, ghURL() == nil else { return }
         await startPrerequisiteChain()
     }
 
@@ -463,8 +471,9 @@ actor CopilotConnector: ProviderConnector {
     /// a new login then would show a second code and keep running after the flow
     /// connects.
     private func relaunchLoginUnlessConnected() async {
+        let generation = flowGeneration
         let state = await provider.checkConnection()
-        guard case .awaitingOAuth = activePhase, signInURL == nil else { return }
+        guard generation == flowGeneration, case .awaitingOAuth = activePhase, signInURL == nil else { return }
         if case .connected = state {
             activePhase = .none
             return

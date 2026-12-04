@@ -135,6 +135,9 @@ actor GeminiConnector: ProviderConnector {
 
     func currentStep() async -> ConnectorStep {
         if let failure = failedState { return .failed(failure) }
+        // A poll can be mid-check when the user cancels; what it then learns
+        // belongs to the flow they left and must not start anything.
+        let generation = flowGeneration
 
         switch activePhase {
         case .lookingForSkippedTool:
@@ -149,13 +152,16 @@ actor GeminiConnector: ProviderConnector {
             return .installing(progress: progress)
         case .startingSignIn, .awaitingUserConfirm, .awaitingOAuth:
             // Peek at the provider — oauth_creds.json may have just appeared.
-            if let finished = await finishedSignInStep() { return finished }
+            let state = await provider.checkConnection()
+            guard generation == flowGeneration else { return .detecting }
+            if let finished = await finishedSignInStep(state) { return finished }
             return signInStep()
         case .none:
             break
         }
 
         let state = requiringBinary(await provider.checkConnection())
+        guard generation == flowGeneration else { return .detecting }
         // Reentrancy: a tap may have moved the phase while we awaited.
         guard case .none = activePhase, failedState == nil else { return await currentStep() }
         switch state {
@@ -168,7 +174,7 @@ actor GeminiConnector: ProviderConnector {
             // prereq is missing first, and the case at the top returns that step.
             if !didStartDetection {
                 didStartDetection = true
-                Task { await self.startPrerequisiteChain() }
+                Task { await self.startPrerequisiteChainFromPoll(generation: generation) }
             }
             return .detecting
         case .installedNoAuth, .authExpired, .needsKeychainAccess:
@@ -189,6 +195,7 @@ actor GeminiConnector: ProviderConnector {
     }
 
     func performPrimaryAction() async {
+        let generation = flowGeneration
         switch activePhase {
         case .awaitingUserConfirm:
             // User tapped "Open browser to sign in" — answer gemini's [Y/n] prompt.
@@ -207,7 +214,9 @@ actor GeminiConnector: ProviderConnector {
         }
 
         let state = requiringBinary(await provider.checkConnection())
-        guard case .none = activePhase else { return }
+        // The check can take seconds; a Back or Cancel meanwhile means the user
+        // has left, and `gemini` must not start (it can open the browser).
+        guard generation == flowGeneration, case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -302,6 +311,13 @@ actor GeminiConnector: ProviderConnector {
             return
         }
         activePhase = .confirmingInstall(.homebrew)
+    }
+
+    /// Started by a poll, so the user may have cancelled, or a tap may have
+    /// started the flow, by the time it runs.
+    private func startPrerequisiteChainFromPoll(generation: Int) async {
+        guard generation == flowGeneration, case .none = activePhase, failedState == nil else { return }
+        await startPrerequisiteChain()
     }
 
     private func brewURL() -> URL? { foundBrew ?? system.homebrewPath() }
@@ -526,8 +542,7 @@ actor GeminiConnector: ProviderConnector {
     /// Non-nil once the sign-in has an outcome the user should see: connected, or a
     /// Google account Gemini CLI no longer accepts (otherwise the screen would keep
     /// waiting for a connection that can't happen).
-    private func finishedSignInStep() async -> ConnectorStep? {
-        let state = await provider.checkConnection()
+    private func finishedSignInStep(_ state: ProviderConnectionState) async -> ConnectorStep? {
         switch state {
         case .connected(let plan):
             await stopLogin()

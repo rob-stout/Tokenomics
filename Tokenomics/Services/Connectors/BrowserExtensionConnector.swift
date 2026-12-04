@@ -193,6 +193,10 @@ actor BrowserExtensionConnector: ProviderConnector {
 
     private var activePhase: ActivePhase = .none
 
+    /// Bumped on cancel / retry, so a tap whose browser check finishes after the
+    /// user left doesn't open the store anyway.
+    private var flowGeneration = 0
+
     /// Cached wall-clock reference so `isFresh` is always evaluated against
     /// the same "now" within a single `currentStep()` call.
     private var lastCheckedAt: Date = .distantPast
@@ -269,7 +273,9 @@ actor BrowserExtensionConnector: ProviderConnector {
             // Already polling or skipped — nothing to do.
             return
         }
+        let generation = flowGeneration
         let browser = await detectedBrowserKind()
+        guard generation == flowGeneration, activePhase == .none else { return }
         let destinationURL = browser == .safari ? Self.appStoreURL : Self.webStoreURL
         await opener.open(destinationURL)
         Self.log.info("Opened install destination for \(browser == .safari ? "Safari" : "other browser"): \(destinationURL)")
@@ -292,10 +298,12 @@ actor BrowserExtensionConnector: ProviderConnector {
     }
 
     func cancel() async {
+        flowGeneration += 1
         activePhase = .none
     }
 
     func clearFailure() async {
+        flowGeneration += 1
         activePhase = .none
     }
 
@@ -321,6 +329,8 @@ actor BrowserExtensionConnector: ProviderConnector {
             guard case .polling = activePhase else { break }
 
             let state = await webCompanion.currentState()
+            // Cancelled or skipped during the read: that state stands.
+            guard case .polling = activePhase else { break }
             if state.isFresh(within: Self.freshnessTTL) {
                 Self.log.info("Extension heartbeat received during poll loop")
                 activePhase = .none

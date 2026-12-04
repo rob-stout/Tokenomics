@@ -30,7 +30,7 @@ actor CursorConnector: ProviderConnector {
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "CursorConnector")
     private static let downloadURL = URL(string: "https://cursor.com/downloads")!
 
-    private let provider: CursorProvider
+    private let provider: any UsageProvider
 
     // MARK: - Internal state machine
 
@@ -54,9 +54,14 @@ actor CursorConnector: ProviderConnector {
     /// When set, `currentStep()` returns `.failed` until the user taps recovery.
     private var failedState: ConnectorError?
 
+    /// Bumped on cancel / retry. Checks and app launches can take a while; one
+    /// that finishes after the user left must not move the flow on.
+    private var flowGeneration = 0
+
     // MARK: - Init
 
-    init(provider: CursorProvider = CursorProvider()) {
+    /// `provider` is any `UsageProvider` so tests can control what the checks see.
+    init(provider: any UsageProvider = CursorProvider()) {
         self.provider = provider
     }
 
@@ -68,6 +73,9 @@ actor CursorConnector: ProviderConnector {
 
     func currentStep() async -> ConnectorStep {
         if let failedState { return .failed(failedState) }
+        // A poll can be mid-check when the user cancels; what it then learns
+        // belongs to the flow they left.
+        let generation = flowGeneration
 
         switch activePhase {
         case .confirmingInstall:
@@ -76,6 +84,7 @@ actor CursorConnector: ProviderConnector {
         case .waitingForBundle:
             // Peek at provider — Cursor may have just been installed and signed in.
             let state = await provider.checkConnection()
+            guard generation == flowGeneration else { return .detecting }
             switch state {
             case .connected(let plan):
                 activePhase = .none
@@ -97,6 +106,7 @@ actor CursorConnector: ProviderConnector {
 
         case .waitingForSignIn:
             let state = await provider.checkConnection()
+            guard generation == flowGeneration else { return .detecting }
             if case .connected(let plan) = state {
                 activePhase = .none
                 return .connected(plan: plan)
@@ -109,6 +119,7 @@ actor CursorConnector: ProviderConnector {
 
         // No active phase — delegate to provider.
         let state = await provider.checkConnection()
+        guard generation == flowGeneration else { return .detecting }
         switch state {
         case .connected(let plan):
             return .connected(plan: plan)
@@ -140,16 +151,21 @@ actor CursorConnector: ProviderConnector {
     }
 
     func confirmInstall() async {
+        let generation = flowGeneration
         switch activePhase {
         case .confirmingInstall:
             // Open cursor.com in the default browser.
             await openOnMain(Self.downloadURL)
+            guard generation == flowGeneration else { return }
             activePhase = .waitingForBundle
         case .confirmingSignIn:
             // Cursor is already installed — launch it directly rather than
             // sending the user to the downloads page. If it won't open, say so
             // instead of waiting for a sign-in inside an app that isn't on screen.
-            if await openCursorApp() {
+            let opened = await openCursorApp()
+            // Launching can take seconds; if the user left meanwhile, stay where they went.
+            guard generation == flowGeneration else { return }
+            if opened {
                 activePhase = .waitingForSignIn
             } else {
                 activePhase = .none
@@ -163,8 +179,11 @@ actor CursorConnector: ProviderConnector {
     /// "Already installed Cursor? Check now" / "I've signed in — check now".
     /// Answers the question the link asks instead of re-showing the same screen.
     func skipInstall() async {
+        let generation = flowGeneration
         let skippedFrom = activePhase
         let state = await provider.checkConnection()
+        // A Back or Cancel during the check means the answer is for a screen that's gone.
+        guard generation == flowGeneration else { return }
         switch (skippedFrom, state) {
         case (_, .connected):
             activePhase = .none
@@ -180,11 +199,13 @@ actor CursorConnector: ProviderConnector {
     }
 
     func cancel() async {
+        flowGeneration += 1
         activePhase = .none
         failedState = nil
     }
 
     func clearFailure() async {
+        flowGeneration += 1
         // "Install Cursor" after a failed "Already installed?" goes back to the
         // install screen it came from, not to the generic Connect button.
         if case .prerequisiteNotFound = failedState {

@@ -3,11 +3,14 @@ import XCTest
 
 // MARK: - Test doubles
 
-/// Provider whose connection state the test sets directly.
+/// Provider whose connection state the test sets directly. A test can hold every
+/// check on a gate, the way a slow network or keychain read holds the real one.
 private actor FakeProvider: UsageProvider {
     let id: ProviderId
     let pollInterval: TimeInterval = 60
     private var state: ProviderConnectionState
+    private var checkGate: Gate?
+    private(set) var checksStarted = 0
 
     init(_ id: ProviderId, state: ProviderConnectionState) {
         self.id = id
@@ -15,7 +18,12 @@ private actor FakeProvider: UsageProvider {
     }
 
     func set(_ state: ProviderConnectionState) { self.state = state }
-    func checkConnection() async -> ProviderConnectionState { state }
+    func holdChecks(on gate: Gate) { checkGate = gate }
+    func checkConnection() async -> ProviderConnectionState {
+        checksStarted += 1
+        await checkGate?.wait()
+        return state
+    }
     func fetchUsage() async throws -> ProviderUsageSnapshot { throw AppError.notAuthenticated }
 }
 
@@ -25,8 +33,11 @@ private final class SystemRecorder: @unchecked Sendable {
     private var _terminalCommands: [String] = []
     private var _openedURLs: [URL] = []
     private var _stdin: [Int: [String]] = [:]
+    private var _versionReads = 0
 
     var terminalCommands: [String] { lock.withLock { _terminalCommands } }
+    var versionReads: Int { lock.withLock { _versionReads } }
+    func recordVersionRead() { lock.withLock { _versionReads += 1 } }
     var openedURLs: [URL] { lock.withLock { _openedURLs } }
     func stdin(launch: Int) -> [String] { lock.withLock { _stdin[launch] ?? [] } }
 
@@ -155,6 +166,7 @@ private func makeSystem(
         },
         openURL: { recorder.recordURL($0) },
         toolVersion: { _ in
+            recorder.recordVersionRead()
             await versionGate?.wait()
             return claudeVersion
         },
@@ -180,6 +192,35 @@ private func eventually(
 private func confirmTitle(_ step: ConnectorStep) -> String? {
     if case .confirmingInstall(let title, _, _, _, _, _, _) = step { return title }
     return nil
+}
+
+/// Starts `action` with the provider's check held, cancels while it waits, then
+/// lets the check finish: the Back/Cancel-during-a-slow-check sequence. Returns
+/// once anything the action wrongly went on to start has had time to start.
+///
+/// The action's task is returned rather than awaited: a sign-in it wrongly
+/// launched waits on its process forever. Call `finish(_:_:)` after asserting.
+private func cancelWhileChecking<Result: Sendable>(
+    _ connector: any ProviderConnector,
+    provider: FakeProvider,
+    _ action: @escaping @Sendable () async -> Result
+) async -> Task<Result, Never> {
+    let gate = Gate()
+    await provider.holdChecks(on: gate)
+    let before = await provider.checksStarted
+    let task = Task { await action() }
+    await eventually("check started") { await provider.checksStarted > before }
+    await connector.cancel()
+    gate.open()
+    try? await Task.sleep(for: .milliseconds(200))
+    return task
+}
+
+/// Stops whatever the test's action left running, then waits for it.
+@discardableResult
+private func finish<Result: Sendable>(_ task: Task<Result, Never>, _ connector: any ProviderConnector) async -> Result {
+    await connector.cancel()
+    return await task.value
 }
 
 private let geminiPrompt = "Opening authentication page in your browser. Do you want to continue? [Y/n]: "
@@ -363,6 +404,32 @@ final class GeminiConnectorStateTests: XCTestCase {
         XCTAssertEqual(step, .failed(.missingPrerequisite("Node.js")))
     }
 
+    /// Reproduced against the real CLI: Back during the sign-in check still started
+    /// `gemini`, which kept running (and could open the browser) after the user left.
+    func testCancelDuringTheSignInCheckDoesNotStartGemini() async {
+        let (connector, runner, provider, recorder) = makeConnector(state: .installedNoAuth, installed: ["gemini"])
+        let tap = await cancelWhileChecking(connector, provider: provider) { await connector.performPrimaryAction() }
+
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 0, "gemini started after the user cancelled")
+        XCTAssertTrue(recorder.openedURLs.isEmpty)
+        XCTAssertTrue(recorder.terminalCommands.isEmpty)
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .detecting, "the flow starts over")
+        await finish(tap, connector)
+    }
+
+    /// A poll mid-check when the user cancels must not kick off the sign-in.
+    func testPollFinishingAfterCancelDoesNotStartGemini() async {
+        let (connector, runner, provider, _) = makeConnector(state: .notInstalled, installed: ["gemini"])
+        let poll = await cancelWhileChecking(connector, provider: provider) { await connector.currentStep() }
+
+        let step = await poll.value
+        XCTAssertEqual(step, .detecting)
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 0, "a stale poll started gemini")
+    }
+
     func testBinaryMissingRoutesToInstallInsteadOfDoingNothing() async {
         // The provider thinks Gemini is installed but the program isn't where we look.
         let (connector, runner, _, _) = makeConnector(state: .installedNoAuth, installed: ["brew", "npm"])
@@ -530,6 +597,29 @@ final class CodexConnectorStateTests: XCTestCase {
             if case .failed = step { XCTFail("A cancelled install came back as \(step) (reportsFailure: \(reportsFailure))") }
         }
     }
+
+    func testCancelDuringTheSignInCheckDoesNotStartCodexLogin() async {
+        let (connector, runner, provider, recorder) = makeConnector(state: .installedNoAuth, installed: ["codex"])
+        let tap = await cancelWhileChecking(connector, provider: provider) { await connector.performPrimaryAction() }
+
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 0, "codex login started after the user cancelled")
+        XCTAssertTrue(recorder.openedURLs.isEmpty)
+        XCTAssertTrue(recorder.terminalCommands.isEmpty)
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .detecting, "the flow starts over")
+        await finish(tap, connector)
+    }
+
+    func testPollFinishingAfterCancelDoesNotStartCodexLogin() async {
+        let (connector, runner, provider, _) = makeConnector(state: .notInstalled, installed: ["codex"])
+        let poll = await cancelWhileChecking(connector, provider: provider) { await connector.currentStep() }
+
+        let step = await poll.value
+        XCTAssertEqual(step, .detecting)
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 0, "a stale poll started codex login")
+    }
 }
 
 // MARK: - Copilot
@@ -653,6 +743,19 @@ final class CopilotConnectorStateTests: XCTestCase {
 
         await connector.cancel()
         await install.value
+    }
+
+    func testCancelDuringTheSignInCheckDoesNotStartGhLogin() async {
+        let (connector, runner, provider, recorder) = makeConnector(state: .installedNoAuth, installed: ["gh"])
+        let tap = await cancelWhileChecking(connector, provider: provider) { await connector.performPrimaryAction() }
+
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 0, "gh auth login started after the user cancelled")
+        XCTAssertTrue(recorder.openedURLs.isEmpty)
+        XCTAssertTrue(recorder.terminalCommands.isEmpty)
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .detecting, "the flow starts over")
+        await finish(tap, connector)
     }
 }
 
@@ -816,6 +919,36 @@ final class ClaudeConnectorStateTests: XCTestCase {
         }
     }
 
+    func testCancelDuringTheSignInCheckDoesNotMoveOn() async {
+        let recorder = SystemRecorder()
+        let provider = FakeProvider(.claude, state: .installedNoAuth)
+        let connector = ClaudeConnector(
+            provider: provider, runner: FakeRunner(recorder: recorder),
+            system: makeSystem(recorder: recorder, installed: ["claude"]), updateShellPath: {})
+        let tap = await cancelWhileChecking(connector, provider: provider) { await connector.performPrimaryAction() }
+
+        XCTAssertEqual(recorder.versionReads, 0, "claude --version ran after the user cancelled")
+        XCTAssertTrue(recorder.terminalCommands.isEmpty)
+        XCTAssertTrue(recorder.openedURLs.isEmpty)
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .detecting, "the flow starts over")
+        await finish(tap, connector)
+    }
+
+    func testPollFinishingAfterCancelDoesNotStartTheSignIn() async {
+        let recorder = SystemRecorder()
+        // A leftover-free Mac with the program on it: the chain goes to the sign-in preview.
+        let provider = FakeProvider(.claude, state: .notInstalled)
+        let connector = ClaudeConnector(
+            provider: provider, runner: FakeRunner(recorder: recorder),
+            system: makeSystem(recorder: recorder, installed: ["claude"]), updateShellPath: {})
+        let poll = await cancelWhileChecking(connector, provider: provider) { await connector.currentStep() }
+
+        let step = await poll.value
+        XCTAssertEqual(step, .detecting)
+        XCTAssertEqual(recorder.versionReads, 0, "a stale poll started the sign-in")
+    }
+
     func testInstallFailureIsShown() async {
         let (connector, runner, _) = makeConnector(state: .notInstalled)
         await connector.performPrimaryAction()
@@ -826,6 +959,26 @@ final class ClaudeConnectorStateTests: XCTestCase {
 
         let step = await connector.currentStep()
         XCTAssertEqual(step, .failed(.cliInstallFailed("Claude Code couldn't download. Check your internet connection and try again.")))
+    }
+}
+
+// MARK: - Cursor
+
+final class CursorConnectorStateTests: XCTestCase {
+    /// "Already installed Cursor? Check now", then Back while the check runs: the
+    /// check's answer used to land as a "Cursor couldn't be found" error.
+    func testCancelDuringTheCheckNowCheckDoesNotShowAnError() async {
+        let provider = FakeProvider(.cursor, state: .notInstalled)
+        let connector = CursorConnector(provider: provider)
+        await connector.performPrimaryAction()  // → "Install Cursor"
+        let installStep = await connector.currentStep()
+        XCTAssertEqual(confirmTitle(installStep), "Install Cursor")
+
+        let check = await cancelWhileChecking(connector, provider: provider) { await connector.skipInstall() }
+        await check.value
+
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .needsAction, "the flow starts over")
     }
 }
 

@@ -115,6 +115,9 @@ actor CodexConnector: ProviderConnector {
 
     func currentStep() async -> ConnectorStep {
         if let failure = failedState { return .failed(failure) }
+        // A poll can be mid-check when the user cancels; what it then learns
+        // belongs to the flow they left and must not start anything.
+        let generation = flowGeneration
 
         switch activePhase {
         case .lookingForSkippedTool:
@@ -130,6 +133,7 @@ actor CodexConnector: ProviderConnector {
         case .startingSignIn, .awaitingOAuth:
             // Peek at the provider — auth.json may have just appeared.
             let state = await provider.checkConnection()
+            guard generation == flowGeneration else { return .detecting }
             if case .connected(let plan) = state {
                 activePhase = .none
                 signInURL = nil
@@ -144,6 +148,7 @@ actor CodexConnector: ProviderConnector {
 
         // No active phase — delegate to provider for terminal states.
         let state = requiringBinary(await provider.checkConnection())
+        guard generation == flowGeneration else { return .detecting }
         // Reentrancy: a tap may have moved the phase while we awaited.
         guard case .none = activePhase, failedState == nil else { return await currentStep() }
         switch state {
@@ -156,7 +161,7 @@ actor CodexConnector: ProviderConnector {
             // prereq is missing first.
             if !didStartDetection {
                 didStartDetection = true
-                Task { await self.startPrerequisiteChain() }
+                Task { await self.startPrerequisiteChainFromPoll(generation: generation) }
             }
             return .detecting
         case .installedNoAuth, .authExpired, .needsKeychainAccess:
@@ -175,6 +180,7 @@ actor CodexConnector: ProviderConnector {
     }
 
     func performPrimaryAction() async {
+        let generation = flowGeneration
         switch activePhase {
         case .awaitingOAuth:
             // "Reopen browser": show the same sign-in page again while the login is
@@ -193,7 +199,9 @@ actor CodexConnector: ProviderConnector {
         }
 
         let state = requiringBinary(await provider.checkConnection())
-        guard case .none = activePhase else { return }
+        // The check can take seconds; a Back or Cancel meanwhile means the user
+        // has left, and `codex login` must not start (it opens the browser).
+        guard generation == flowGeneration, case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -288,6 +296,13 @@ actor CodexConnector: ProviderConnector {
             return
         }
         activePhase = .confirmingInstall(.homebrew)
+    }
+
+    /// Started by a poll, so the user may have cancelled, or a tap may have
+    /// started the flow, by the time it runs.
+    private func startPrerequisiteChainFromPoll(generation: Int) async {
+        guard generation == flowGeneration, case .none = activePhase, failedState == nil else { return }
+        await startPrerequisiteChain()
     }
 
     private func brewURL() -> URL? { foundBrew ?? system.homebrewPath() }
@@ -549,8 +564,9 @@ actor CodexConnector: ProviderConnector {
     /// a new login then would open a second sign-in and keep running after the
     /// flow connects.
     private func relaunchLoginUnlessConnected() async {
+        let generation = flowGeneration
         let state = await provider.checkConnection()
-        guard case .awaitingOAuth = activePhase, signInURL == nil else { return }
+        guard generation == flowGeneration, case .awaitingOAuth = activePhase, signInURL == nil else { return }
         if case .connected = state {
             activePhase = .none
             return

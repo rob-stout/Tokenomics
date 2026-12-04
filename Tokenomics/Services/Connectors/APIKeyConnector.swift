@@ -119,6 +119,8 @@ actor APIKeyConnector: ProviderConnector {
     func confirmInstall() async {
         guard case .openProviderSite = activePhase else { return }
         await openOnMain(providerKeyURL)
+        // Back or Cancel while the page opened: stay where the user went.
+        guard case .openProviderSite = activePhase else { return }
         activePhase = .pasteKey
     }
 
