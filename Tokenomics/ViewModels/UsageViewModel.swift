@@ -119,6 +119,8 @@ final class UsageViewModel {
     /// hit keychain / cross-app TCC prompts before the guided flow can explain
     /// them. Flipped true the first time `startPolling()` actually runs.
     @ObservationIgnored private var pollingStarted = false
+    /// Set once an uninstall starts (`shutDownForUninstall`); polling never restarts after.
+    @ObservationIgnored private(set) var isShutDownForUninstall = false
     let notificationService = NotificationService()
 
     @ObservationIgnored private var isDetecting = false
@@ -487,7 +489,7 @@ final class UsageViewModel {
 
         // Idempotent: callers (MenuBarLabel.onAppear and completeOnboarding)
         // can both invoke this without spinning up duplicate polling loops.
-        guard !pollingStarted else { return }
+        guard !pollingStarted, !isShutDownForUninstall else { return }
         pollingStarted = true
 
         // Wire bridge notification observers once polling starts. This is the
@@ -635,6 +637,19 @@ final class UsageViewModel {
                 }
             }
         }
+    }
+
+    /// The uninstall deletes the widget data and the bridge files this app writes, so
+    /// stop what writes them again: polling (whose results export and push widgets),
+    /// the activity and network monitors that wake it, and widget writes from any
+    /// fetch still finishing. Permanent: the app quits at the end of the uninstall.
+    func shutDownForUninstall() async {
+        isShutDownForUninstall = true
+        activityMonitor?.stop()
+        activityMonitor = nil
+        systemEventMonitor?.stop()
+        systemEventMonitor = nil
+        await pollingService.stop()
     }
 
     func stopPolling() {
@@ -1374,6 +1389,7 @@ final class UsageViewModel {
     /// Push current usage data to the shared App Group store for WidgetKit.
     /// Uses visibleProviders so the widget respects the user's sort order and hidden providers.
     private func pushToWidgets() {
+        guard !isShutDownForUninstall else { return }
         let entries: [(ProviderId, ProviderUsageSnapshot)] = visibleProviders.compactMap { id in
             guard let usage = providerStates[id]?.usage else { return nil }
             return (id, usage)

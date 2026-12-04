@@ -385,10 +385,19 @@ enum BridgeFileIO {
     /// bridge call failed silently. Application Support has no such protection
     /// and the (unsandboxed) main app can use it too. This is the ONE place the
     /// path is defined so the helper and the app can't drift.
-    static func containerURL() -> URL? {
-        let url = FileManager.default.homeDirectoryForCurrentUser
+    ///
+    /// `creatingIfNeeded: false` is for callers that only read: the Mac app reads this
+    /// folder on every web-pool fetch, and creating it there would bring it back while
+    /// (or after) an uninstall deletes it. `home` is a test seam.
+    static func containerURL(
+        creatingIfNeeded: Bool = true,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL? {
+        let url = home
             .appendingPathComponent("Library/Application Support/Tokenomics/Bridge", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        if creatingIfNeeded {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
         return url
     }
 

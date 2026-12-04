@@ -52,6 +52,16 @@ struct TokenomicsApp: App {
                     // against MenuBarLabel's own onAppear doesn't matter: both run in this
                     // main-actor turn, and polling's first export happens in a later Task.
                     viewModel.macSideStateExporter = appDelegate.macSideStateExporter
+                    // An uninstall stops everything that writes the files it deletes
+                    // before it deletes them (R6).
+                    let model = viewModel
+                    let exporter = appDelegate.macSideStateExporter
+                    let webCompanion = appDelegate.webCompanionService
+                    UninstallViewModel.shared.stopWriters = {
+                        await model.shutDownForUninstall()
+                        await exporter.shutDown()
+                        await webCompanion.stopWatching()
+                    }
                 }
         }
         .menuBarExtraStyle(.window)

@@ -559,6 +559,45 @@ final class UninstallViewModelTests: XCTestCase {
         fake.finish(trashed: true)
         await settle()
     }
+
+    // MARK: Writers stop first (R6)
+
+    /// The app's writers stop before the removal starts, once, so nothing can
+    /// recreate the files the run deletes.
+    func testWritersStopOnceBeforeTheRunStarts() async {
+        var events: [String] = []
+        let fake = self.fake!
+        model.stopWriters = { events.append("stop:runCalls=\(fake.calls)") }
+        model.uninstall()
+        model.uninstall()
+        await settle()
+        XCTAssertEqual(events, ["stop:runCalls=0"])
+        XCTAssertEqual(fake.calls, 1)
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(events.count, 1)
+    }
+
+    /// Stopping the writers must not get in the way of the lifecycle rules:
+    /// a quit during the run is still held until it finishes.
+    func testHeldQuitStillWaitsWithWritersStopped() async {
+        var stopped = false
+        model.stopWriters = { stopped = true }
+        model.uninstall()
+        await settle()
+        XCTAssertTrue(stopped)
+        XCTAssertFalse(requestQuit())
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(terminateReplies, 1)
+    }
+
+    func testClosingBeforeUninstallDoesNotStopWriters() {
+        var stopped = false
+        model.stopWriters = { stopped = true }
+        model.windowClosed()
+        XCTAssertFalse(stopped, "a cancel leaves the app running normally")
+    }
 }
 
 // MARK: - Check-off pacing

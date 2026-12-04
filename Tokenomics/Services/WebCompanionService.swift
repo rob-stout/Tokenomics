@@ -205,7 +205,9 @@ actor WebCompanionService: WebCompanionStateProvider {
         // detection) comes through here, so tests never see the live extension.
         guard !RuntimeEnvironment.isRunningTests else { return [] }
         var dirs: [URL] = []
-        if let chromium = BridgeFileIO.containerURL() { dirs.append(chromium) }
+        // Read-only: must not recreate the Bridge folder while an uninstall removes it.
+        // The exporter (created at launch, before the watcher starts) makes it.
+        if let chromium = BridgeFileIO.containerURL(creatingIfNeeded: false) { dirs.append(chromium) }
         dirs.append(BridgeFileIO.groupContainerURL())
         return dirs
     }

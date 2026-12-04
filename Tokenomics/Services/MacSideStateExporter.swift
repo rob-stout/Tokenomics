@@ -112,6 +112,19 @@ actor MacSideStateExporter {
         await performWrite()
     }
 
+    /// For an uninstall: stops the heartbeat and any pending write, and turns every
+    /// later write (including `markStopped`) into a no-op, because the uninstall is
+    /// deleting the Bridge folder and the App Group copy and a write would recreate them.
+    /// A write already running finishes first (actor isolation), so once this returns
+    /// nothing more reaches disk. Permanent for this exporter.
+    func shutDown() {
+        isShutDown = true
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        pendingWriteTask?.cancel()
+        pendingWriteTask = nil
+    }
+
     /// The timestamp of the last successful disk write. Useful for diagnostics.
     var lastWrittenAt: Date? { _lastWrittenAt }
 
@@ -123,6 +136,7 @@ actor MacSideStateExporter {
     private var _lastWrittenAt: Date?
     private var pendingWriteTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
+    private var isShutDown = false
 
     /// Doesn't touch `updatedAt`: that records data changes, the heartbeat only liveness.
     private func beat() {
@@ -131,6 +145,7 @@ actor MacSideStateExporter {
     }
 
     private func scheduleWrite() {
+        guard !isShutDown else { return }
         pendingWriteTask?.cancel()
         pendingWriteTask = Task {
             // 250ms debounce — rapid updates coalesce to one write
@@ -141,6 +156,7 @@ actor MacSideStateExporter {
     }
 
     private func performWrite() async {
+        guard !isShutDown else { return }
         guard let container = containerURL else {
             Self.log.warning("No bridge directory — skipping mac-side.json write")
             return
