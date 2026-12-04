@@ -74,7 +74,7 @@ final class UninstallServiceFileTests: XCTestCase {
         home = FileManager.default.temporaryDirectory
             .appendingPathComponent("UninstallServiceFileTests-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
-        service = UninstallService(home: home)
+        service = UninstallService(home: home, preferencesDomains: [])
     }
 
     override func tearDownWithError() throws {
@@ -100,6 +100,11 @@ final class UninstallServiceFileTests: XCTestCase {
         }
     }
 
+    func testLiveServiceErasesTheAppsOwnPreferencesDomain() {
+        // The test host is the app, so this is the real bundle id.
+        XCTAssertEqual(UninstallService.live.preferencesDomains, [Bundle.main.bundleIdentifier ?? ""])
+    }
+
     func testRemovesTokenomicsFilesAndLeavesEverythingElse() throws {
         let removed = [
             "Library/Caches/com.robstout.tokenomics/org.sparkle-project.Sparkle/x",
@@ -110,7 +115,6 @@ final class UninstallServiceFileTests: XCTestCase {
             "Library/Application Support/Tokenomics/Bridge/ext-side.json",
             "Library/Application Support/Tokenomics/CLI Workspace/.keep",
             "Library/Logs/Tokenomics/x.log",
-            "Library/Preferences/com.robstout.tokenomics.plist",
             ".tokenomics-cli/bin/codex",
             ".tokenomics-cli/lib/node_modules/@google/gemini-cli/package.json",
         ]
@@ -165,6 +169,95 @@ final class UninstallServiceFileTests: XCTestCase {
         XCTAssertFalse(exists("Library/Application Support/Microsoft Edge/NativeMessagingHosts/\(manifest)"))
         XCTAssertTrue(exists(chromeData))
         XCTAssertTrue(exists(otherManifest))
+    }
+}
+
+// MARK: - Preferences
+
+/// Uses a throwaway defaults domain, never the app's own.
+final class UninstallServicePreferencesTests: XCTestCase {
+
+    private var domain: String!
+
+    override func setUp() {
+        domain = "UninstallServicePreferencesTests-\(UUID().uuidString)"
+    }
+
+    override func tearDown() {
+        if let domain {
+            UserDefaults.standard.removePersistentDomain(forName: domain)
+            try? FileManager.default.removeItem(at: plistURL(domain))
+        }
+        domain = nil
+    }
+
+    private func plistURL(_ domain: String) -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(domain).plist")
+    }
+
+    /// Asks `cfprefsd` (via the `defaults` tool) rather than looking at the
+    /// file, since `cfprefsd` is what serves the settings back to the app.
+    private func defaultsRead(_ domain: String) throws -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        process.arguments = ["read", domain]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = Pipe()
+        try process.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    /// Waits for cfprefsd's asynchronous write of the emptied domain.
+    private func waitForFile(_ url: URL, toExist: Bool) {
+        let deadline = Date().addingTimeInterval(3)
+        while FileManager.default.fileExists(atPath: url.path) != toExist, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    func testSettingsAreReallyGone() throws {
+        let suite = try XCTUnwrap(UserDefaults(suiteName: domain))
+        suite.set(true, forKey: "hasCompletedOnboarding")
+        suite.synchronize()
+        let before = try defaultsRead(domain)
+        XCTAssertEqual(before.status, 0)
+        XCTAssertTrue(before.output.contains("hasCompletedOnboarding"))
+
+        // The real home, because that's where cfprefsd keeps every domain. Only
+        // removePreferences() runs, and only for the throwaway domain.
+        let service = UninstallService(
+            home: FileManager.default.homeDirectoryForCurrentUser,
+            preferencesDomains: [domain]
+        )
+
+        // Pass 1, during the uninstall: the values go.
+        service.removePreferences()
+        let after = try defaultsRead(domain)
+        XCTAssertFalse(after.output.contains("hasCompletedOnboarding"), "defaults still has: \(after.output)")
+        XCTAssertNil(suite.object(forKey: "hasCompletedOnboarding"))
+
+        // Pass 2, the sweep at quit: the empty file cfprefsd wrote goes too, for good.
+        let plist = plistURL(domain)
+        waitForFile(plist, toExist: true)
+        service.removePreferences()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plist.path), "Empty plist left behind")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plist.path), "cfprefsd wrote the file back")
+        XCTAssertFalse(try defaultsRead(domain).output.contains("hasCompletedOnboarding"))
+    }
+
+    func testNeverDeletesAPreferencesFileThatStillHasSettings() throws {
+        let suite = try XCTUnwrap(UserDefaults(suiteName: domain))
+        suite.set("compact", forKey: "textSize")
+        suite.synchronize()
+        // A domain that isn't being erased.
+        UninstallService(home: FileManager.default.homeDirectoryForCurrentUser, preferencesDomains: [])
+            .removePreferences()
+        XCTAssertTrue(try defaultsRead(domain).output.contains("textSize"))
     }
 }
 

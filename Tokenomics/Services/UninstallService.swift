@@ -15,16 +15,22 @@ import os
 /// IMPORTANT: the app is *not* sandboxed (see Tokenomics.entitlements), which is
 /// what lets it reach the browser manifests and the bundle in /Applications.
 ///
-/// Every path is built from `home`, so tests can point the file steps at a
-/// temporary folder. Tests must never
+/// Every path is built from `home`, so tests can point the file and preference
+/// steps at a temporary folder and throwaway defaults domains. Tests must never
 /// call `uninstall()`: it also unregisters the login item, deletes Keychain items
 /// and trashes the running bundle, none of which can be redirected.
 struct UninstallService: Sendable {
 
     /// The user's home folder; every removed path lives under it.
     let home: URL
+    /// UserDefaults domains to erase. The app only uses `UserDefaults.standard`
+    /// (no suites), so live this is just the app's own domain.
+    let preferencesDomains: [String]
 
-    static let live = UninstallService(home: FileManager.default.homeDirectoryForCurrentUser)
+    static let live = UninstallService(
+        home: FileManager.default.homeDirectoryForCurrentUser,
+        preferencesDomains: ["com.robstout.tokenomics"]
+    )
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "UninstallService")
 
@@ -41,6 +47,7 @@ struct UninstallService: Sendable {
         removeBrowserManifests()
         Self.removeKeychainItems()
         removeSupportFiles()
+        removePreferences()
         return await Self.trashBundle()
     }
 
@@ -97,9 +104,12 @@ struct UninstallService: Sendable {
     private var library: URL { home.appendingPathComponent("Library") }
 
     /// Everything on disk Tokenomics created, other than the browser manifests.
+    ///
+    /// Not listed: the preferences file. Deleting it under `cfprefsd`
+    /// doesn't erase the settings (they're cached and written back); see
+    /// `removePreferences()`.
     var supportFilePaths: [URL] {
         [
-            library.appendingPathComponent("Preferences/com.robstout.tokenomics.plist"),
             library.appendingPathComponent("Caches/com.robstout.tokenomics"),
             // Only exists if an early sandboxed build ran; the current app isn't sandboxed.
             library.appendingPathComponent("Containers/com.robstout.tokenomics"),
@@ -125,6 +135,39 @@ struct UninstallService: Sendable {
             } catch {
                 Self.log.error("Failed to remove \(url.path): \(error.localizedDescription)")
             }
+        }
+    }
+
+    // MARK: - Preferences
+
+    /// Erases the settings through `cfprefsd`, which owns them. Deleting the
+    /// plist file directly isn't enough: `cfprefsd` keeps the values cached and
+    /// writes them back the next time the app saves anything.
+    ///
+    /// Erasing makes `cfprefsd` write an empty `{}` plist a moment later. That
+    /// file is only deleted on a later pass, once the domain is already
+    /// empty: deleting it straight away races that write.
+    func removePreferences() {
+        let defaults = UserDefaults.standard
+        for domain in preferencesDomains {
+            if defaults.persistentDomain(forName: domain)?.isEmpty == false {
+                defaults.removePersistentDomain(forName: domain)
+            } else {
+                removeEmptyPreferencesFile(for: domain)
+            }
+        }
+        Self.log.info("Removed preferences")
+    }
+
+    private func removeEmptyPreferencesFile(for domain: String) {
+        let file = library.appendingPathComponent("Preferences/\(domain).plist")
+        guard let data = try? Data(contentsOf: file),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              plist.isEmpty else { return }
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch {
+            Self.log.error("Failed to remove the empty preferences file: \(error.localizedDescription)")
         }
     }
 
