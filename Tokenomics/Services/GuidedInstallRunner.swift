@@ -653,14 +653,37 @@ actor GuidedInstallRunner {
         return await task.value
     }
 
-    /// AppleScript that runs `command` (from the CLI workspace) in a new Terminal window.
+    /// AppleScript that runs `command` (from the CLI workspace) in a Terminal window.
+    ///
+    /// **Why the "is running" branch:** when Terminal isn't open, the first Apple
+    /// event launches it, it opens its usual startup window, and `do script` then
+    /// opens a second one — the user got a stray empty window. So when we're the
+    /// ones launching it, we wait (up to 3 s) for that startup window and run the
+    /// command there. If it doesn't appear or is somehow busy, we fall back to a new
+    /// window, which is the old behavior. When Terminal is already open, the user's
+    /// windows are left alone and the command gets a new one.
     static func terminalScript(for command: String, workingDirectory: String) -> String {
         let escaped = "cd \(shellQuoted(workingDirectory)) && \(command)"
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
         return """
+        set theCommand to "\(escaped)"
+        set wasRunning to application "Terminal" is running
         tell application "Terminal"
-            do script "\(escaped)"
+            if wasRunning then
+                do script theCommand
+            else
+                activate
+                repeat 30 times
+                    if (count of windows) > 0 then exit repeat
+                    delay 0.1
+                end repeat
+                if (count of windows) > 0 and not (busy of selected tab of window 1) then
+                    do script theCommand in window 1
+                else
+                    do script theCommand
+                end if
+            end if
             activate
         end tell
         """

@@ -83,7 +83,21 @@ final class TerminalLaunchTests: XCTestCase {
             workingDirectory: "/Users/me/Library/Application Support/Tokenomics/CLI Workspace")
 
         XCTAssertTrue(script.contains(
-            #"do script "cd '/Users/me/Library/Application Support/Tokenomics/CLI Workspace' && '/Users/me/.local/bin/claude' auth login && echo \"ok\"""#),
+            #"set theCommand to "cd '/Users/me/Library/Application Support/Tokenomics/CLI Workspace' && '/Users/me/.local/bin/claude' auth login && echo \"ok\"""#),
             script)
+    }
+
+    /// When Tokenomics is the one launching Terminal, the command goes into the
+    /// startup window instead of a second one; an open Terminal gets a new window.
+    func testScriptUsesTheStartupWindowOnlyWhenItLaunchesTerminal() {
+        let script = GuidedInstallRunner.terminalScript(for: "echo hi", workingDirectory: "/tmp")
+        XCTAssertTrue(script.contains(#"set wasRunning to application "Terminal" is running"#))
+        XCTAssertTrue(script.contains("do script theCommand in window 1"))
+        guard let runningBranch = script.range(of: "if wasRunning then"),
+              let elseBranch = script.range(of: "else", range: runningBranch.upperBound..<script.endIndex) else {
+            return XCTFail(script)
+        }
+        let whenRunning = script[runningBranch.upperBound..<elseBranch.lowerBound]
+        XCTAssertFalse(whenRunning.contains("window 1"), "must not type into the user's own window")
     }
 }
