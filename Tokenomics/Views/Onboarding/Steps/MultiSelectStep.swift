@@ -140,30 +140,8 @@ struct MultiSelectStep: View {
     // MARK: - Category section
 
     private func categorySection(_ category: CategoryGroup, items: [Row]) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
-            Text(category.label)
-                .font(Tokens.Typography.Onboarding.micro)
-                .foregroundStyle(Tokens.Color.textSubtle(scheme))
-                .textCase(.uppercase)
-                .tracking(0.5)
-
-            VStack(spacing: 0) {
-                ForEach(Array(items.enumerated()), id: \.element.id) { index, row in
-                    rowView(row)
-                    if index < items.count - 1 {
-                        Rectangle()
-                            .fill(Tokens.Color.border(scheme))
-                            .frame(height: 1)
-                            .padding(.leading, Tokens.Spacing.s5 + 4)
-                    }
-                }
-            }
-            .background(Tokens.Color.surface(scheme))
-            .overlay(
-                RoundedRectangle(cornerRadius: Tokens.Radius.sm)
-                    .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
+        ListSection(category.label, items: items, dividerInset: Tokens.Spacing.s5 + 4) { row in
+            rowView(row)
         }
     }
 
@@ -253,9 +231,7 @@ private struct MultiSelectPreviewWrapper: View {
             onSetupOneAtATime: {},
             onBack: {}
         )
-        .padding(.top, Tokens.Spacing.s6)
-        .padding(.horizontal, 40)
-        .padding(.bottom, Tokens.Spacing.s5 + 4)
+        .windowBody()
         .frame(width: 720, height: 560)
         .background(Tokens.DynamicColor.bg)
     }
