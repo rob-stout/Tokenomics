@@ -492,6 +492,10 @@ struct PopoverView: View {
                 },
                 onCancel: { showingGeminiConsumerPlanSetup = false }
             )
+        } else if let reason = viewModel.unavailableReason(for: providerId) {
+            // Usage is dropped in this state; without this branch the tab
+            // fell through to an endless loading spinner.
+            unavailableView(reason: reason, providerId: providerId)
         } else if !providerId.supportsUsageTracking {
             comingSoonView(for: providerId)
         } else if let error = state.error, state.usage == nil {
@@ -554,6 +558,15 @@ struct PopoverView: View {
 
             if let note = Self.webReadingNote(for: usage, providerId: providerId) {
                 Text(note)
+                    .scaledFont(.caption)
+                    .foregroundStyle(.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
+            // The last refresh failed and these are older numbers: say so, rather
+            // than letting the footer's "Updated" time vouch for them.
+            if let problem = viewModel.refreshProblemNote(for: providerId) {
+                Text(problem)
                     .scaledFont(.caption)
                     .foregroundStyle(.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -794,6 +807,31 @@ struct PopoverView: View {
             Link("View setup guide →", destination: provider.setupGuideURL)
                 .scaledFont(.caption)
                 .foregroundStyle(Tokens.Popover.textMuted)
+        }
+        .padding(24)
+    }
+
+    // MARK: - Unavailable
+
+    /// Connected, but the provider can't report usage (e.g. Gemini CLI signed in
+    /// with a personal Google account). Same layout as the other notices.
+    private func unavailableView(reason: String, providerId: ProviderId) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: "chart.bar.doc.horizontal")
+                .scaledFont(.title2)
+                .foregroundStyle(Tokens.Popover.textMuted)
+
+            Text(reason)
+                .scaledFont(.caption)
+                .foregroundStyle(Tokens.Popover.textMuted)
+                .multilineTextAlignment(.center)
+
+            // A Code Assist plan means the Google sign-in is a paid one.
+            if providerId == .gemini {
+                Button("Choose your Gemini plan") { showingGeminiPlanSetup = true }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
         }
         .padding(24)
     }
