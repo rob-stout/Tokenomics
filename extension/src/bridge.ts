@@ -101,6 +101,9 @@ const BRIDGE_STATUS_CAP = 50;
 
 /** In-flight promise for the current sendNativeMessage call. */
 let inFlightPromise: Promise<BridgeResponse | null> | null = null;
+/** One follow-up send for callers that arrived while a send was in flight. */
+let followUpPromise: Promise<BridgeResponse | null> | null = null;
+let followUpReason: BridgeSendReason = 'snapshot';
 
 /** Debounce timer handle for scheduleBridgeSend. */
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -369,9 +372,14 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   const mergedNative = mergeNativeSnapshots(existingNativeSnapshots, response.nativeSnapshots ?? []);
   await storageSet({ nativeSnapshots: mergedNative });
 
-  // Merge providerVisibility
+  // Merge providerVisibility into what's stored NOW: a toggle saved while this
+  // round trip was in flight must not be overwritten by the copy sent with it.
   const responseVisibility = response.settings?.providerVisibility ?? {};
-  const mergedVisibility = mergeVisibility(providerVisibility, responseVisibility);
+  const latestVisibility =
+    ((await storageGet(['providerVisibility']))['providerVisibility'] as
+      | Record<string, ProviderVisibilitySetting>
+      | undefined) ?? {};
+  const mergedVisibility = mergeVisibility(latestVisibility, responseVisibility);
   await storageSet({ providerVisibility: mergedVisibility });
 
   // Adopt the Mac's order if newer. Re-read storage first: the options page may have
@@ -417,17 +425,28 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
 // ── Public API ───────────────────────────────────────────────────
 
 /**
- * Force-flush whatever local state is pending. If a call is already in flight,
- * all concurrent callers await that same underlying promise (single-flight).
+ * Force-flush whatever local state is pending. Single-flight: a call made while a
+ * send is in flight can't join it, because that send already read storage and
+ * would miss the change the caller is flushing. All such callers share ONE
+ * follow-up send that starts when the current one ends.
  */
 export function sendBridgeBatch(reason: BridgeSendReason): Promise<BridgeResponse | null> {
-  if (inFlightPromise !== null) {
+  if (inFlightPromise === null) {
+    inFlightPromise = doSend(reason).finally(() => {
+      inFlightPromise = null;
+    });
     return inFlightPromise;
   }
-  inFlightPromise = doSend(reason).finally(() => {
-    inFlightPromise = null;
-  });
-  return inFlightPromise;
+  followUpReason = reason;
+  if (followUpPromise === null) {
+    followUpPromise = inFlightPromise
+      .catch(() => null)
+      .then(() => {
+        followUpPromise = null;
+        return sendBridgeBatch(followUpReason);
+      });
+  }
+  return followUpPromise;
 }
 
 /**

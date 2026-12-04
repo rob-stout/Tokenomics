@@ -204,7 +204,7 @@ test('debounce: 5 scheduleBridgeSend calls within 100ms produce exactly 1 sendNa
 
 // ── Test 3: Single-flight ────────────────────────────────────────
 
-test('single-flight: two concurrent sendBridgeBatch calls share one sendNativeMessage', async () => {
+test('single-flight: calls made during a send share ONE follow-up send (C6)', async () => {
   mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
   let callCount = 0;
   const origSend = mock.runtime.sendNativeMessage.bind(mock.runtime);
@@ -214,10 +214,11 @@ test('single-flight: two concurrent sendBridgeBatch calls share one sendNativeMe
   };
   (globalThis as any).chrome = mock;
 
-  const [r1, r2] = await Promise.all([sendBridgeBatch('ping'), sendBridgeBatch('ping')]);
+  const [r1, r2, r3] = await Promise.all([sendBridgeBatch('ping'), sendBridgeBatch('ping'), sendBridgeBatch('ping')]);
 
-  assert.equal(callCount, 1, 'Expected exactly 1 underlying sendNativeMessage call');
-  assert.deepEqual(r1, r2, 'Both callers should resolve to the same value');
+  assert.equal(callCount, 2, 'one send plus exactly one follow-up');
+  assert.deepEqual(r2, r1);
+  assert.equal(r2, r3, 'later callers share the same follow-up');
 });
 
 // ── Test 4: Settings merge — incoming wins ───────────────────────
@@ -752,4 +753,57 @@ test('CD2-4: an ok:false reply still records the schema the host speaks', async 
   await sendBridgeBatch('ping');
   const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['bridgeState'], r));
   assert.equal(stored.bridgeState.lastBridgeSchemaVersion, 1);
+});
+
+// ── C6: a reading written during a send goes out right after it ──
+
+test('C6: a send requested while one is in flight triggers one follow-up carrying the new snapshot', async () => {
+  const requests: any[] = [];
+  let release: (() => void) | null = null;
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, msg, cb) => {
+    requests.push(msg);
+    if (requests.length === 1) release = () => cb(makeNativeResponse());
+    else cb(makeNativeResponse());
+  };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({ consent: { version: 99 } }, r));
+
+  const first = sendBridgeBatch('heartbeat');
+  await flushAsync(10);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].snapshots.length, 0);
+
+  await new Promise<void>((r) => chrome.storage.local.set({ grokSnapshot: { ...baseSnap, provider: 'grok' } }, r));
+  const second = sendBridgeBatch('snapshot');
+  release!();
+  await Promise.all([first, second]);
+
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].snapshots.map((s: BridgeSnapshot) => s.provider), ['grok']);
+});
+
+// ── M3-3: a toggle saved during a send survives the reply ──
+
+test('M3-3: visibility saved during an in-flight send survives the reply', async () => {
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, _msg, cb) => {
+    // The options page saves a toggle while the Mac is answering.
+    chrome.storage.local.set(
+      { providerVisibility: { midjourney: { enabled: false, lastChangedAt: '2026-12-04T10:00:00Z' }, suno: { enabled: false, lastChangedAt: '2026-12-04T10:00:01Z' } } },
+      () => cb(makeNativeResponse({ settings: { providerVisibility: { claude: { enabled: true, lastChangedAt: '2026-12-04T09:00:00Z' } } } })),
+    );
+  };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    providerVisibility: { midjourney: { enabled: false, lastChangedAt: '2026-12-04T10:00:00Z' } },
+  }, r));
+
+  await sendBridgeBatch('settings');
+
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['providerVisibility'], r));
+  assert.equal(stored.providerVisibility.suno?.enabled, false, 'the in-flight toggle must survive');
+  assert.equal(stored.providerVisibility.midjourney.enabled, false);
+  assert.equal(stored.providerVisibility.claude.enabled, true, "the Mac's entry is merged in");
 });
