@@ -623,16 +623,51 @@ actor GuidedInstallRunner {
     /// wants to control Terminal"). AppleScript blocks while that's up, so this
     /// runs on a global queue rather than tying up an actor.
     static func openInTerminal(_ command: String) async -> TerminalLaunchResult {
-        let workingDirectory = shellQuoted(preparedWorkingDirectory().path)
-        let escaped = "cd \(workingDirectory) && \(command)"
+        await openInTerminal(command) { await runTerminalScript($0) }
+    }
+
+    /// Launches in flight, by command. While the permission prompt is up nothing
+    /// visibly happens, so people tap again; each tap used to queue its own
+    /// `do script` and they got one Terminal window per tap once they allowed it.
+    private static let terminalLaunches =
+        OSAllocatedUnfairLock<[String: Task<TerminalLaunchResult, Never>]>(initialState: [:])
+
+    /// `openInTerminal` with the launch step injectable, so the in-flight guard
+    /// can be tested without opening Terminal. Calls with the same command while
+    /// one is in flight share its launch and its result.
+    static func openInTerminal(
+        _ command: String,
+        launch: @escaping @Sendable (String) async -> TerminalLaunchResult
+    ) async -> TerminalLaunchResult {
+        let task = terminalLaunches.withLock { launches in
+            if let inFlight = launches[command] { return inFlight }
+            // Created under the lock, so its own removal below can't run first.
+            let task = Task {
+                let result = await launch(command)
+                terminalLaunches.withLock { $0[command] = nil }
+                return result
+            }
+            launches[command] = task
+            return task
+        }
+        return await task.value
+    }
+
+    /// AppleScript that runs `command` (from the CLI workspace) in a new Terminal window.
+    static func terminalScript(for command: String, workingDirectory: String) -> String {
+        let escaped = "cd \(shellQuoted(workingDirectory)) && \(command)"
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
-        let source = """
+        return """
         tell application "Terminal"
             do script "\(escaped)"
             activate
         end tell
         """
+    }
+
+    private static func runTerminalScript(_ command: String) async -> TerminalLaunchResult {
+        let source = terminalScript(for: command, workingDirectory: preparedWorkingDirectory().path)
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var error: NSDictionary?
