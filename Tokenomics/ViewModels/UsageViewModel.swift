@@ -1172,7 +1172,8 @@ final class UsageViewModel {
         // a visible provider needs re-auth its frozen numbers must not keep looking live.
         let needsReauth = visibleProviders.contains { needsReauthorization(providerStates[$0]?.connection) }
         guard !entries.isEmpty || needsReauth else { return }
-        WidgetDataStore.write(providers: entries)
+        let syncedAt = providerStates.compactMapValues(\.lastSynced)
+        WidgetDataStore.write(providers: entries, syncedAt: syncedAt)
     }
 
     private func fetchSingleProvider(
