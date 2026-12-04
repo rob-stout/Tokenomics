@@ -14,7 +14,17 @@ import os
 ///
 /// IMPORTANT: the app is *not* sandboxed (see Tokenomics.entitlements), which is
 /// what lets it reach the browser manifests and the bundle in /Applications.
-enum UninstallService {
+///
+/// Every path is built from `home`, so tests can point the file steps at a
+/// temporary folder. Tests must never
+/// call `uninstall()`: it also unregisters the login item, deletes Keychain items
+/// and trashes the running bundle, none of which can be redirected.
+struct UninstallService: Sendable {
+
+    /// The user's home folder; every removed path lives under it.
+    let home: URL
+
+    static let live = UninstallService(home: FileManager.default.homeDirectoryForCurrentUser)
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "UninstallService")
 
@@ -26,12 +36,12 @@ enum UninstallService {
     /// Order matters: clean up external state (login item, manifests, Keychain,
     /// support files) *first* so it's all gone even if the final bundle move fails.
     @MainActor
-    static func uninstall() async -> Bool {
-        unregisterLoginItem()
-        NMHManifestInstaller.removeAll()
-        removeKeychainItems()
+    func uninstall() async -> Bool {
+        Self.unregisterLoginItem()
+        removeBrowserManifests()
+        Self.removeKeychainItems()
         removeSupportFiles()
-        return await trashBundle()
+        return await Self.trashBundle()
     }
 
     /// macOS lets a running app keep going after its bundle is in the Trash,
@@ -51,6 +61,12 @@ enum UninstallService {
             // Already-unregistered or user-denied — nothing actionable.
             log.error("Login-item unregister failed: \(error.localizedDescription)")
         }
+    }
+
+    // MARK: - Browser manifests
+
+    func removeBrowserManifests() {
+        NMHManifestInstaller.removeAll(appSupportURL: library.appendingPathComponent("Application Support"))
     }
 
     // MARK: - Keychain
@@ -78,33 +94,36 @@ enum UninstallService {
 
     // MARK: - Support files
 
-    private static func removeSupportFiles() {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
-        let lib = home.appendingPathComponent("Library")
+    private var library: URL { home.appendingPathComponent("Library") }
 
-        let paths: [URL] = [
-            lib.appendingPathComponent("Preferences/com.robstout.tokenomics.plist"),
-            lib.appendingPathComponent("Caches/com.robstout.tokenomics"),
-            lib.appendingPathComponent("Containers/com.robstout.tokenomics"),
-            lib.appendingPathComponent("Containers/com.robstout.tokenomics.widgets"),
-            lib.appendingPathComponent("Group Containers/group.com.robstout.tokenomics"),
-            lib.appendingPathComponent("HTTPStorages/com.robstout.tokenomics"),
-            lib.appendingPathComponent("Application Support/Tokenomics"),
-            lib.appendingPathComponent("Logs/Tokenomics"),
+    /// Everything on disk Tokenomics created, other than the browser manifests.
+    var supportFilePaths: [URL] {
+        [
+            library.appendingPathComponent("Preferences/com.robstout.tokenomics.plist"),
+            library.appendingPathComponent("Caches/com.robstout.tokenomics"),
+            // Only exists if an early sandboxed build ran; the current app isn't sandboxed.
+            library.appendingPathComponent("Containers/com.robstout.tokenomics"),
+            library.appendingPathComponent("Containers/com.robstout.tokenomics.widgets"),
+            library.appendingPathComponent("Group Containers/group.com.robstout.tokenomics"),
+            library.appendingPathComponent("HTTPStorages/com.robstout.tokenomics"),
+            library.appendingPathComponent("Application Support/Tokenomics"),
+            library.appendingPathComponent("Logs/Tokenomics"),
             // Tokenomics' private copies of the Codex/Gemini CLIs. Nothing else runs
             // them (the folder is never added to the user's PATH), and the tools keep
             // their history and settings in ~/.codex and ~/.gemini, which stay.
             home.appendingPathComponent(".tokenomics-cli"),
         ]
+    }
 
-        for url in paths {
+    func removeSupportFiles() {
+        let fm = FileManager.default
+        for url in supportFilePaths {
             guard fm.fileExists(atPath: url.path) else { continue }
             do {
                 try fm.removeItem(at: url)
-                log.info("Removed \(url.lastPathComponent)")
+                Self.log.info("Removed \(url.lastPathComponent)")
             } catch {
-                log.error("Failed to remove \(url.path): \(error.localizedDescription)")
+                Self.log.error("Failed to remove \(url.path): \(error.localizedDescription)")
             }
         }
     }

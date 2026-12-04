@@ -126,7 +126,7 @@ struct UninstallWindowRoot: View {
             onUninstall: {
                 phase = .working
                 Task {
-                    let trashed = await UninstallService.uninstall()
+                    let trashed = await UninstallService.live.uninstall()
                     phase = .done(appTrashed: trashed)
                 }
             },

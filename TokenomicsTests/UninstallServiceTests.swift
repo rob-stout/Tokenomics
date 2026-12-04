@@ -59,3 +59,112 @@ final class UninstallServiceTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Files on disk
+
+/// Runs the file steps against a fake home in a temporary folder. Never calls
+/// `uninstall()`: that also touches the real login item, Keychain and the
+/// running app bundle.
+final class UninstallServiceFileTests: XCTestCase {
+
+    private var home: URL!
+    private var service: UninstallService!
+
+    override func setUpWithError() throws {
+        home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("UninstallServiceFileTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        service = UninstallService(home: home)
+    }
+
+    override func tearDownWithError() throws {
+        if let home { try? FileManager.default.removeItem(at: home) }
+        home = nil
+        service = nil
+    }
+
+    private func make(_ relativePath: String) throws {
+        let url = home.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+    }
+
+    private func exists(_ relativePath: String) -> Bool {
+        FileManager.default.fileExists(atPath: home.appendingPathComponent(relativePath).path)
+    }
+
+    func testEveryPathStaysInsideHome() {
+        let homePath = home.standardizedFileURL.path + "/"
+        for url in service.supportFilePaths {
+            XCTAssertTrue(url.standardizedFileURL.path.hasPrefix(homePath), "\(url.path) is outside home")
+        }
+    }
+
+    func testRemovesTokenomicsFilesAndLeavesEverythingElse() throws {
+        let removed = [
+            "Library/Caches/com.robstout.tokenomics/org.sparkle-project.Sparkle/x",
+            "Library/Containers/com.robstout.tokenomics/Data/x",
+            "Library/Containers/com.robstout.tokenomics.widgets/Data/x",
+            "Library/Group Containers/group.com.robstout.tokenomics/mac-side.json",
+            "Library/HTTPStorages/com.robstout.tokenomics/httpstorages.sqlite",
+            "Library/Application Support/Tokenomics/Bridge/ext-side.json",
+            "Library/Application Support/Tokenomics/CLI Workspace/.keep",
+            "Library/Logs/Tokenomics/x.log",
+            "Library/Preferences/com.robstout.tokenomics.plist",
+            ".tokenomics-cli/bin/codex",
+            ".tokenomics-cli/lib/node_modules/@google/gemini-cli/package.json",
+        ]
+        let kept = [
+            // The AI tools' own history, settings and logins.
+            ".claude/.credentials.json",
+            ".claude/projects/x.jsonl",
+            ".codex/auth.json",
+            ".gemini/settings.json",
+            ".local/bin/claude",
+            "Library/Application Support/Cursor/User/globalStorage/state.vscdb",
+            // Look-alikes that aren't ours.
+            "Library/Caches/com.robstout.cortex/x",
+            "Library/HTTPStorages/com.robstout.cortex.binarycookies",
+            "Library/Preferences/com.robstout.cortex.plist",
+        ]
+        for path in removed + kept { try make(path) }
+
+        service.removeSupportFiles()
+
+        for path in removed {
+            XCTAssertFalse(exists(path), "Should be removed: \(path)")
+        }
+        XCTAssertFalse(exists(".tokenomics-cli"))
+        XCTAssertFalse(exists("Library/Application Support/Tokenomics"))
+        for path in kept {
+            XCTAssertTrue(exists(path), "Should be left alone: \(path)")
+        }
+    }
+
+    func testMissingFilesAreFine() {
+        service.removeSupportFiles()
+        service.removeBrowserManifests()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: home.path))
+    }
+
+    // MARK: Browser manifests
+
+    private let manifest = NMHManifestInstaller.manifestFileName
+
+    func testKeepsInstalledBrowsersDataAndOtherAppsManifests() throws {
+        let chromeData = "Library/Application Support/Google/Chrome/Default/Preferences"
+        let otherManifest = "Library/Application Support/Microsoft Edge/NativeMessagingHosts/com.1password.1password.json"
+        try make(chromeData)
+        try make(otherManifest)
+        try make("Library/Application Support/Google/Chrome/NativeMessagingHosts/\(manifest)")
+        try make("Library/Application Support/Microsoft Edge/NativeMessagingHosts/\(manifest)")
+
+        service.removeBrowserManifests()
+
+        XCTAssertFalse(exists("Library/Application Support/Google/Chrome/NativeMessagingHosts/\(manifest)"))
+        XCTAssertFalse(exists("Library/Application Support/Microsoft Edge/NativeMessagingHosts/\(manifest)"))
+        XCTAssertTrue(exists(chromeData))
+        XCTAssertTrue(exists(otherManifest))
+    }
+}
+

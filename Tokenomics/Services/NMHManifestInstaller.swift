@@ -129,12 +129,7 @@ struct NMHManifestInstaller {
     /// directory. Best-effort: missing files are ignored. Used by the in-app
     /// uninstaller so non-Homebrew users don't leave orphaned manifests (which
     /// would point at a now-deleted bridge binary) behind in each browser.
-    static func removeAll() {
-        guard let appSupportURL = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else { return }
-
+    static func removeAll(appSupportURL: URL) {
         for (browserName, manifestURL) in browserManifestURLs(appSupportURL: appSupportURL) {
             guard FileManager.default.fileExists(atPath: manifestURL.path) else { continue }
             do {
