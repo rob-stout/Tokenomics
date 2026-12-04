@@ -11,8 +11,13 @@ actor CodexProvider: UsageProvider {
     private let sessionsDir: URL
     private let authFile: URL
 
-    init() {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+    /// The newest reading returned so far. A later poll must never step back to an
+    /// older reading: a one-poll dip to a stale number (or to 0%) is what fired false
+    /// "ready again" and repeat threshold alerts (audit A2-1).
+    private var lastReading: CodexReading?
+
+    /// - Parameter home: Folder holding `.codex`. Injected so tests use a temp folder.
+    init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
         self.codexDir = home.appendingPathComponent(".codex")
         self.sessionsDir = codexDir.appendingPathComponent("sessions")
         self.authFile = codexDir.appendingPathComponent("auth.json")
@@ -50,130 +55,154 @@ actor CodexProvider: UsageProvider {
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
         // No sessions yet (user signed in but hasn't run codex) is a legitimate
-        // zero-usage state, not an error. mapToSnapshot handles all-nil data
+        // zero-usage state, not an error. mapToSnapshot handles nil limits
         // gracefully — zero utilization, "No active session" sublabel.
-        let sessionData = findLatestSessionData()
-            ?? SessionData(tokenCount: nil, rateLimits: nil)
-        return mapToSnapshot(sessionData)
+        let found = findLatestReading()
+        if let reading = found.windowed {
+            lastReading = Self.newer(reading, than: lastReading)
+        }
+        return mapToSnapshot(lastReading?.rateLimits ?? found.windowless)
     }
 
     // MARK: - JSONL Parsing
 
-    /// Combined data from the most recent session's token_count event
-    private struct SessionData {
-        let tokenCount: CodexTokenCount?
-        let rateLimits: CodexRateLimits?
+    /// One main-limit `rate_limits` event with at least one window.
+    struct CodexReading: Sendable {
+        let rateLimits: CodexRateLimits
+        /// The event's own `timestamp`; nil on lines that don't carry one.
+        let timestamp: Date?
+        /// The session file's last write, used to order readings without a timestamp.
+        let fileModified: Date
     }
 
-    /// Finds the most recent token_count and rate_limits entries across session files
-    private func findLatestSessionData() -> SessionData? {
+    /// What one file's scan found: a windowed main-limit reading, and/or a windowless
+    /// main-limit event (still useful for plan_type / credits).
+    struct ScanResult: Sendable {
+        var windowed: CodexReading?
+        var windowless: CodexRateLimits?
+    }
+
+    /// How many recent day folders to look in. Folder names are session *start* dates,
+    /// so a long-running or resumed session keeps writing into an older folder.
+    private static let dayFoldersToScan = 7
+    /// Rate limits are account-wide; the freshest is in one of the last few written files.
+    private static let filesToCompare = 3
+
+    /// The freshest main-limit reading across recent session files. Files are taken in
+    /// order of last write (not by name: a resumed session appends to an older-named
+    /// file), and the top few are compared by event time, because a file's mtime also
+    /// moves when Codex writes lines that carry no rate limits.
+    private func findLatestReading() -> ScanResult {
+        var result = ScanResult()
+        var compared = 0
+        for file in recentSessionFiles() {
+            let scan = Self.scanSessionFile(file.url, modified: file.modified)
+            if result.windowless == nil { result.windowless = scan.windowless }
+            guard let reading = scan.windowed else { continue }
+            result.windowed = Self.newer(reading, than: result.windowed)
+            compared += 1
+            if compared >= Self.filesToCompare { break }
+        }
+        return result
+    }
+
+    /// `.jsonl` files from the most recent day folders, newest write first.
+    private func recentSessionFiles() -> [(url: URL, modified: Date)] {
         let fm = FileManager.default
-
-        guard fm.fileExists(atPath: sessionsDir.path) else { return nil }
-
-        guard let yearDirs = try? fm.contentsOfDirectory(atPath: sessionsDir.path)
-            .sorted(by: >) else { return nil }
-
-        for year in yearDirs {
-            let yearPath = sessionsDir.appendingPathComponent(year)
-            guard let monthDirs = try? fm.contentsOfDirectory(atPath: yearPath.path)
-                .sorted(by: >) else { continue }
-
-            for month in monthDirs {
-                let monthPath = yearPath.appendingPathComponent(month)
-                guard let dayDirs = try? fm.contentsOfDirectory(atPath: monthPath.path)
-                    .sorted(by: >) else { continue }
-
-                for day in dayDirs {
-                    let dayPath = monthPath.appendingPathComponent(day)
-                    guard let sessionFiles = try? fm.contentsOfDirectory(atPath: dayPath.path)
-                        .filter({ $0.hasSuffix(".jsonl") })
-                        .sorted(by: >) else { continue }
-
-                    for file in sessionFiles {
-                        let filePath = dayPath.appendingPathComponent(file)
-                        if let data = parseLastSessionData(from: filePath) {
-                            return data
-                        }
-                    }
+        func subfolders(_ url: URL) -> [URL] {
+            ((try? fm.contentsOfDirectory(atPath: url.path)) ?? [])
+                .sorted(by: >)
+                .map { url.appendingPathComponent($0) }
+        }
+        var dayFolders: [URL] = []
+        outer: for year in subfolders(sessionsDir) {
+            for month in subfolders(year) {
+                for day in subfolders(month) {
+                    dayFolders.append(day)
+                    if dayFolders.count >= Self.dayFoldersToScan { break outer }
                 }
             }
         }
-
-        return nil
+        let files = dayFolders.flatMap { day in
+            ((try? fm.contentsOfDirectory(at: day, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [])
+                .filter { $0.pathExtension == "jsonl" }
+        }
+        return files
+            .map { url in
+                let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate ?? .distantPast
+                return (url: url, modified: modified)
+            }
+            .sorted { $0.modified > $1.modified }
     }
 
-    /// Reads the tail of a JSONL file and extracts the last token_count and rate_limits.
-    /// Only reads the last ~16KB to avoid loading entire large session files.
-    private func parseLastSessionData(from url: URL) -> SessionData? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+    /// Tail sizes tried in turn. The last rate-limit line can sit behind a large tool
+    /// output, so a tail with none is widened before the file is given up on.
+    private static let tailSizes: [UInt64] = [16 * 1024, 128 * 1024, 1024 * 1024, 8 * 1024 * 1024]
+
+    /// Scans a session file backwards for the last main-limit rate-limit event,
+    /// widening the tail until it finds a windowed one or has read the whole file.
+    nonisolated static func scanSessionFile(_ url: URL, modified: Date) -> ScanResult {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return ScanResult() }
         defer { try? handle.close() }
+        guard let fileSize = try? handle.seekToEnd(), fileSize > 0 else { return ScanResult() }
 
-        let fileSize = handle.seekToEndOfFile()
-        guard fileSize > 0 else { return nil }
-
-        // Read tail — token_count events can be larger than rate_limits
-        let readSize = min(fileSize, 16384)
-        handle.seek(toFileOffset: fileSize - readSize)
-        let tailData = handle.readData(ofLength: Int(readSize))
-
-        guard let content = String(data: tailData, encoding: .utf8) else { return nil }
-
-        let lines = content.components(separatedBy: .newlines).reversed()
-        let decoder = JSONDecoder()
-
-        var tokenCount: CodexTokenCount?
-        var rateLimits: CodexRateLimits?
-        var windowlessFallback: CodexRateLimits?
-
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-
-            // Look for token_count events (contain context window data)
-            if tokenCount == nil && trimmed.contains("token_count") {
-                if let lineData = trimmed.data(using: .utf8) {
-                    do {
-                        let event = try decoder.decode(CodexTokenCountEvent.self, from: lineData)
-                        tokenCount = event.tokenCount
-                    } catch {
-                        Self.log.error("Failed to decode token_count line in \(url.lastPathComponent): \(error.localizedDescription)")
-                    }
-                }
+        var result = ScanResult()
+        for size in tailSizes {
+            let readSize = min(fileSize, size)
+            guard (try? handle.seek(toOffset: fileSize - readSize)) != nil,
+                  let data = try? handle.read(upToCount: Int(readSize)) else { break }
+            let scan = scanLines(tailText(data, isWholeFile: readSize == fileSize), file: url, modified: modified)
+            if result.windowless == nil { result.windowless = scan.windowless }
+            if let windowed = scan.windowed {
+                result.windowed = windowed
+                break
             }
-
-            // Look for rate_limits (still useful for plan_type and reset times)
-            if rateLimits == nil && trimmed.contains("rate_limits") {
-                if let lineData = trimmed.data(using: .utf8) {
-                    do {
-                        let event = try decoder.decode(CodexSessionEvent.self, from: lineData)
-                        // Model-specific limits (e.g. limit_id "codex_bengalfox") sit next to
-                        // the main one and must not drive the main windows.
-                        // A windowless event (both null) must not end the backward scan; keep
-                        // it only as a fallback for plan_type / credits.
-                        if let candidate = event.rateLimits, candidate.isMainLimit {
-                            if candidate.hasWindow {
-                                rateLimits = candidate
-                            } else if windowlessFallback == nil {
-                                windowlessFallback = candidate
-                            }
-                        }
-                    } catch {
-                        Self.log.error("Failed to decode rate_limits line in \(url.lastPathComponent): \(error.localizedDescription)")
-                    }
-                }
-            }
-
-            // Found both — stop scanning
-            if tokenCount != nil && rateLimits != nil { break }
+            if readSize == fileSize { break }
         }
+        return result
+    }
 
-        rateLimits = rateLimits ?? windowlessFallback
+    /// Decodes a tail leniently. A cut can land mid-line, or even mid-character (Codex
+    /// writes non-ASCII text raw), so everything before the first newline is dropped.
+    nonisolated static func tailText(_ data: Data, isWholeFile: Bool) -> String {
+        var bytes = data[...]
+        if !isWholeFile, let newline = bytes.firstIndex(of: UInt8(ascii: "\n")) {
+            bytes = bytes[bytes.index(after: newline)...]
+        }
+        return String(decoding: bytes, as: UTF8.self)
+    }
 
-        // Need at least one source of data
-        guard tokenCount != nil || rateLimits != nil else { return nil }
+    private nonisolated static func scanLines(_ content: String, file: URL, modified: Date) -> ScanResult {
+        let decoder = JSONDecoder()
+        var result = ScanResult()
+        for line in content.split(whereSeparator: \.isNewline).reversed() {
+            guard line.contains("rate_limits") else { continue }
+            let event: CodexSessionEvent
+            do {
+                event = try decoder.decode(CodexSessionEvent.self, from: Data(line.utf8))
+            } catch {
+                log.error("Failed to decode rate_limits line in \(file.lastPathComponent): \(error.localizedDescription)")
+                continue
+            }
+            // Model-specific limits (e.g. limit_id "codex_bengalfox") sit next to the
+            // main one and must not drive the main windows. A windowless event (both
+            // null) must not end the backward scan; keep it only for plan_type / credits.
+            guard let candidate = event.rateLimits, candidate.isMainLimit else { continue }
+            if candidate.hasWindow {
+                result.windowed = CodexReading(rateLimits: candidate, timestamp: event.timestamp, fileModified: modified)
+                return result
+            }
+            if result.windowless == nil { result.windowless = candidate }
+        }
+        return result
+    }
 
-        return SessionData(tokenCount: tokenCount, rateLimits: rateLimits)
+    /// The fresher of two readings: by event time when both have one, else by file write.
+    nonisolated static func newer(_ candidate: CodexReading, than current: CodexReading?) -> CodexReading {
+        guard let current else { return candidate }
+        if let a = candidate.timestamp, let b = current.timestamp { return a >= b ? candidate : current }
+        return candidate.fileModified >= current.fileModified ? candidate : current
     }
 
     private func isCodexInPath() -> Bool {
@@ -229,8 +258,8 @@ actor CodexProvider: UsageProvider {
         )
     }
 
-    private func mapToSnapshot(_ data: SessionData) -> ProviderUsageSnapshot {
-        let windows = Self.orderedWindows(data.rateLimits)
+    private func mapToSnapshot(_ rateLimits: CodexRateLimits?) -> ProviderUsageSnapshot {
+        let windows = Self.orderedWindows(rateLimits)
 
         // Primary bar (drives menu bar % and inner ring): the session window when
         // there is one, otherwise whatever single window the plan reports.
@@ -259,14 +288,14 @@ actor CodexProvider: UsageProvider {
             longWindow = nil
         }
 
-        let plan = inferPlan(from: data.rateLimits)
+        let plan = inferPlan(from: rateLimits)
 
         return ProviderUsageSnapshot(
             shortWindow: shortWindow,
             longWindow: longWindow,
             planLabel: plan,
             extraUsage: nil,
-            creditsBalance: data.rateLimits?.credits?.balance
+            creditsBalance: rateLimits?.credits?.balance
         )
     }
 
@@ -309,34 +338,6 @@ private struct CodexAuth: Decodable {
     }
 }
 
-/// Decodes a token_count event from JSONL:
-/// `{ "type": "event_msg", "payload": { "type": "token_count", "info": { ... } } }`
-private struct CodexTokenCountEvent: Decodable {
-    let tokenCount: CodexTokenCount?
-
-    private enum CodingKeys: String, CodingKey {
-        case payload
-    }
-
-    private enum PayloadKeys: String, CodingKey {
-        case type, info
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        if let payload = try? container.nestedContainer(keyedBy: PayloadKeys.self, forKey: .payload) {
-            let type = try? payload.decode(String.self, forKey: .type)
-            if type == "token_count" {
-                self.tokenCount = try? payload.decode(CodexTokenCount.self, forKey: .info)
-            } else {
-                self.tokenCount = nil
-            }
-        } else {
-            self.tokenCount = nil
-        }
-    }
-}
-
 /// Token usage from a token_count event's `info` field
 struct CodexTokenCount: Decodable, Sendable {
     let lastInputTokens: Int
@@ -363,9 +364,11 @@ struct CodexTokenCount: Decodable, Sendable {
 /// Rate limits are nested: `{ "type": "event_msg", "payload": { "rate_limits": { ... } } }`
 private struct CodexSessionEvent: Decodable {
     let rateLimits: CodexRateLimits?
+    /// Top-level ISO 8601 `timestamp` on each line; nil when absent or unparseable.
+    let timestamp: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case payload
+        case payload, timestamp
     }
 
     private enum PayloadKeys: String, CodingKey {
@@ -379,6 +382,16 @@ private struct CodexSessionEvent: Decodable {
         } else {
             self.rateLimits = nil
         }
+        let raw = try? container.decodeIfPresent(String.self, forKey: .timestamp)
+        self.timestamp = raw.flatMap(Self.parseTimestamp)
+    }
+
+    private static func parseTimestamp(_ raw: String) -> Date? {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = formatter.date(from: raw) { return date }
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter.date(from: raw)
     }
 }
 
