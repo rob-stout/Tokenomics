@@ -14,7 +14,23 @@ import os
 ///
 /// IMPORTANT: the app is *not* sandboxed (see Tokenomics.entitlements), which is
 /// what lets it reach the browser manifests and the bundle in /Applications.
-enum UninstallService {
+///
+/// Every path is built from `home`, so tests can point the file and preference
+/// steps at a temporary folder and throwaway defaults domains. Tests must never
+/// call `uninstall()`: it also unregisters the login item, deletes Keychain items
+/// and trashes the running bundle, none of which can be redirected.
+struct UninstallService: Sendable {
+
+    /// The user's home folder; every removed path lives under it.
+    let home: URL
+    /// UserDefaults domains to erase. The app only uses `UserDefaults.standard`
+    /// (no suites), so live this is just the app's own domain.
+    let preferencesDomains: [String]
+
+    static let live = UninstallService(
+        home: FileManager.default.homeDirectoryForCurrentUser,
+        preferencesDomains: ["com.robstout.tokenomics"]
+    )
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "UninstallService")
 
@@ -23,15 +39,25 @@ enum UninstallService {
     /// Returns false if the app couldn't be moved to the Trash (everything else
     /// is still removed), so the window can ask them to drag it there instead.
     ///
-    /// Order matters: clean up external state (login item, manifests, Keychain,
-    /// support files) *first* so it's all gone even if the final bundle move fails.
+    /// Order matters: stop our own child processes first (a half-finished npm
+    /// install would otherwise keep writing into `~/.tokenomics-cli` after it's
+    /// removed), then clean up external state so it's all gone even if the final
+    /// bundle move fails. The cleanup runs off the main thread: deleting the
+    /// private CLI copies (thousands of files) or waiting on a Keychain prompt
+    /// would otherwise freeze the window.
     @MainActor
-    static func uninstall() async -> Bool {
-        unregisterLoginItem()
-        NMHManifestInstaller.removeAll()
-        removeKeychainItems()
-        removeSupportFiles()
-        return await trashBundle()
+    func uninstall() async -> Bool {
+        sweepAgainOnQuit()
+        let service = self
+        await Task.detached(priority: .userInitiated) {
+            Self.stopChildProcesses()
+            Self.unregisterLoginItem()
+            service.removeBrowserManifests()
+            Self.removeKeychainItems()
+            service.removeSupportFiles()
+            service.removePreferences()
+        }.value
+        return await Self.trashBundle()
     }
 
     /// macOS lets a running app keep going after its bundle is in the Trash,
@@ -41,16 +67,86 @@ enum UninstallService {
         NSApplication.shared.terminate(nil)
     }
 
+    // MARK: - Final sweep
+
+    /// The app keeps running between the cleanup and the quit (the done screen),
+    /// and in that time polling and the browser bridge write their files and
+    /// settings again: `cfprefsd` recreates the preferences file, the exporter
+    /// recreates its Bridge folder and the app-group container, and an open
+    /// onboarding window can start another CLI. Repeating those steps as the app
+    /// quits — however it quits — leaves nothing behind.
+    @MainActor
+    private func sweepAgainOnQuit() {
+        let service = self
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Self.stopChildProcesses()
+            service.removeSupportFiles()
+            service.removePreferences()
+        }
+    }
+
+    // MARK: - Child processes
+
+    /// Terminates every process this app started that's still running — e.g. a
+    /// `codex login` still waiting for its browser sign-in, or an interactive
+    /// `gemini` left by onboarding. macOS doesn't stop child processes when their
+    /// parent quits, so without this they'd outlive the uninstall, still running
+    /// from the deleted `~/.tokenomics-cli`. `Process` starts each child in its
+    /// own process group, so signalling the group also reaches its children
+    /// (npm's node, the CLI's helpers).
+    private static func stopChildProcesses() {
+        for pid in childProcessIDs() {
+            let group = getpgid(pid)
+            // Never signal our own group: that would include this app.
+            let target = (group == pid && group != getpgrp()) ? -pid : pid
+            if kill(target, SIGTERM) == 0 {
+                log.info("Stopped child process \(pid)")
+            } else if errno != ESRCH {
+                log.error("Couldn't stop child process \(pid): errno \(errno)")
+            }
+        }
+    }
+
+    private static func childProcessIDs() -> [pid_t] {
+        let me = getpid()
+        let count = proc_listchildpids(me, nil, 0)
+        guard count > 0 else { return [] }
+        // Room for children started between the two calls.
+        var pids = [pid_t](repeating: 0, count: Int(count) + 16)
+        let filled = proc_listchildpids(me, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard filled > 0 else { return [] }
+        return pids.prefix(Int(filled)).filter { $0 > 0 }
+    }
+
     // MARK: - Login item
 
+    /// Only unregisters when there's something registered: unregistering a login
+    /// item that was never turned on fails with an error that means nothing.
     private static func unregisterLoginItem() {
-        do {
-            try SMAppService.mainApp.unregister()
-            log.info("Unregistered login item")
-        } catch {
-            // Already-unregistered or user-denied — nothing actionable.
-            log.error("Login-item unregister failed: \(error.localizedDescription)")
+        let service = SMAppService.mainApp
+        switch service.status {
+        case .enabled, .requiresApproval:
+            do {
+                try service.unregister()
+                log.info("Unregistered login item")
+            } catch {
+                log.error("Login-item unregister failed: \(error.localizedDescription)")
+            }
+        case .notRegistered, .notFound:
+            log.info("No login item to unregister")
+        @unknown default:
+            log.info("Unknown login-item status; leaving it alone")
         }
+    }
+
+    // MARK: - Browser manifests
+
+    func removeBrowserManifests() {
+        NMHManifestInstaller.removeAll(appSupportURL: library.appendingPathComponent("Application Support"))
     }
 
     // MARK: - Keychain
@@ -71,41 +167,91 @@ enum UninstallService {
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service
             ]
-            SecItemDelete(query as CFDictionary) // errSecItemNotFound is fine
+            let status = SecItemDelete(query as CFDictionary)
+            if status != errSecSuccess && status != errSecItemNotFound {
+                log.error("Keychain delete failed for \(service): OSStatus \(status)")
+            }
         }
         log.info("Removed Tokenomics-owned Keychain items")
     }
 
     // MARK: - Support files
 
-    private static func removeSupportFiles() {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser
-        let lib = home.appendingPathComponent("Library")
+    private var library: URL { home.appendingPathComponent("Library") }
 
-        let paths: [URL] = [
-            lib.appendingPathComponent("Preferences/com.robstout.tokenomics.plist"),
-            lib.appendingPathComponent("Caches/com.robstout.tokenomics"),
-            lib.appendingPathComponent("Containers/com.robstout.tokenomics"),
-            lib.appendingPathComponent("Containers/com.robstout.tokenomics.widgets"),
-            lib.appendingPathComponent("Group Containers/group.com.robstout.tokenomics"),
-            lib.appendingPathComponent("HTTPStorages/com.robstout.tokenomics"),
-            lib.appendingPathComponent("Application Support/Tokenomics"),
-            lib.appendingPathComponent("Logs/Tokenomics"),
+    /// Everything on disk Tokenomics created, other than the browser manifests.
+    ///
+    /// Not listed: `~/Library/Containers/com.robstout.tokenomics.widgets`, the
+    /// widget extension's sandbox. macOS (Sonoma and later) protects every app's
+    /// container from other apps, so removing it fails with "Operation not
+    /// permitted", and touching it can even raise a "would like to access data
+    /// from other apps" prompt mid-uninstall. macOS never removes containers
+    /// itself either; it holds only the widget's own system bookkeeping.
+    ///
+    /// Not listed either: the preferences file. Deleting it under `cfprefsd`
+    /// doesn't erase the settings (they're cached and written back); see
+    /// `removePreferences()`.
+    var supportFilePaths: [URL] {
+        [
+            library.appendingPathComponent("Caches/com.robstout.tokenomics"),
+            // Only exists if an early sandboxed build ran; the current app isn't sandboxed.
+            library.appendingPathComponent("Containers/com.robstout.tokenomics"),
+            library.appendingPathComponent("Group Containers/group.com.robstout.tokenomics"),
+            library.appendingPathComponent("HTTPStorages/com.robstout.tokenomics"),
+            // URLSession's cookie store, a file next to the folder above.
+            library.appendingPathComponent("HTTPStorages/com.robstout.tokenomics.binarycookies"),
+            library.appendingPathComponent("Application Support/Tokenomics"),
+            library.appendingPathComponent("Logs/Tokenomics"),
             // Tokenomics' private copies of the Codex/Gemini CLIs. Nothing else runs
             // them (the folder is never added to the user's PATH), and the tools keep
             // their history and settings in ~/.codex and ~/.gemini, which stay.
             home.appendingPathComponent(".tokenomics-cli"),
         ]
+    }
 
-        for url in paths {
+    func removeSupportFiles() {
+        let fm = FileManager.default
+        for url in supportFilePaths {
             guard fm.fileExists(atPath: url.path) else { continue }
             do {
                 try fm.removeItem(at: url)
-                log.info("Removed \(url.lastPathComponent)")
+                Self.log.info("Removed \(url.lastPathComponent)")
             } catch {
-                log.error("Failed to remove \(url.path): \(error.localizedDescription)")
+                Self.log.error("Failed to remove \(url.path): \(error.localizedDescription)")
             }
+        }
+    }
+
+    // MARK: - Preferences
+
+    /// Erases the settings through `cfprefsd`, which owns them. Deleting the
+    /// plist file directly isn't enough: `cfprefsd` keeps the values cached and
+    /// writes them back the next time the app saves anything.
+    ///
+    /// Erasing makes `cfprefsd` write an empty `{}` plist a moment later. That
+    /// file is only deleted on a later pass (the sweep at quit), once the domain
+    /// is already empty: deleting it straight away races that write.
+    func removePreferences() {
+        let defaults = UserDefaults.standard
+        for domain in preferencesDomains {
+            if defaults.persistentDomain(forName: domain)?.isEmpty == false {
+                defaults.removePersistentDomain(forName: domain)
+            } else {
+                removeEmptyPreferencesFile(for: domain)
+            }
+        }
+        Self.log.info("Removed preferences")
+    }
+
+    private func removeEmptyPreferencesFile(for domain: String) {
+        let file = library.appendingPathComponent("Preferences/\(domain).plist")
+        guard let data = try? Data(contentsOf: file),
+              let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
+              plist.isEmpty else { return }
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch {
+            Self.log.error("Failed to remove the empty preferences file: \(error.localizedDescription)")
         }
     }
 

@@ -94,13 +94,30 @@ struct UninstallView: View {
                 } trailing: {
                     // No default (Return) shortcut: a destructive action should
                     // never be one keystroke away.
-                    Button("Uninstall", action: onUninstall)
-                        .buttonStyle(.tokenPrimary)
+                    Button(action: onUninstall) {
+                        uninstallLabel
+                    }
+                    .buttonStyle(.tokenPrimary)
                 }
                 .disabled(phase == .working)
                 .padding(.top, Tokens.Spacing.s6)
             }
             .windowBody()
+    }
+
+    /// Removing the private CLI copies (thousands of files) or waiting on a
+    /// Keychain prompt can take a few seconds, so the button says it's working.
+    /// Spinner in the button's own text color, like the API-key step's Save.
+    @ViewBuilder
+    private var uninstallLabel: some View {
+        if phase == .working {
+            HStack(spacing: Tokens.Spacing.s2) {
+                CircularSpinner(size: 14, color: scheme == .dark ? Tokens.Color.ink900 : .white)
+                Text("Uninstalling…")
+            }
+        } else {
+            Text("Uninstall")
+        }
     }
 
     // MARK: - Done
@@ -111,9 +128,11 @@ struct UninstallView: View {
         ResultState(
             title: appTrashed ? "Tokenomics is uninstalled." : "Almost done.",
             // Hand-broken into two balanced lines (fixed-width window).
+            // Not trashed: the app may be running from Downloads or a disk image,
+            // not Applications, so the copy names no folder.
             ledeLines: [appTrashed
                 ? "All your AI tools, history, and logins\nare right where you left them."
-                : "Everything Tokenomics added is gone. Drag Tokenomics\nfrom Applications to the Trash to finish."],
+                : "Your settings and saved keys are gone. To finish, drag\nthe Tokenomics app (or its disk image) to the Trash."],
             footnote: "The browser extension stays until you\nremove it from your browser.",
             // Keeps this screen's current check and lede gaps; the button and
             // footnote gaps are the shared (mockup) defaults.

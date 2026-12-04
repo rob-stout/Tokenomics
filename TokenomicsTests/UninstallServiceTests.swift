@@ -59,3 +59,316 @@ final class UninstallServiceTests: XCTestCase {
         }
     }
 }
+
+// MARK: - Files on disk
+
+/// Runs the file steps against a fake home in a temporary folder. Never calls
+/// `uninstall()`: that also touches the real login item, Keychain and the
+/// running app bundle.
+final class UninstallServiceFileTests: XCTestCase {
+
+    private var home: URL!
+    private var service: UninstallService!
+
+    override func setUpWithError() throws {
+        home = FileManager.default.temporaryDirectory
+            .appendingPathComponent("UninstallServiceFileTests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true)
+        service = UninstallService(home: home, preferencesDomains: [])
+    }
+
+    override func tearDownWithError() throws {
+        if let home { try? FileManager.default.removeItem(at: home) }
+        home = nil
+        service = nil
+    }
+
+    private func make(_ relativePath: String) throws {
+        let url = home.appendingPathComponent(relativePath)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("x".utf8).write(to: url)
+    }
+
+    private func exists(_ relativePath: String) -> Bool {
+        FileManager.default.fileExists(atPath: home.appendingPathComponent(relativePath).path)
+    }
+
+    func testEveryPathStaysInsideHome() {
+        let homePath = home.standardizedFileURL.path + "/"
+        for url in service.supportFilePaths {
+            XCTAssertTrue(url.standardizedFileURL.path.hasPrefix(homePath), "\(url.path) is outside home")
+        }
+    }
+
+    func testLiveServiceErasesTheAppsOwnPreferencesDomain() {
+        // The test host is the app, so this is the real bundle id.
+        XCTAssertEqual(UninstallService.live.preferencesDomains, [Bundle.main.bundleIdentifier ?? ""])
+    }
+
+    func testRemovesTokenomicsFilesAndLeavesEverythingElse() throws {
+        let removed = [
+            "Library/Caches/com.robstout.tokenomics/org.sparkle-project.Sparkle/x",
+            "Library/Containers/com.robstout.tokenomics/Data/x",
+            "Library/Group Containers/group.com.robstout.tokenomics/mac-side.json",
+            "Library/HTTPStorages/com.robstout.tokenomics/httpstorages.sqlite",
+            "Library/HTTPStorages/com.robstout.tokenomics.binarycookies",
+            "Library/Application Support/Tokenomics/Bridge/ext-side.json",
+            "Library/Application Support/Tokenomics/CLI Workspace/.keep",
+            "Library/Logs/Tokenomics/x.log",
+            ".tokenomics-cli/bin/codex",
+            ".tokenomics-cli/lib/node_modules/@google/gemini-cli/package.json",
+        ]
+        let kept = [
+            // The AI tools' own history, settings and logins.
+            ".claude/.credentials.json",
+            ".claude/projects/x.jsonl",
+            ".codex/auth.json",
+            ".gemini/settings.json",
+            ".local/bin/claude",
+            "Library/Application Support/Cursor/User/globalStorage/state.vscdb",
+            // Look-alikes that aren't ours.
+            "Library/Caches/com.robstout.cortex/x",
+            "Library/HTTPStorages/com.robstout.cortex.binarycookies",
+            "Library/Preferences/com.robstout.cortex.plist",
+            // macOS protects this one; trying to remove it fails or prompts.
+            "Library/Containers/com.robstout.tokenomics.widgets/Data/x",
+        ]
+        for path in removed + kept { try make(path) }
+
+        service.removeSupportFiles()
+
+        for path in removed {
+            XCTAssertFalse(exists(path), "Should be removed: \(path)")
+        }
+        XCTAssertFalse(exists(".tokenomics-cli"))
+        XCTAssertFalse(exists("Library/Application Support/Tokenomics"))
+        for path in kept {
+            XCTAssertTrue(exists(path), "Should be left alone: \(path)")
+        }
+    }
+
+    func testMissingFilesAreFine() {
+        service.removeSupportFiles()
+        service.removeBrowserManifests()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: home.path))
+    }
+
+    // MARK: Browser manifests
+
+    private let manifest = NMHManifestInstaller.manifestFileName
+
+    func testRemovesManifestsAndTheEmptyFoldersMadeForThem() throws {
+        // Browsers that aren't installed: installAll() made these folders.
+        try make("Library/Application Support/Vivaldi/NativeMessagingHosts/\(manifest)")
+        try make("Library/Application Support/Google/Chrome Canary/NativeMessagingHosts/\(manifest)")
+        try make("Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/\(manifest)")
+
+        service.removeBrowserManifests()
+
+        XCTAssertFalse(exists("Library/Application Support/Vivaldi"))
+        XCTAssertFalse(exists("Library/Application Support/Google"))
+        XCTAssertFalse(exists("Library/Application Support/BraveSoftware"))
+        XCTAssertTrue(exists("Library/Application Support"), "Never removes Application Support itself")
+    }
+
+    func testKeepsInstalledBrowsersDataAndOtherAppsManifests() throws {
+        let chromeData = "Library/Application Support/Google/Chrome/Default/Preferences"
+        let otherManifest = "Library/Application Support/Microsoft Edge/NativeMessagingHosts/com.1password.1password.json"
+        try make(chromeData)
+        try make(otherManifest)
+        try make("Library/Application Support/Google/Chrome/NativeMessagingHosts/\(manifest)")
+        try make("Library/Application Support/Microsoft Edge/NativeMessagingHosts/\(manifest)")
+
+        service.removeBrowserManifests()
+
+        XCTAssertFalse(exists("Library/Application Support/Google/Chrome/NativeMessagingHosts/\(manifest)"))
+        XCTAssertFalse(exists("Library/Application Support/Microsoft Edge/NativeMessagingHosts/\(manifest)"))
+        XCTAssertTrue(exists(chromeData))
+        XCTAssertTrue(exists(otherManifest))
+    }
+}
+
+// MARK: - Preferences
+
+/// Uses a throwaway defaults domain, never the app's own.
+final class UninstallServicePreferencesTests: XCTestCase {
+
+    private var domain: String!
+
+    override func setUp() {
+        domain = "UninstallServicePreferencesTests-\(UUID().uuidString)"
+    }
+
+    override func tearDown() {
+        if let domain {
+            // Erasing makes cfprefsd write an empty plist a moment later; wait for
+            // it so the throwaway file doesn't outlive the test.
+            if UserDefaults.standard.persistentDomain(forName: domain)?.isEmpty == false {
+                // Delete first so the empty file's arrival is visible.
+                try? FileManager.default.removeItem(at: plistURL(domain))
+                UserDefaults.standard.removePersistentDomain(forName: domain)
+                waitForFile(plistURL(domain), toExist: true)
+            }
+            try? FileManager.default.removeItem(at: plistURL(domain))
+        }
+        domain = nil
+    }
+
+    private func plistURL(_ domain: String) -> URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Preferences/\(domain).plist")
+    }
+
+    /// Asks `cfprefsd` (via the `defaults` tool) rather than looking at the
+    /// file, since `cfprefsd` is what serves the settings back to the app.
+    private func defaultsRead(_ domain: String) throws -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+        process.arguments = ["read", domain]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = Pipe()
+        try process.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    /// Waits for cfprefsd's asynchronous write of the emptied domain.
+    private func waitForFile(_ url: URL, toExist: Bool) {
+        let deadline = Date().addingTimeInterval(3)
+        while FileManager.default.fileExists(atPath: url.path) != toExist, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    func testSettingsAreReallyGone() throws {
+        let suite = try XCTUnwrap(UserDefaults(suiteName: domain))
+        suite.set(true, forKey: "hasCompletedOnboarding")
+        suite.synchronize()
+        let before = try defaultsRead(domain)
+        XCTAssertEqual(before.status, 0)
+        XCTAssertTrue(before.output.contains("hasCompletedOnboarding"))
+
+        // The real home, because that's where cfprefsd keeps every domain. Only
+        // removePreferences() runs, and only for the throwaway domain.
+        let service = UninstallService(
+            home: FileManager.default.homeDirectoryForCurrentUser,
+            preferencesDomains: [domain]
+        )
+
+        // Pass 1, during the uninstall: the values go.
+        service.removePreferences()
+        let after = try defaultsRead(domain)
+        XCTAssertFalse(after.output.contains("hasCompletedOnboarding"), "defaults still has: \(after.output)")
+        XCTAssertNil(suite.object(forKey: "hasCompletedOnboarding"))
+
+        // Pass 2, the sweep at quit: the empty file cfprefsd wrote goes too, for good.
+        let plist = plistURL(domain)
+        waitForFile(plist, toExist: true)
+        service.removePreferences()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plist.path), "Empty plist left behind")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.5))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: plist.path), "cfprefsd wrote the file back")
+        XCTAssertFalse(try defaultsRead(domain).output.contains("hasCompletedOnboarding"))
+    }
+
+    func testNeverDeletesAPreferencesFileThatStillHasSettings() throws {
+        let suite = try XCTUnwrap(UserDefaults(suiteName: domain))
+        suite.set("compact", forKey: "textSize")
+        suite.synchronize()
+        // A domain that isn't being erased.
+        UninstallService(home: FileManager.default.homeDirectoryForCurrentUser, preferencesDomains: [])
+            .removePreferences()
+        XCTAssertTrue(try defaultsRead(domain).output.contains("textSize"))
+    }
+}
+
+// MARK: - Window lifecycle
+
+/// Drives `UninstallViewModel` with a fake run and quit: nothing is removed.
+@MainActor
+final class UninstallViewModelTests: XCTestCase {
+
+    /// A run that waits until the test lets it finish.
+    @MainActor
+    private final class FakeRun {
+        private var continuation: CheckedContinuation<Bool, Never>?
+        private(set) var calls = 0
+
+        func run() async -> Bool {
+            calls += 1
+            return await withCheckedContinuation { continuation = $0 }
+        }
+
+        func finish(trashed: Bool) {
+            continuation?.resume(returning: trashed)
+            continuation = nil
+        }
+    }
+
+    private var fake: FakeRun!
+    private var quits = 0
+    private var model: UninstallViewModel!
+
+    override func setUp() async throws {
+        fake = FakeRun()
+        quits = 0
+        let fake = fake!
+        model = UninstallViewModel(
+            run: { await fake.run() },
+            quit: { [weak self] in self?.quits += 1 }
+        )
+    }
+
+    /// Lets the model's Task run up to its next suspension point.
+    private func settle() async {
+        for _ in 0..<10 { await Task.yield() }
+    }
+
+    func testClosingBeforeUninstallIsJustACancel() {
+        model.windowClosed()
+        XCTAssertEqual(model.phase, .confirming)
+        XCTAssertEqual(quits, 0)
+    }
+
+    func testDoneQuits() async {
+        model.uninstall()
+        await settle()
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(model.phase, .done(appTrashed: true))
+        XCTAssertEqual(quits, 0)
+        model.done()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testClosingTheDoneWindowQuits() async {
+        model.uninstall()
+        await settle()
+        fake.finish(trashed: false)
+        await settle()
+        model.windowClosed()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testClosingWhileWorkingQuitsWhenTheRunFinishes() async {
+        model.uninstall()
+        await settle()
+        XCTAssertEqual(model.phase, .working)
+        model.windowClosed()
+        XCTAssertEqual(quits, 0, "Quitting mid-run would leave a half-removed install")
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testASecondUninstallClickDoesNothing() async {
+        model.uninstall()
+        model.uninstall()
+        await settle()
+        XCTAssertEqual(fake.calls, 1)
+        fake.finish(trashed: true)
+        await settle()
+    }
+}

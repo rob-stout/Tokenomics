@@ -129,20 +129,33 @@ struct NMHManifestInstaller {
     /// directory. Best-effort: missing files are ignored. Used by the in-app
     /// uninstaller so non-Homebrew users don't leave orphaned manifests (which
     /// would point at a now-deleted bridge binary) behind in each browser.
-    static func removeAll() {
-        guard let appSupportURL = FileManager.default.urls(
-            for: .applicationSupportDirectory,
-            in: .userDomainMask
-        ).first else { return }
-
+    ///
+    /// `installAll()` creates these folders even for browsers that aren't
+    /// installed, so this also removes the folders it emptied, up to (never
+    /// including) `appSupportURL`.
+    static func removeAll(appSupportURL: URL) {
         for (browserName, manifestURL) in browserManifestURLs(appSupportURL: appSupportURL) {
-            guard FileManager.default.fileExists(atPath: manifestURL.path) else { continue }
-            do {
-                try FileManager.default.removeItem(at: manifestURL)
-                log.info("Removed NMH manifest for \(browserName)")
-            } catch {
-                log.error("Failed to remove NMH manifest for \(browserName): \(error)")
+            if FileManager.default.fileExists(atPath: manifestURL.path) {
+                do {
+                    try FileManager.default.removeItem(at: manifestURL)
+                    log.info("Removed NMH manifest for \(browserName)")
+                } catch {
+                    log.error("Failed to remove NMH manifest for \(browserName): \(error)")
+                }
             }
+            removeEmptyFolders(from: manifestURL.deletingLastPathComponent(), upTo: appSupportURL)
+        }
+    }
+
+    /// Walks up from `folder`, removing each folder that is empty, and stops at
+    /// the first one that isn't (a browser that's really installed keeps its
+    /// data there) or at `root`. `rmdir` only ever removes an empty folder, so
+    /// a browser's files, or another app's manifest, can't be deleted by this.
+    private static func removeEmptyFolders(from folder: URL, upTo root: URL) {
+        let rootPath = root.standardizedFileURL.path
+        var current = folder.standardizedFileURL
+        while current.path.hasPrefix(rootPath + "/"), rmdir(current.path) == 0 {
+            current = current.deletingLastPathComponent()
         }
     }
 
