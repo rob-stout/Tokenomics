@@ -212,4 +212,26 @@ final class CopilotProviderTests: XCTestCase {
         """)
         XCTAssertEqual(unlimited.shortWindow.sublabelOverride, "0 credits used")
     }
+
+    // MARK: - A12: reset dates don't depend on the user's calendar
+
+    func testFreeResetDate_isCalendarIndependent() throws {
+        let formatter = CopilotUserInfo.resetDateFormatter
+        XCTAssertEqual(formatter.calendar.identifier, .gregorian)
+        XCTAssertEqual(formatter.locale.identifier, "en_US_POSIX")
+        XCTAssertEqual(formatter.timeZone.secondsFromGMT(), 0)
+
+        let date = try XCTUnwrap(CopilotUserInfo.parseResetDate("2026-12-01"))
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let parts = utc.dateComponents([.year, .month, .day, .hour], from: date)
+        XCTAssertEqual([parts.year, parts.month, parts.day, parts.hour], [2026, 12, 1, 0])
+    }
+
+    func testFreeResetDate_drivesTheFreeSnapshot() throws {
+        let json = Data(#"{"access_type_sku":"free_limited_copilot","limited_user_reset_date":"2026-12-01","monthly_quotas":{"chat":50,"completions":2000},"limited_user_quotas":{"chat":40,"completions":1500}}"#.utf8)
+        let info = try JSONDecoder().decode(CopilotUserInfo.self, from: json)
+        let snapshot = CopilotProvider.mapToSnapshot(info)
+        XCTAssertEqual(snapshot.shortWindow.resetsAt, CopilotUserInfo.parseResetDate("2026-12-01"))
+    }
 }

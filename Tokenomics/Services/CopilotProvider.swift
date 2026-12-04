@@ -201,9 +201,7 @@ actor CopilotProvider: UsageProvider {
         // Parse reset date
         let resetsAt: Date
         if let resetStr = info.limitedUserResetDate {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            resetsAt = formatter.date(from: resetStr) ?? Date.distantFuture
+            resetsAt = CopilotUserInfo.parseResetDate(resetStr) ?? Date.distantFuture
         } else if let paidReset = info.paidResetDate {
             resetsAt = paidReset
         } else {
@@ -439,12 +437,25 @@ struct CopilotUserInfo: Decodable {
     /// date part matters, and it is a UTC date.
     var paidResetDate: Date? {
         guard let raw = quotaResetDateUTC ?? quotaResetDate else { return nil }
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.timeZone = TimeZone(identifier: "UTC")
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        return formatter.date(from: String(raw.prefix(10)))
+        return Self.parseResetDate(raw)
     }
+
+    /// "2026-12-01" (or the date part of a timestamp) as a UTC date. The formatter is
+    /// pinned to the Gregorian calendar and POSIX locale: with the user's calendar a
+    /// Buddhist or Japanese setting read the year as 1483 or 4044. (Free and paid
+    /// reset dates both go through here.)
+    static func parseResetDate(_ raw: String) -> Date? {
+        resetDateFormatter.date(from: String(raw.prefix(10)))
+    }
+
+    static let resetDateFormatter: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
 
     struct Quotas: Decodable {
         let chat: Int?
