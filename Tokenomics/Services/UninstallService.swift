@@ -102,7 +102,7 @@ struct UninstallService: Sendable {
     /// settings again: `cfprefsd` recreates the preferences file, the exporter
     /// recreates its Bridge folder and the app-group container, and an open
     /// onboarding window can start another CLI. Repeating those steps as the app
-    /// quits — however it quits — leaves nothing behind.
+    /// quits — however it quits — removes them again.
     ///
     /// The quit normally waits for the cleanup (`applicationShouldTerminate`);
     /// the lock covers the one case where it doesn't, a run that hung. If the
@@ -124,6 +124,7 @@ struct UninstallService: Sendable {
             defer { Self.fileStepsLock.unlock() }
             service.removeSupportFiles()
             service.removePreferences()
+            service.deleteEmptyPreferencesFilesAfterExit()
         }
     }
 
@@ -266,9 +267,10 @@ struct UninstallService: Sendable {
     /// plist file directly isn't enough: `cfprefsd` keeps the values cached and
     /// writes them back the next time the app saves anything.
     ///
-    /// Erasing makes `cfprefsd` write an empty `{}` plist a moment later. That
-    /// file is only deleted on a later pass (the sweep at quit), once the domain
-    /// is already empty: deleting it straight away races that write.
+    /// Erasing makes `cfprefsd` write an empty `{}` plist later. That file is
+    /// only deleted on a later pass, once the domain is already empty: deleting
+    /// it straight away races that write. See also
+    /// `deleteEmptyPreferencesFilesAfterExit()`.
     func removePreferences() {
         let defaults = UserDefaults.standard
         for domain in preferencesDomains {
@@ -281,8 +283,12 @@ struct UninstallService: Sendable {
         Self.log.info("Removed preferences")
     }
 
+    private func preferencesFile(for domain: String) -> URL {
+        library.appendingPathComponent("Preferences/\(domain).plist")
+    }
+
     private func removeEmptyPreferencesFile(for domain: String) {
-        let file = library.appendingPathComponent("Preferences/\(domain).plist")
+        let file = preferencesFile(for: domain)
         guard let data = try? Data(contentsOf: file),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any],
               plist.isEmpty else { return }
@@ -291,6 +297,51 @@ struct UninstallService: Sendable {
         } catch {
             Self.log.error("Failed to remove the empty preferences file: \(error.localizedDescription)")
         }
+    }
+
+    /// The sweep at quit usually has to erase the settings again (anything the
+    /// app saved after the cleanup, even a window position, brings the domain
+    /// back), and `cfprefsd` writes the emptied file only after the app has
+    /// exited: about five to six seconds later, measured. Nothing inside the app
+    /// can delete it, so a short shell loop that outlives the app watches for
+    /// it and deletes it. It deletes a file only while it holds no settings at
+    /// all (`{}`), and gives up after 30 seconds.
+    private func deleteEmptyPreferencesFilesAfterExit() {
+        let files = preferencesDomains.map(preferencesFile(for:))
+        guard !files.isEmpty else { return }
+        do {
+            try Self.startEmptyPreferencesFileWatcher(files: files, polls: 120)
+        } catch {
+            Self.log.error("Couldn't start the preferences-file cleanup: \(error.localizedDescription)")
+        }
+    }
+
+    /// Checks every quarter second, `polls` times. The paths are arguments, not
+    /// part of the script, so no path is ever interpreted by the shell.
+    @discardableResult
+    static func startEmptyPreferencesFileWatcher(files: [URL], polls: Int) throws -> Process {
+        let script = """
+            polls=$1
+            shift
+            i=0
+            while [ $i -lt "$polls" ]; do
+              for f in "$@"; do
+                if [ "$(/usr/bin/plutil -convert json -o - "$f" 2>/dev/null)" = "{}" ]; then
+                  /bin/rm -f "$f"
+                fi
+              done
+              /bin/sleep 0.25
+              i=$((i+1))
+            done
+            """
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        process.arguments = ["-c", script, "sh", String(polls)] + files.map(\.path)
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        return process
     }
 
     // MARK: - Bundle

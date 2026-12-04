@@ -290,6 +290,39 @@ final class UninstallServicePreferencesTests: XCTestCase {
         XCTAssertFalse(try defaultsRead(domain).output.contains("hasCompletedOnboarding"))
     }
 
+    /// The file watcher that outlives the app, on files in a temporary folder.
+    func testWatcherDeletesOnlyEmptyPreferencesFiles() throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("UninstallWatcher-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func plist(_ name: String, _ values: [String: Any]) throws -> URL {
+            let url = dir.appendingPathComponent(name)
+            try PropertyListSerialization.data(fromPropertyList: values, format: .binary, options: 0).write(to: url)
+            return url
+        }
+        let empty = try plist("empty.plist", [:])
+        let withSettings = try plist("settings.plist", ["textSize": "compact"])
+        // Written while the watcher is already running, like cfprefsd's late write.
+        let late = dir.appendingPathComponent("late.plist")
+        // A path with spaces and shell characters stays a plain argument.
+        let odd = try plist("a b $(touch pwned) ;.plist", [:])
+
+        let watcher = try UninstallService.startEmptyPreferencesFileWatcher(
+            files: [empty, withSettings, late, odd], polls: 12
+        )
+        Thread.sleep(forTimeInterval: 0.6)
+        _ = try plist("late.plist", [:])
+        watcher.waitUntilExit()
+
+        let fm = FileManager.default
+        XCTAssertFalse(fm.fileExists(atPath: empty.path))
+        XCTAssertFalse(fm.fileExists(atPath: late.path), "Missed the file written after it started")
+        XCTAssertFalse(fm.fileExists(atPath: odd.path))
+        XCTAssertTrue(fm.fileExists(atPath: withSettings.path), "Deleted a file that still has settings")
+        XCTAssertFalse(fm.fileExists(atPath: dir.appendingPathComponent("pwned").path))
+    }
+
     func testNeverDeletesAPreferencesFileThatStillHasSettings() throws {
         let suite = try XCTUnwrap(UserDefaults(suiteName: domain))
         suite.set("compact", forKey: "textSize")
