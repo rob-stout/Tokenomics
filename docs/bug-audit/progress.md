@@ -23,8 +23,8 @@ uninstall. See docs/onboarding-audit-progress.md.
       second pass on the seams between areas
 - [x] Round 3: third pass on whatever rounds 1-2 covered thinnest; final fix list in fixes.md
 - [x] Fixes by Opus subagents (one branch per area, merged into fix/bug-audit, full suites)
-- [ ] Check the fixes: independent review of the merged diff + all test suites
-- [ ] Report to Rob. NOT merged to main.
+- [x] Check the fixes: independent review of the merged diff + all test suites
+- [x] Report to Rob. NOT merged to main.
 
 ## Log
 - R1 D extension DONE: 12 findings (0 crit, 1 high, 5 med, 6 low) in round1-extension.md. node_modules was missing so tests/typecheck were not run by the auditor; installing now for later rounds.
@@ -54,3 +54,8 @@ uninstall. See docs/onboarding-audit-progress.md.
 - CHECK phase started: full Swift suite running on the combined branch; independent Opus review writing review-final.md. Known gap to confirm: heartbeat can recreate the Bridge folder during uninstall.
 - CHECK: full Swift suite on the combined branch: 940 passed, 3 skipped, 0 failed (943), after two test-only fixes by me (AccessoryPolicyTests merge mismatch; NotificationServiceTests delivery-order flake, 30x clean). Extension: 361 pass. Waiting on review-final.md.
 - REVIEW DONE (review-final.md): 1 must-fix (R1 Safari-only / post-uninstall users get permanent 'Mac app isn't running'), 6 should-fix (R2 widget writes still not skipped, R3 extension zeroes windows the Mac keeps, R4 delete-my-data vs in-flight send, R5 cask zap list, R6 uninstall shutdown of exporter/polling, R7 stale fetch overwrite), 7 owner notes, 4 untrue claims in fixed-*.md. Wire format, consent handshake, alert persistence, check-off pacing, test isolation found sound. Opus fix agent launched: worktree audit-review-fixes, branch fix/audit-review-fixes.
+- REVIEW FIXES merged (4fcfa15): R1-R7 + ordered notification delivery fixed; four untrue claims in fixed-*.md corrected (fixed-review.md).
+- FINAL on fix/bug-audit @ 4fcfa15: Swift 956 passed, 3 skipped, 0 failed (959); extension 372 passed, 0 failed, typecheck clean. Run by the coordinator after the last merge.
+- JOB COMPLETE. Branch holds: onboarding audit, uninstall check-off, test isolation, four fix packages, review fixes. NOT merged to main, NOT pushed, nothing released or uploaded.
+  Not verified by anyone: any run in a real browser, against the real Mac app, a real uninstall, or on macOS 14/15.
+  Open for Rob: Safari 17 fallback (D4/X3-7); macOS 14 VM test for C1; Edge Add-ons still on 1.1.2; dev extension ID in production (C8); Smart-mode ranking (A15); copy review (fixed-macui.md owner list, X3-6 labels, 'Mac app isn't running' banner); tap repo cask needs the 8 zap lines; live checks listed in round3-*.md and fixed-*.md; app dragged to Trash still shows 'Mac app isn't running'.
