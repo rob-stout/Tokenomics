@@ -1,13 +1,14 @@
 import Foundation
 @testable import Tokenomics
 
-/// Unit tests run inside the app, so `UserDefaults.standard` is the real app's
-/// settings. Wrap a test in this to save the given keys, clear them for a clean
-/// start, and put the real values back afterwards.
+/// Unit tests run inside the app, which reads and writes `AppDefaults.store`.
+/// Under tests that's already a throwaway store, separate from the real
+/// settings (see `AppDefaults`). Wrapping a test in this still saves the given
+/// keys, clears them for a clean start and puts the earlier values back, so
+/// tests sharing one process can't leak settings into each other.
 ///
-/// Tests run in several processes at once, so a file lock keeps two processes
-/// from interleaving: otherwise one could save another's test value as "real"
-/// and restore that.
+/// The file lock dates from when every test process shared the real settings;
+/// it's harmless now and stays as a backstop.
 final class PreservedDefaults {
     private let keys: [String]
     private var saved: [String: Any] = [:]
@@ -17,7 +18,7 @@ final class PreservedDefaults {
         self.keys = keys
         lockFD = open(NSTemporaryDirectory() + "tokenomics-tests-defaults.lock", O_CREAT | O_RDWR, 0o600)
         flock(lockFD, LOCK_EX)
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.store
         for key in keys {
             if let value = defaults.object(forKey: key) { saved[key] = value }
             defaults.removeObject(forKey: key)
@@ -25,7 +26,7 @@ final class PreservedDefaults {
     }
 
     func restore() {
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.store
         for key in keys { defaults.set(saved[key], forKey: key) } // nil removes the key
         flock(lockFD, LOCK_UN)
         close(lockFD)

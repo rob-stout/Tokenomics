@@ -90,7 +90,7 @@ final class WebPoolsVisualTests: XCTestCase {
         let out = URL(fileURLWithPath: dir)
         try FileManager.default.createDirectory(at: out, withIntermediateDirectories: true)
         let widgetFile = out.appendingPathComponent("widget-data-brand-off.json")
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.store
         let priorFlag = defaults.object(forKey: FeatureFlags.brandAggregationKey)
         let priorOrder = SettingsService.providerOrder
         let priorOrderStamp = defaults.object(forKey: "providerOrderChangedAt")

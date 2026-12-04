@@ -78,7 +78,7 @@ final class UsageViewModel {
                 demoModeEnabled = false
                 return
             }
-            UserDefaults.standard.set(demoModeEnabled, forKey: DemoModeService.userDefaultsKey)
+            AppDefaults.store.set(demoModeEnabled, forKey: DemoModeService.userDefaultsKey)
             if demoModeEnabled {
                 applyDemoData(snapshots: DemoData.allSnapshots)
             }
@@ -398,7 +398,7 @@ final class UsageViewModel {
 
         // Restore demo mode from UserDefaults — only honoured in debug/beta builds.
         if BuildInfo.showsDebugTools {
-            let saved = UserDefaults.standard.bool(forKey: DemoModeService.userDefaultsKey)
+            let saved = AppDefaults.store.bool(forKey: DemoModeService.userDefaultsKey)
             if saved {
                 self.demoModeEnabled = true
                 applyDemoData(snapshots: DemoData.allSnapshots)

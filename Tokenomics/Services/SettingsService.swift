@@ -116,8 +116,9 @@ extension View {
 
 /// Persists user preferences for multi-provider configuration
 enum SettingsService {
-    // UserDefaults.standard is documented as thread-safe by Apple
-    nonisolated(unsafe) private static let defaults = UserDefaults.standard
+    // The real settings when live; a throwaway store under tests (see AppDefaults).
+    // UserDefaults is documented as thread-safe by Apple.
+    nonisolated(unsafe) private static let defaults = AppDefaults.store
 
     // MARK: - Onboarding
 

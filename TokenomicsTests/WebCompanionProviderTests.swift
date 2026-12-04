@@ -285,7 +285,7 @@ final class WebCompanionProviderTests: XCTestCase {
             var value: Int { lock.lock(); defer { lock.unlock() }; return n }
         }
         let counter = Counter()
-        let service = WebCompanionService(onStateChanged: { counter.bump() })
+        let service = WebCompanionService(onStateChanged: { counter.bump() }, directories: [])
         await service.handleStateChange(ExtSideState(updatedAt: now, snapshots: [:], providerVisibility: [:]))
         await service.handleStateChange(ExtSideState(updatedAt: now, snapshots: [:], providerVisibility: [:]))
         XCTAssertEqual(counter.value, 2)

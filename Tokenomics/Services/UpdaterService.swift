@@ -18,7 +18,7 @@ struct PendingUpdateStore {
     let defaults: UserDefaults
     let key: String
 
-    init(defaults: UserDefaults = .standard, key: String = PendingUpdateStore.defaultKey) {
+    init(defaults: UserDefaults = AppDefaults.store, key: String = PendingUpdateStore.defaultKey) {
         self.defaults = defaults
         self.key = key
     }
@@ -51,7 +51,8 @@ struct PendingUpdateStore {
 @MainActor
 @Observable
 final class UpdaterService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUStandardUserDriverDelegate {
-    @ObservationIgnored private var updaterController: SPUStandardUpdaterController!
+    /// Nil inside the unit-test host, where Sparkle never starts.
+    @ObservationIgnored private var updaterController: SPUStandardUpdaterController?
     @ObservationIgnored private var canCheckObservation: NSKeyValueObservation?
     private let pendingStore = PendingUpdateStore()
 
@@ -61,35 +62,44 @@ final class UpdaterService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUSta
     override init() {
         super.init()
 
-        // Pass self as both updaterDelegate (for post-install hooks) and userDriverDelegate (for gentle reminders)
-        updaterController = SPUStandardUpdaterController(
-            startingUpdater: true,
-            updaterDelegate: self,
-            userDriverDelegate: self
-        )
-
-        // Clear stale SUAutomaticallyUpdate = 0 that can persist from first-launch
-        // when Sparkle's opt-in dialog never showed (common in LSUIElement apps)
-        UserDefaults.standard.removeObject(forKey: "SUAutomaticallyUpdate")
-
-        // Ensure automatic checks are enabled (overrides any stale UserDefaults preference)
-        updaterController.updater.automaticallyChecksForUpdates = true
-
-        // Mirror Sparkle's KVO-observable canCheckForUpdates into our property
-        canCheckObservation = updaterController.updater.observe(
-            \.canCheckForUpdates,
-            options: [.initial, .new]
-        ) { [weak self] updater, _ in
-            let canCheck = updater.canCheckForUpdates
-            Task { @MainActor in self?.canCheckForUpdates = canCheck }
+        // Sparkle keeps its own state in the real settings (UserDefaults.standard)
+        // and checks the network on a timer, so it must not run in the test host.
+        if !RuntimeEnvironment.isRunningTests {
+            startSparkle()
         }
 
         let current = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
         updateAvailable = pendingStore.shouldShowBadge(currentVersion: current)
     }
 
+    private func startSparkle() {
+        // Pass self as both updaterDelegate (for post-install hooks) and userDriverDelegate (for gentle reminders)
+        let controller = SPUStandardUpdaterController(
+            startingUpdater: true,
+            updaterDelegate: self,
+            userDriverDelegate: self
+        )
+        updaterController = controller
+
+        // Clear stale SUAutomaticallyUpdate = 0 that can persist from first-launch
+        // when Sparkle's opt-in dialog never showed (common in LSUIElement apps)
+        UserDefaults.standard.removeObject(forKey: "SUAutomaticallyUpdate")
+
+        // Ensure automatic checks are enabled (overrides any stale UserDefaults preference)
+        controller.updater.automaticallyChecksForUpdates = true
+
+        // Mirror Sparkle's KVO-observable canCheckForUpdates into our property
+        canCheckObservation = controller.updater.observe(
+            \.canCheckForUpdates,
+            options: [.initial, .new]
+        ) { [weak self] updater, _ in
+            let canCheck = updater.canCheckForUpdates
+            Task { @MainActor in self?.canCheckForUpdates = canCheck }
+        }
+    }
+
     func checkForUpdates() {
-        updaterController.checkForUpdates(nil)
+        updaterController?.checkForUpdates(nil)
     }
 
     // MARK: - Pending update persistence

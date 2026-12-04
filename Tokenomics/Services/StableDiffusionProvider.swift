@@ -200,7 +200,7 @@ struct BalanceHistory: Codable {
     static let stabilityKey = "stableDiffusion_balanceHistory"
 
     static func load(key: String = stabilityKey) -> BalanceHistory {
-        guard let data = UserDefaults.standard.data(forKey: key),
+        guard let data = AppDefaults.store.data(forKey: key),
               let history = try? JSONDecoder().decode(BalanceHistory.self, from: data) else {
             return BalanceHistory()
         }
@@ -209,6 +209,6 @@ struct BalanceHistory: Codable {
 
     func save(key: String = stabilityKey) {
         guard let data = try? JSONEncoder().encode(self) else { return }
-        UserDefaults.standard.set(data, forKey: key)
+        AppDefaults.store.set(data, forKey: key)
     }
 }

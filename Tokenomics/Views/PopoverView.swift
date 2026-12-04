@@ -35,7 +35,7 @@ struct PopoverView: View {
     @State private var selectedBrand: BrandId?
     /// Celebration screen for resets the user was waiting on (they'd hit their alert level).
     @State private var resetCelebration: ResetCelebration?
-    @AppStorage("textSize") private var textSizeRaw: String = TextSize.compact.rawValue
+    @AppStorage("textSize", store: AppDefaults.store) private var textSizeRaw: String = TextSize.compact.rawValue
     private var textSize: TextSize { TextSize(rawValue: textSizeRaw) ?? .compact }
 
     @Environment(\.openWindow) private var openWindow

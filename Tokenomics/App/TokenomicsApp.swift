@@ -3,7 +3,32 @@ import SwiftUI
 import UserNotifications
 import os
 
+// MARK: - Entry point
+
+/// Picks what this process runs. The unit tests use the app as their host, and
+/// launching the real app there would start polling with the owner's
+/// credentials, Sparkle, the browser bridge, widget writes and the onboarding
+/// window. The test host gets an empty app instead; production is unchanged.
 @main
+enum AppEntryPoint {
+    @MainActor
+    static func main() {
+        if RuntimeEnvironment.isRunningTests {
+            TestHostApp.main()
+        } else {
+            TokenomicsApp.main()
+        }
+    }
+}
+
+/// Keeps an app run loop going for XCTest without any of the app's scenes,
+/// view model or app delegate.
+struct TestHostApp: App {
+    var body: some Scene {
+        Settings { EmptyView() }
+    }
+}
+
 struct TokenomicsApp: App {
     // @State, not @StateObject: the App only owns the view model — the views
     // observe it. With @StateObject every published change (each poll result)
@@ -244,7 +269,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Under unit tests (this app is their host) writes go to a throwaway dir, so a
     /// test run never pushes test data to the user's real extension.
     let macSideStateExporter: MacSideStateExporter = {
-        if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+        if RuntimeEnvironment.isRunningTests {
             let dir = FileManager.default.temporaryDirectory
                 .appendingPathComponent("TokenomicsTestHostBridge", isDirectory: true)
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -273,7 +298,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Unit tests launch this app as their host. Skip the browser bridge there so a
         // test run can't repoint the browsers' connector at the test build or push test
         // data (e.g. a shuffled tab order) to the user's real extension.
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard !RuntimeEnvironment.isRunningTests else { return }
         installNMHManifests()
         startBridgeServices()
     }

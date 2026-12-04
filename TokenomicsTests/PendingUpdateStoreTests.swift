@@ -13,15 +13,25 @@ final class PendingUpdateStoreTests: XCTestCase {
     private var suiteName: String!
     private var store: PendingUpdateStore!
 
+    private var folder: URL?
+
     override func setUp() {
         super.setUp()
-        suiteName = "PendingUpdateStoreTests-\(UUID().uuidString)"
+        // A suite name that's a path keeps the file in this temp folder; a plain
+        // name would leave an empty plist in ~/Library/Preferences on every run.
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("PendingUpdateStoreTests-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        self.folder = folder
+        suiteName = folder.appendingPathComponent("defaults").path
         defaults = UserDefaults(suiteName: suiteName)
         store = PendingUpdateStore(defaults: defaults, key: "PendingUpdateVersion")
     }
 
     override func tearDown() {
         defaults.removePersistentDomain(forName: suiteName)
+        if let folder { try? FileManager.default.removeItem(at: folder) }
+        folder = nil
         defaults = nil
         store = nil
         suiteName = nil

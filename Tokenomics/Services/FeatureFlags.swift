@@ -19,8 +19,8 @@ enum FeatureFlags {
     /// usage data — only how it's grouped for display.
     static var brandAggregation: Bool {
         // On unless the user turned it off (Settings → Preferences → Group by company).
-        get { UserDefaults.standard.object(forKey: brandAggregationKey) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: brandAggregationKey) }
+        get { AppDefaults.store.object(forKey: brandAggregationKey) as? Bool ?? true }
+        set { AppDefaults.store.set(newValue, forKey: brandAggregationKey) }
     }
 
     static let brandAggregationKey = "tokenomics.brandAggregation.enabled"

@@ -20,27 +20,22 @@ final class PopoverBrandAggregationTests: XCTestCase {
 
     // MARK: - Setup / Teardown
 
-    private var savedFlag: Any?
+    private var preserved: PreservedDefaults?
 
     override func setUp() {
         super.setUp()
-        // Start each test with the flag explicitly off (it defaults on) and clean
-        // visibility state; the developer's own setting is restored after.
-        savedFlag = UserDefaults.standard.object(forKey: FeatureFlags.brandAggregationKey)
+        // Start each test with the flag explicitly off (it defaults on), clean
+        // visibility state and no pin; whatever was there is put back after.
+        preserved = PreservedDefaults(keys: [
+            FeatureFlags.brandAggregationKey, "providerVisibility", "pinnedProviders",
+        ])
         FeatureFlags.brandAggregation = false
-        clearVisibilityDefaults()
     }
 
     override func tearDown() {
-        if let savedFlag { UserDefaults.standard.set(savedFlag, forKey: FeatureFlags.brandAggregationKey) }
-        else { UserDefaults.standard.removeObject(forKey: FeatureFlags.brandAggregationKey) }
-        clearVisibilityDefaults()
+        preserved?.restore()
+        preserved = nil
         super.tearDown()
-    }
-
-    private func clearVisibilityDefaults() {
-        // SettingsService stores visibility under "providerVisibility" key.
-        UserDefaults.standard.removeObject(forKey: "providerVisibility")
     }
 
     // MARK: - BEFORE: Flag-off path (rollback safety net)
