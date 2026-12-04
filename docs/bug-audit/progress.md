@@ -1,0 +1,45 @@
+# Bug audit: app, bridge, extension (Chrome, Edge, Safari)
+
+Job (Rob, 2026-12-04): three rounds of bug audit over the Mac app, the bridge and the
+browser extension (Chrome, Edge, Safari builds); log the needed fixes; Opus subagents fix
+them; then check their work.
+
+Worktree: ~/projects/tokenomics-worktrees/bug-audit, branch fix/bug-audit
+(off fix/onboarding-audit f5745b2, which contains main 146f20f).
+Rules: no force-push; no merge to main / release / store upload without Rob; never run the
+real uninstall; no launching the installed app; no calls to real provider accounts.
+Out of scope (audited 2026-12-04 already): onboarding connectors, GuidedInstallRunner,
+uninstall. See docs/onboarding-audit-progress.md.
+
+## Phases
+- [x] Round 1: four Opus auditors, one per area (read-only). Findings in round1-*.md
+      A app-data:  providers, polling, rate limiting, credentials, usage math
+      B app-ui:    popover, settings, menu bar rings, notifications, widgets, updater
+      C bridge:    TokenomicsBridge NMH host, NMHManifestInstaller, MacSideStateExporter,
+                   WebCompanion*, extension bridge.ts, Safari app-group handler
+      D extension: background.ts, readers, content scripts, popup/options, storage,
+                   manifest + build.mjs variants (Chrome, Edge, Safari), Safari wrapper app
+- [x] Round 2: adversarial verification of round-1 findings (drop false positives) + a
+      second pass on the seams between areas
+- [x] Round 3: third pass on whatever rounds 1-2 covered thinnest; final fix list in fixes.md
+- [ ] Fixes by Opus subagents (one branch per area, merged into fix/bug-audit, full suites)
+- [ ] Check the fixes: independent review of the merged diff + all test suites
+- [ ] Report to Rob. NOT merged to main.
+
+## Log
+- R1 D extension DONE: 12 findings (0 crit, 1 high, 5 med, 6 low) in round1-extension.md. node_modules was missing so tests/typecheck were not run by the auditor; installing now for later rounds.
+- Extension baseline in this worktree: npm ci done, typecheck clean, 315 tests pass / 0 fail (v1.1.5).
+- R1 C bridge DONE: 9 findings (2 high, 2 med, 5 low) in round1-bridge.md. C1 (ms dates vs .iso8601 on macOS 14) is a guess needing a macOS 14 run; works on this Mac's macOS.
+- R1 A app-data DONE: 16 findings (1 high, 7 med, 8 low) in round1-app-data.md.
+- R1 B app-ui DONE: 14 findings (1 high, 6 med, 7 low) in round1-app-ui.md. Auditor warns the unit-test host reads the owner's real com.robstout.tokenomics defaults (verify in round 2).
+- Round 1 total: 51 findings, 5 high, 0 critical. Round 2 (3 Opus verifiers) launched.
+- R2 B app-ui DONE (round2-app-ui.md): 12 confirmed, 2 need live check; 7 new (2 med, 5 low). B1 confetti CPU spin reproduced (high).
+  URGENT B2-1: unit tests run inside the real app and write the owner's real com.robstout.tokenomics defaults (pin -> Codex, Text Size -> Compact, providerVisibility erased). Fix agent launched first, ahead of the fix phase: worktree test-isolation, branch fix/test-isolation. Until merged, avoid running the Swift suite.
+- R2 A app-data DONE (round2-app-data.md): 14 confirmed, 0 refuted, 2 need live check (A11 Cursor 401/403; A16 Ultra five_hour:null, high if real); A1 down to medium; 7 new (4 med incl. tests, 3 low). Note: this verifier ran the full Swift suite (800 pass) before the test-isolation fix landed.
+- R2 C+D bridge/extension DONE (round2-bridge-extension.md): 19 confirmed, 2 need live check (D6, D7); C1 raised to CRITICAL (ms dates rejected by .iso8601 on macOS 14/15, from swift-foundation source; not run on those OSes); D1 down to medium; 6 new (3 med, 3 low). Edge store still serving 1.1.2 (CD2-3).
+- Round 3 launched: two Opus auditors (round3-mac.md, round3-extension.md): second opinion on round-2 new findings + C1, three-build comparison, remaining gaps. After they report: consolidate fixes.md into work packages, then fix agents.
+- FIX B2-1 test isolation DONE + merged (659ae4c): unit-test host no longer launches the live app or touches real settings, Sparkle, notifications, widgets, bridge files, login item, Keychain/gh. 805 passed, 3 skipped, 0 failed (3 runs). Real prefs file identical before/after the final run. Swift suite is safe to run again from fix/bug-audit onward.
+  Leftovers for Rob: 2079 stale PendingUpdateStoreTests-*.plist files in ~/Library/Preferences (not deleted); 3 old debug copies of Tokenomics still running from Xcode DerivedData (PIDs 2078, 4530, 7667, started Dec 3 evening) alongside the installed app.
+- R3 Mac DONE (round3-mac.md): 11/13 round-2 new findings confirmed, 2 need live check; 6 new (2 med: M3-1 exporter only wired on first popover open, M3-2 Disconnect no-op for Runway/Stability; 4 low). Visibility sync, Cursor sqlite, file watching, widget extremes found sound.
+- R3 extension DONE (round3-extension.md): all 7 challenged items upheld; C1 stays CRITICAL for macOS 14/15 (proven by source + Apple docs, not run on those OSes); 9 new (2 med X3-1 malformed 200 -> 0% reading, X3-2 Safari site access; 1 low-med; 5 low; 1 info). Shipped 1.1.5 Chrome/Edge/Safari packages match source.
+- All three audit rounds complete. Fix list in fixes.md; four Opus fix agents launched (ext, mac-bridge, mac-data, mac-ui).
