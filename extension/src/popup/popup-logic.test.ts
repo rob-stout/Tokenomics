@@ -321,3 +321,17 @@ test('D1: provider with unauthenticated auth shows the sign-in state, not its ol
   const grok = list.find((vp) => vp.providerId === 'grok');
   assert.equal(grok?.signedOut, false);
 });
+
+// ── X3-5: Refresh says what it couldn't read ──
+
+import { refreshNotice } from './popup-logic';
+
+test('X3-5: refresh notice names the providers that failed, and says nothing on success', () => {
+  const name = (id: string) => ({ udio: 'Udio', grok: 'Grok' } as Record<string, string>)[id] ?? id;
+  assert.equal(refreshNotice({ kind: 'REFRESH_COMPLETE' }, name), null);
+  assert.equal(refreshNotice({ kind: 'REFRESH_COMPLETE', failed: [] }, name), null);
+  assert.equal(refreshNotice({ kind: 'REFRESH_COMPLETE', failed: ['udio', 'grok'] }, name), 'Couldn’t refresh Udio, Grok');
+  assert.equal(refreshNotice({ kind: 'REFRESH_FAILED', error: 'x' }, name), 'Couldn’t refresh');
+  assert.equal(refreshNotice(undefined, name), 'Couldn’t refresh');
+  assert.match(refreshNotice({ kind: 'REFRESH_BACKOFF', until: Date.now() + 60_000 }, name) ?? '', /^Rate-limited until /);
+});

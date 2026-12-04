@@ -34,7 +34,11 @@ import {
 } from '../storage';
 import { useTextLabels } from '../label-mode';
 import { applyIncomingOrder, effectiveOrder, groupByBrand, stampUserOrder } from '../provider-order';
-import { type ProviderId } from '../types';
+import { isProviderId, PROVIDER_META, type ProviderId } from '../types';
+
+function displayNameOf(id: string): string {
+  return isProviderId(id) ? PROVIDER_META[id].displayName : id;
+}
 import { BridgeBanner } from './components/BridgeBanner';
 import { ConsentScreen } from './components/ConsentScreen';
 import { EmptyState } from './components/EmptyState';
@@ -49,6 +53,7 @@ import {
   bridgeWindowToWindowUsage,
   COMPANY_GROUPS,
   memberHasNothingCurrent,
+  refreshNotice,
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
@@ -189,6 +194,12 @@ function UsageApp() {
     return () => browser.storage.onChanged.removeListener(handler);
   }, []);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (refreshNote === null) return;
+    const id = setTimeout(() => setRefreshNote(null), 8000);
+    return () => clearTimeout(id);
+  }, [refreshNote]);
   const textLabels = useTextLabels();
 
   // ── Initial load from storage ──────────────────────────────────
@@ -380,6 +391,7 @@ function UsageApp() {
   // ── Refresh handler ────────────────────────────────────────────
   const handleRefresh = async () => {
     setIsRefreshing(true);
+    setRefreshNote(null);
     try {
       const message: ExtensionMessage = { kind: 'REFRESH_REQUESTED' };
       const response = (await browser.runtime.sendMessage(message)) as
@@ -387,11 +399,11 @@ function UsageApp() {
         | undefined;
       if (response?.kind === 'REFRESH_FAILED') {
         console.warn('[tokenomics] refresh failed:', response.error);
-      } else if (response?.kind === 'REFRESH_BACKOFF') {
-        console.warn('[tokenomics] refresh skipped, rate limited until', new Date(response.until));
       }
+      setRefreshNote(refreshNotice(response, displayNameOf));
     } catch (err) {
       console.warn('[tokenomics] refresh dispatch failed', err);
+      setRefreshNote(refreshNotice(undefined, displayNameOf));
     } finally {
       setIsRefreshing(false);
     }
@@ -487,6 +499,7 @@ function UsageApp() {
 
       <SyncFooter
         lastSynced={lastSynced}
+        notice={refreshNote}
         isLoading={isRefreshing}
         onRefresh={handleRefresh}
         onSettings={handleSettings}

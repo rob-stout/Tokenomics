@@ -6,6 +6,7 @@
  */
 
 import type { BridgeState } from '../bridge';
+import type { ExtensionResponse } from '../messages';
 import type { BridgeSnapshot, ProviderVisibilitySetting } from '../bridge-types';
 import type { ProviderUsageSnapshot } from '../snapshot';
 import { sortByOrder } from '../provider-order';
@@ -222,6 +223,28 @@ export function bridgeWindowToWindowUsage(w: BridgeSnapshot['shortWindow']): {
  */
 export function isWebProvider(id: ProviderId): boolean {
   return (WEB_PROVIDERS as readonly string[]).includes(id);
+}
+
+// ── Refresh result ───────────────────────────────────────────────
+
+/**
+ * One line for the footer after Refresh, or null when everything refreshed.
+ * `displayName` maps a provider id to its user-facing name.
+ */
+export function refreshNotice(
+  response: ExtensionResponse | undefined,
+  displayName: (id: string) => string,
+): string | null {
+  if (!response) return 'Couldn’t refresh';
+  if (response.kind === 'REFRESH_BACKOFF') {
+    const at = new Date(response.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return `Rate-limited until ${at}`;
+  }
+  if (response.kind === 'REFRESH_FAILED') return 'Couldn’t refresh';
+  if (response.kind === 'REFRESH_COMPLETE' && response.failed && response.failed.length > 0) {
+    return `Couldn’t refresh ${response.failed.map(displayName).join(', ')}`;
+  }
+  return null;
 }
 
 // ── Mac app banner ───────────────────────────────────────────────

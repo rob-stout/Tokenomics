@@ -355,24 +355,27 @@ browser.runtime.onMessage.addListener(
         // All seven pollable web providers are backed off — surface the soonest expiry.
         return { kind: 'REFRESH_BACKOFF', until: Math.min(...activeBackoffs) };
       }
-      try {
-        await Promise.all([
-          pollClaude('manual'),
-          pollMidjourney('manual'),
-          pollElevenLabs('manual'),
-          pollGrok('manual'),
-          pollPerplexity('manual'),
-          pollLeonardo('manual'),
-          pollUdio('manual'),
-          redetectChatGPTPlan('manual'),
-        ]);
-        await recomputeChatGPTSnapshot();
-        // geminiConsumer is content-script-driven — no manual re-fetch here.
-        // leonardo re-fetches from cached creds (skips silently if none yet).
-        return { kind: 'REFRESH_COMPLETE' };
-      } catch (err) {
-        return { kind: 'REFRESH_FAILED', error: String(err) };
-      }
+      // allSettled: one failing reader must not end the refresh (and stop the
+      // spinner) while the others are still running, and the popup needs to
+      // know which ones failed.
+      const readers: [ProviderId, () => Promise<void>][] = [
+        ['claude', () => pollClaude('manual')],
+        ['midjourney', () => pollMidjourney('manual')],
+        ['elevenlabs', () => pollElevenLabs('manual')],
+        ['grok', () => pollGrok('manual')],
+        ['perplexity', () => pollPerplexity('manual')],
+        ['leonardo', () => pollLeonardo('manual')],
+        ['udio', () => pollUdio('manual')],
+        ['chatgpt', async () => {
+          await redetectChatGPTPlan('manual');
+          await recomputeChatGPTSnapshot();
+        }],
+      ];
+      const results = await Promise.allSettled(readers.map(([, read]) => read()));
+      const failed = readers.filter((_, i) => results[i]?.status === 'rejected').map(([id]) => id);
+      // geminiConsumer and suno are content-script-driven — no manual re-fetch here.
+      // leonardo re-fetches from cached creds (skips silently if none yet).
+      return { kind: 'REFRESH_COMPLETE', ...(failed.length > 0 ? { failed } : {}) };
     }
 
     return undefined;

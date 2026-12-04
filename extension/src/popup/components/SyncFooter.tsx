@@ -5,6 +5,8 @@ import { IconGear, IconRefresh } from './icons';
 
 interface Props {
   lastSynced: Date | null;
+  /** Shown in place of the sync time, e.g. which providers a refresh couldn't read. */
+  notice?: string | null;
   isLoading: boolean;
   onRefresh: () => void;
   onSettings: () => void;
@@ -28,6 +30,7 @@ function formatSyncText(lastSynced: Date | null, now: number): string {
 
 export function SyncFooter({
   lastSynced,
+  notice = null,
   isLoading,
   onRefresh,
   onSettings,
@@ -44,7 +47,9 @@ export function SyncFooter({
 
   return (
     <footer class="sync-footer">
-      <span class="sync-footer__text">{formatSyncText(lastSynced, now)}</span>
+      <span class="sync-footer__text" role="status" aria-live="polite">
+        {notice ?? formatSyncText(lastSynced, now)}
+      </span>
 
       <div class="sync-footer__actions">
         <button
