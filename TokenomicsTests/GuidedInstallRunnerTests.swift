@@ -40,4 +40,85 @@ final class GuidedInstallRunnerTests: XCTestCase {
         XCTAssertNotEqual(exitCode, 0, "sleep should have been terminated, not finished")
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
+
+    /// gemini asks "Do you want to continue? [Y/n]: " with no newline and waits for
+    /// an answer. Before the fix that text never reached the connector, so it never
+    /// answered and the browser never opened. Here a shell script plays gemini: it
+    /// only prints "got y" if we saw the question and answered it.
+    func testAYesNoQuestionWithoutANewlineArrivesAndCanBeAnswered() async throws {
+        let runner = GuidedInstallRunner()
+        let handle = try await runner.runCommand(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            args: ["-c", "printf 'Opening authentication page in your browser. Do you want to continue? [Y/n]: '; read answer; echo \"got $answer\""]
+        )
+
+        var lines: [String] = []
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            await runner.cancel()
+        }
+        for await event in handle.events {
+            guard case .stdout(let line) = event else { continue }
+            lines.append(line)
+            if line.contains("Do you want to continue?") { handle.writeStdin("y\n") }
+        }
+        timeout.cancel()
+
+        XCTAssertEqual(lines.first, "Opening authentication page in your browser. Do you want to continue? [Y/n]:")
+        XCTAssertEqual(lines.last, "got y")
+    }
+}
+
+final class OutputLineSplitterTests: XCTestCase {
+
+    private func split(_ text: String) -> [String] {
+        var splitter = OutputLineSplitter()
+        var out: [String] = []
+        for byte in Array(text.utf8) {
+            if let line = splitter.append(byte) { out.append(line) }
+        }
+        if let rest = splitter.finish() { out.append(rest) }
+        return out
+    }
+
+    func testOrdinaryLines() {
+        XCTAssertEqual(split("one\ntwo\r\nthree"), ["one", "two", "three"])
+    }
+
+    func testYesNoPromptIsDeliveredBeforeItsNewline() {
+        var splitter = OutputLineSplitter()
+        var delivered: String?
+        for byte in Array("Do you want to continue? [Y/n]: ".utf8) {
+            if let line = splitter.append(byte) { delivered = line }
+        }
+        XCTAssertEqual(delivered, "Do you want to continue? [Y/n]:")
+    }
+
+    /// gh's device-code line must stay whole: the code scanner reads it as one line.
+    func testColonLinesThatAreNotQuestionsStayWhole() {
+        XCTAssertEqual(
+            split("! First copy your one-time code: ABCD-1234\nOpen this URL: https://github.com/login/device\n"),
+            ["! First copy your one-time code: ABCD-1234", "Open this URL: https://github.com/login/device"]
+        )
+    }
+
+    func testColoredPromptStillCounts() {
+        XCTAssertTrue(OutputLineSplitter.looksLikePrompt("\u{1B}[1mContinue? [Y/n]\u{1B}[0m: "))
+    }
+}
+
+final class ClaudeInstallGateTests: XCTestCase {
+
+    /// A leftover sign-in on a Mac without Claude Code must lead to the install
+    /// step, not to Terminal (where `claude` would be "command not found").
+    func testLeftoverSignInWithoutTheProgramMeansInstallFirst() {
+        XCTAssertEqual(ClaudeConnector.requiringBinary(.authExpired, binaryPresent: { false }), .notInstalled)
+        XCTAssertEqual(ClaudeConnector.requiringBinary(.installedNoAuth, binaryPresent: { false }), .notInstalled)
+    }
+
+    func testWithTheProgramPresentNothingChanges() {
+        XCTAssertEqual(ClaudeConnector.requiringBinary(.authExpired, binaryPresent: { true }), .authExpired)
+        XCTAssertEqual(ClaudeConnector.requiringBinary(.installedNoAuth, binaryPresent: { true }), .installedNoAuth)
+        XCTAssertEqual(ClaudeConnector.requiringBinary(.connected(plan: "Max"), binaryPresent: { false }), .connected(plan: "Max"))
+    }
 }

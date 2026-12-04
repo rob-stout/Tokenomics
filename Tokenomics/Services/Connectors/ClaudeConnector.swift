@@ -134,7 +134,7 @@ actor ClaudeConnector: ProviderConnector {
         }
 
         // No active phase — delegate to provider for terminal states.
-        let state = await provider.checkConnection()
+        let state = Self.requiringBinary(await provider.checkConnection())
         // Reentrancy: a tap (skip, install) may have moved the phase while we awaited;
         // answer for the new phase instead of overwriting it with a stale verdict.
         guard case .none = activePhase else { return await currentStep() }
@@ -177,6 +177,23 @@ actor ClaudeConnector: ProviderConnector {
         }
     }
 
+    /// A leftover sign-in (a keychain item or `~/.claude/.credentials.json` from an
+    /// earlier install) doesn't mean Claude Code is still on this Mac. Signing in
+    /// needs the program, so with no binary we install first. Without this, a Mac
+    /// that once had Claude Code skipped the install and typed `claude` into
+    /// Terminal, which failed with "command not found".
+    static func requiringBinary(
+        _ state: ProviderConnectionState,
+        binaryPresent: () -> Bool = { SystemPrerequisiteDetector.claudePath() != nil }
+    ) -> ProviderConnectionState {
+        switch state {
+        case .installedNoAuth, .authExpired:
+            return binaryPresent() ? state : .notInstalled
+        default:
+            return state
+        }
+    }
+
     func performPrimaryAction() async {
         switch activePhase {
         case .awaitingExternalAuth:
@@ -188,7 +205,7 @@ actor ClaudeConnector: ProviderConnector {
             return
         }
 
-        let state = await provider.checkConnection()
+        let state = Self.requiringBinary(await provider.checkConnection())
         switch state {
         case .connected:
             return

@@ -739,14 +739,20 @@ actor GuidedInstallRunner {
     /// Delivers lines as the process writes them. Reading to end-of-file first would
     /// hold every line until the process exits, so a device code or URL could never
     /// reach the user while the CLI waits for them to act on it.
+    ///
+    /// A question the CLI is waiting on is delivered too, even without a line
+    /// break: gemini prints "Do you want to continue? [Y/n]: " and blocks on stdin,
+    /// so a newline-only reader never saw it and the browser never opened.
     nonisolated private func streamLines(
         from handle: FileHandle,
         handler: @Sendable (String) -> Void
     ) async {
+        var splitter = OutputLineSplitter()
         do {
-            for try await line in handle.bytes.lines where !line.isEmpty {
-                handler(line)
+            for try await byte in handle.bytes {
+                if let line = splitter.append(byte) { handler(line) }
             }
+            if let rest = splitter.finish() { handler(rest) }
         } catch {
             Self.log.error("[GuidedInstallRunner] output stream ended with error: \(error.localizedDescription)")
         }
