@@ -83,8 +83,9 @@ struct ConfirmInstallStep: View {
     private var surfaceCard: some View {
         VStack(alignment: .leading, spacing: 0) {
             if let cmd = commandPreview {
-                // "Tokenomics will run:" label — mockup inline 12.5px textMuted, margin-bottom 6px
-                Text("Tokenomics will run:")
+                // "Tokenomics will run:" label — mockup inline 12.5px textMuted, margin-bottom 6px.
+                // Cursor's preview is a web page, which Tokenomics opens rather than runs.
+                Text(isWebPage(cmd) ? "Tokenomics will open:" : "Tokenomics will run:")
                     .font(.custom("DM Sans", size: 12.5))
                     .foregroundStyle(Tokens.Color.textMuted(scheme))
                     .padding(.bottom, Tokens.Spacing.s1 + 2) // 6pt
@@ -150,14 +151,21 @@ struct ConfirmInstallStep: View {
 
     // MARK: - Command card
 
+    private func isWebPage(_ preview: String) -> Bool {
+        preview.hasPrefix("https://")
+    }
+
     /// Dashed-border monospaced card with a `$` prompt prefix.
     /// mockup .cmd-preview (line 480): bg surface-hover, dashed border-strong, r-sm, padding 12×14, mono 13px
     private func commandCard(_ command: String) -> some View {
         HStack(alignment: .top, spacing: Tokens.Spacing.s2 + 2) { // 10pt
-            Text("$")
-                .font(.system(size: 13, design: .monospaced))
-                .foregroundStyle(Tokens.Color.textSubtle(scheme))
-                .padding(.top, 1)
+            // The shell prompt only belongs in front of a command.
+            if !isWebPage(command) {
+                Text("$")
+                    .font(.system(size: 13, design: .monospaced))
+                    .foregroundStyle(Tokens.Color.textSubtle(scheme))
+                    .padding(.top, 1)
+            }
 
             Text(command)
                 .font(.system(size: 13, design: .monospaced))
