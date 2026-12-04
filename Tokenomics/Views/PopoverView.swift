@@ -7,6 +7,9 @@ struct PopoverView: View {
     var updaterService: UpdaterService
 
     @State private var launchAtLogin = LaunchAtLoginService.isEnabled
+    /// Set while the toggle is moved to match the system, so that move isn't
+    /// taken as the user asking to register or unregister.
+    @State private var isSyncingLaunchAtLogin = false
     @State private var groupByCompany = FeatureFlags.brandAggregation
     @State private var isRequestingKeychainAccess = false
     /// Set only after an attempt in this view session fails, so the note never
@@ -251,6 +254,17 @@ struct PopoverView: View {
                 LoginView(viewModel: viewModel)
             }
         }
+    }
+
+    /// Moves the Launch at Login toggle to the system's state without that
+    /// move registering or unregistering anything. Before, writing `false`
+    /// back after a register that needed approval re-fired the toggle's
+    /// onChange and unregistered the app.
+    private func syncLaunchAtLoginToggle() {
+        let actual = LaunchAtLoginService.isEnabled
+        guard actual != launchAtLogin else { return }
+        isSyncingLaunchAtLogin = true
+        launchAtLogin = actual
     }
 
     /// The brand whose body shows. A selection that's no longer enabled (its
@@ -945,8 +959,17 @@ struct PopoverView: View {
                         .controlSize(.mini)
                         .labelsHidden()
                         .onChange(of: launchAtLogin) { _, newValue in
+                            if isSyncingLaunchAtLogin {
+                                isSyncingLaunchAtLogin = false
+                                return
+                            }
                             LaunchAtLoginService.setEnabled(newValue)
-                            launchAtLogin = LaunchAtLoginService.isEnabled
+                            // macOS can hold a login item until it's approved in
+                            // System Settings; take the user there.
+                            if newValue, LaunchAtLoginService.needsApproval {
+                                LaunchAtLoginService.openLoginItemsSettings()
+                            }
+                            syncLaunchAtLoginToggle()
                         }
                 }
 
@@ -1110,6 +1133,9 @@ struct PopoverView: View {
             // persists in UserDefaults regardless of whether the section is
             // shown on the next open.
             betaFeaturesVisible = NSEvent.modifierFlags.contains(.option)
+            // The popover lives for the whole session; the setting may have
+            // changed in System Settings since it was built.
+            syncLaunchAtLoginToggle()
             brandAggregationFlag = FeatureFlags.brandAggregation
         }
     }
