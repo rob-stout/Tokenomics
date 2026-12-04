@@ -99,10 +99,7 @@ struct UninstallView: View {
                 .disabled(phase == .working)
                 .padding(.top, Tokens.Spacing.s6)
             }
-            // winbody inset — guide v4 "Window chrome": 32px top, 40px sides, 28px bottom.
-            .padding(.top, Tokens.Spacing.s6)
-            .padding(.horizontal, 40)
-            .padding(.bottom, Tokens.Spacing.s5 + 4)
+            .windowBody()
     }
 
     // MARK: - Done
@@ -110,55 +107,30 @@ struct UninstallView: View {
     /// Same layout as onboarding's connected state (`ConnectorView.connectedState`):
     /// done check, h1, lede, one button, small footnote.
     private func doneState(appTrashed: Bool) -> some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Circle()
-                    .fill(Tokens.Color.success(scheme).opacity(0.16))
-                Image(systemName: "checkmark")
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(Tokens.Color.success(scheme))
-            }
-            .frame(width: 64, height: 64)
-            .successPop()
-            .padding(.bottom, Tokens.Spacing.s4 + 2) // 18pt
-
-            Text(appTrashed ? "Tokenomics is uninstalled." : "Almost done.")
-                .font(Tokens.Typography.Onboarding.h1)
-                .foregroundStyle(Tokens.Color.text(scheme))
-                .multilineTextAlignment(.center)
-
+        ResultState(
+            title: appTrashed ? "Tokenomics is uninstalled." : "Almost done.",
             // Hand-broken into two balanced lines (fixed-width window).
-            Text(appTrashed
-                 ? "All your AI tools, history, and logins\nare right where you left them."
-                 : "Everything Tokenomics added is gone. Drag Tokenomics\nfrom Applications to the Trash to finish.")
-                .font(Tokens.Typography.Onboarding.lede)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, Tokens.Spacing.s1)
-
+            ledeLines: [appTrashed
+                ? "All your AI tools, history, and logins\nare right where you left them."
+                : "Everything Tokenomics added is gone. Drag Tokenomics\nfrom Applications to the Trash to finish."],
+            footnote: "The browser extension stays until\nyou remove it from your browser.",
+            // Keeps this screen's current check and lede gaps; the button and
+            // footnote gaps are the shared (mockup) defaults.
+            spacing: ResultSpacing(checkBottom: Tokens.Spacing.s4 + 2, ledeTop: Tokens.Spacing.s1)
+        ) {
             Button("Done", action: onDone)
                 .buttonStyle(.tokenPrimary)
                 .keyboardShortcut(.defaultAction)
-                // guided-onboarding-mockup.html done state: lede → buttons 32px.
-                .padding(.top, Tokens.Spacing.s6)
-
-            Text("The browser extension stays until\nyou remove it from your browser.")
-                .font(Tokens.Typography.Onboarding.small)
-                .foregroundStyle(Tokens.Color.textSubtle(scheme))
-                .multilineTextAlignment(.center)
-                // guided-onboarding-mockup.html done state: buttons → disclosure 20px.
-                .padding(.top, Tokens.Spacing.s4 + 4)
         }
         .padding(.horizontal, 40)
-        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Groups
 
-    private struct Row: Hashable {
+    private struct Row: Identifiable {
         let title: String
         let detail: String
+        var id: String { title }
     }
 
     private enum Kind { case removed, kept }
@@ -169,32 +141,11 @@ struct UninstallView: View {
     /// items without boxing each one in. The icon sits on the heading, not on each
     /// row: it describes the whole group, and per-row icons read like checkboxes.
     private func group(label: String, rows: [Row], kind: Kind) -> some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
-            HStack(spacing: Tokens.Spacing.s2) {
-                icon(for: kind)
-                    .offset(y: -1) // optical: centred, the symbol sat low beside DM Sans
-                Text(label)
-                    .font(Tokens.Typography.Onboarding.small.weight(.medium))
-                    .foregroundStyle(Tokens.Color.textMuted(scheme))
-            }
-
-            VStack(spacing: 0) {
-                ForEach(Array(rows.enumerated()), id: \.element) { index, row in
-                    itemRow(row)
-                    if index < rows.count - 1 {
-                        Rectangle()
-                            .fill(Tokens.Color.border(scheme))
-                            .frame(height: 1)
-                            .padding(.leading, Tokens.Spacing.s4) // the text's left edge
-                    }
-                }
-            }
-            .background(Tokens.Color.surface(scheme))
-            .overlay(
-                RoundedRectangle(cornerRadius: Tokens.Radius.sm)
-                    .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
+        ListSection(label, labelStyle: .sentence, items: rows, dividerInset: Tokens.Spacing.s4) {
+            icon(for: kind)
+                .offset(y: -1) // optical: centred, the symbol sat low beside DM Sans
+        } row: { row in
+            itemRow(row)
         }
     }
 
