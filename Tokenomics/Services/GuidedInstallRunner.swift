@@ -714,7 +714,7 @@ actor GuidedInstallRunner {
     /// Builds the subprocess environment, optionally merging caller-supplied extras.
     ///
     /// Key variables:
-    /// - PATH: see `searchPath`.
+    /// - PATH: see `searchPath`. The app's own PATH is too thin when it's opened from Finder.
     /// - HOME: inherits the actual user home so CLIs write auth files to the right place.
     /// - TERM: `dumb` suppresses color and cursor-drawing output we'd have to parse around.
     /// - CI: installs only. Their stdin is a closed pipe, so `CI=true` keeps npm and brew
@@ -745,10 +745,52 @@ actor GuidedInstallRunner {
         return env
     }
 
-    /// The PATH every subprocess gets: our per-user bin dir first, so binaries
-    /// we installed are visible without re-sourcing, then the app's own PATH.
+    /// The PATH every subprocess gets, using what's installed on this Mac.
     static func searchPath(executable: URL?, inherited: String?) -> String {
-        "\(npmBinDir.path):\(inherited ?? "/usr/bin:/bin:/usr/local/bin")"
+        let toolDirectories = [
+            SystemPrerequisiteDetector.nodePath(),
+            SystemPrerequisiteDetector.npmPath(),
+            SystemPrerequisiteDetector.homebrewPath(),
+        ].compactMap { $0?.deletingLastPathComponent().path }
+
+        return searchPath(
+            executableDirectory: executable?.deletingLastPathComponent().path,
+            toolDirectories: toolDirectories,
+            home: NSHomeDirectory(),
+            inherited: inherited
+        )
+    }
+
+    /// Builds PATH from its parts, de-duplicated, first occurrence wins.
+    ///
+    /// **Why not just the app's PATH:** opened from Finder, an app inherits
+    /// `/usr/bin:/bin:/usr/sbin:/sbin`. npm and every npm-installed CLI start with
+    /// `#!/usr/bin/env node`, so without node's folder on PATH they die with
+    /// "env: node: No such file or directory".
+    ///
+    /// Order matters for which `node` wins: our own bin first (CLIs we installed),
+    /// then the folder of the program being run (an nvm `npm` must use the nvm `node`
+    /// sitting next to it), then the node/npm/brew folders the detector found, the
+    /// usual install locations, the system folders, and finally whatever the app
+    /// inherited (more when launched from a shell).
+    static func searchPath(
+        executableDirectory: String?,
+        toolDirectories: [String],
+        home: String,
+        inherited: String?
+    ) -> String {
+        let candidates: [String] =
+            [npmBinDir.path]
+            + [executableDirectory].compactMap { $0 }
+            + toolDirectories
+            + ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin"]
+            + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+            + (inherited?.split(separator: ":").map(String.init) ?? [])
+
+        var seen = Set<String>()
+        return candidates
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .joined(separator: ":")
     }
 
     // MARK: - Line streaming
