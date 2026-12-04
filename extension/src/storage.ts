@@ -271,6 +271,11 @@ export async function getElevenLabsFirebaseToken(): Promise<string | null> {
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
 }
 
+/** A captured token the API refused: drop it so it isn't re-sent every poll until the next visit. */
+export async function clearElevenLabsFirebaseToken(): Promise<void> {
+  await browser.storage.local.remove(KEYS.elevenLabsFirebaseToken);
+}
+
 export async function setElevenLabsFirebaseToken(token: string): Promise<void> {
   await setProviderData({ [KEYS.elevenLabsFirebaseToken]: token });
 }
@@ -420,6 +425,11 @@ export async function getLeonardoCredentials(): Promise<{ idToken: string; userS
   if (typeof idToken !== 'string' || typeof userSub !== 'string') return null;
   if (idToken.length === 0 || userSub.length === 0) return null;
   return { idToken, userSub };
+}
+
+/** Captured credentials the API refused: drop them so they aren't re-sent every poll. */
+export async function clearLeonardoCredentials(): Promise<void> {
+  await browser.storage.local.remove([KEYS.leonardoIdToken, KEYS.leonardoUserSub]);
 }
 
 export async function setLeonardoCredentials(idToken: string, userSub: string): Promise<void> {

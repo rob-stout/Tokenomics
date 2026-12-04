@@ -265,3 +265,19 @@ test('live 2026-11-30: period_credits is what is LEFT; two jobs = 2m of 3h 20m',
     assert.match(snap.shortWindow.sublabelOverride ?? '', /^2m of 3h 20m/);
   }
 });
+
+// ── X3-1: a 200 without userData is "couldn't read", never 0% ──
+
+import { fetchMidjourneyUsage } from './midjourney';
+
+test('X3-1: user-account 200 with {} throws ShapeError', async () => {
+  const original = globalThis.fetch;
+  for (const body of [{}, { user: {} }, null]) {
+    globalThis.fetch = (async () => ({ status: 200, ok: true, json: async () => body })) as unknown as typeof fetch;
+    try {
+      await assert.rejects(fetchMidjourneyUsage(), (e: unknown) => e instanceof Error && e.name === 'ShapeError');
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+});

@@ -149,6 +149,15 @@ export function mapToSnapshot(
   };
 }
 
+/**
+ * True when the picked billing has a number the reading is built from. Without
+ * one the mapper would report a confident 0% "Credits" reading, so the caller
+ * drops it instead.
+ */
+export function hasBillingNumbers(billing: SunoBilling): boolean {
+  return billing.totalCreditsLeft !== undefined || billing.monthlyLimit !== undefined;
+}
+
 /** Inputs for renewal tracking, or null when the response had no balance. */
 export function toRenewalPoll(billing: SunoBilling, now: number = Date.now()): RenewalPoll | null {
   if (nonNegative(billing.totalCreditsLeft) === undefined) return null;

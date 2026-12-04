@@ -21,6 +21,7 @@
  *   ⇒ 60,000 credits = 1 Fast minute (exact across all paid tiers).
  */
 
+import { isRecord, ShapeError } from './shape-error';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 
 const API_URL = 'https://www.midjourney.com/api/user-account';
@@ -94,8 +95,11 @@ export async function fetchMidjourneyUsage(): Promise<ProviderUsageSnapshot> {
   throwOnAuthOrRateLimit(res);
   if (!res.ok) throw new Error(`midjourney user-account fetch failed: ${res.status}`);
 
-  const raw = (await res.json()) as UserAccountResponse;
-  return mapToSnapshot(raw);
+  const raw: unknown = await res.json();
+  // Every reading (plan, credits, reset) comes from userData; without it the
+  // mapper would report a confident 0%.
+  if (!isRecord(raw) || !isRecord(raw.userData)) throw new ShapeError('midjourney', 'no userData');
+  return mapToSnapshot(raw as UserAccountResponse);
 }
 
 function throwOnAuthOrRateLimit(res: Response): void {

@@ -20,7 +20,7 @@ import { applyRenewal, trackRenewal } from './renewal';
 const SUNO_DAILY_CREDITS = 50;
 const LEONARDO_DAILY_TOKENS = 150;
 
-import { mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
+import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import type { ProviderUsageSnapshot } from './snapshot';
 import { sendBridgeBatch, scheduleBridgeSend, registerRefreshWebProvidersHandler } from './bridge';
@@ -55,6 +55,8 @@ import {
   setElevenLabsSnapshot,
   getElevenLabsFirebaseToken,
   setElevenLabsFirebaseToken,
+  clearElevenLabsFirebaseToken,
+  clearLeonardoCredentials,
   getGrokBackoff,
   getGrokSnapshot,
   setGrokAuth,
@@ -231,6 +233,10 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'SUNO_BILLING') {
       // Billing numbers were fetched inside the suno.com page (no token reaches
       // us). The API sends no reset date, so learn it from the refill.
+      if (!hasSunoBillingNumbers(msg.billing)) {
+        console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
+        return { kind: 'ACK' };
+      }
       const now = Date.now();
       const poll = sunoRenewalPoll(msg.billing, now);
       let snapshot = mapSunoSnapshot(msg.billing, now);
@@ -491,6 +497,10 @@ export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): P
     console.log(`[tokenomics] elevenlabs poll ok (${trigger})`, snapshot);
   } catch (err) {
     if (err instanceof ELAuthError) {
+      // The captured site token lives ~1 h; once refused it never works again.
+      // Drop it (the next elevenlabs.io visit captures a fresh one) instead of
+      // re-sending it every 10 minutes. A pasted API key is the user's to remove.
+      if (!apiKey) await clearElevenLabsFirebaseToken();
       await setElevenLabsAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] elevenlabs not signed in');
@@ -648,7 +658,9 @@ export async function pollLeonardo(trigger: 'install' | 'alarm' | 'manual'): Pro
   const apiKey = await getApiKey('leonardo');
   // Session endpoint first (fresh token, works without visiting the page);
   // credentials captured by the content script are the fallback.
-  const creds = apiKey ? null : (await fetchLeonardoSessionCredentials()) ?? (await getLeonardoCredentials());
+  const sessionCreds = apiKey ? null : await fetchLeonardoSessionCredentials();
+  const capturedCreds = apiKey || sessionCreds ? null : await getLeonardoCredentials();
+  const creds = sessionCreds ?? capturedCreds;
   if (!apiKey && !creds) {
     console.log('[tokenomics] leonardo: not signed in or no credentials yet, skipping poll');
     return;
@@ -670,6 +682,8 @@ export async function pollLeonardo(trigger: 'install' | 'alarm' | 'manual'): Pro
     console.log(`[tokenomics] leonardo poll ok (${trigger})`, snapshot);
   } catch (err) {
     if (err instanceof LeoAuthError) {
+      // Refused captured credentials never recover; drop them rather than retry forever.
+      if (capturedCreds) await clearLeonardoCredentials();
       await setLeonardoAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] leonardo not signed in');

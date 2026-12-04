@@ -53,6 +53,7 @@
  * pool and are intentionally excluded from this reader.
  */
 
+import { isRecord, ShapeError } from './shape-error';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 import type { RenewalPoll } from './renewal';
 
@@ -115,7 +116,32 @@ interface UserDetails {
 interface GraphQLResponse {
   data?: {
     user_details?: UserDetails[];
-  };
+  } | null;
+  errors?: { message?: string; extensions?: { code?: string } }[];
+}
+
+/** Hasura-style codes and messages for a token it refused (it answers those with HTTP 200). */
+const AUTH_ERROR_PATTERN = /jwt|access-denied|unauthori[sz]ed|invalid-headers/i;
+
+/**
+ * The GraphQL endpoint can answer HTTP 200 with an `errors` array (Hasura does
+ * this for an expired or invalid JWT) or with no row for the user. Neither is a
+ * balance: an auth-looking error becomes AuthError, anything else ShapeError.
+ * Never "0 tokens left". Exported for tests.
+ */
+export function userDetailsFromGraphQL(body: unknown): UserDetails {
+  const response = (isRecord(body) ? body : {}) as GraphQLResponse;
+  const errors = Array.isArray(response.errors) ? response.errors : [];
+  if (errors.length > 0) {
+    const authLike = errors.some((e) =>
+      AUTH_ERROR_PATTERN.test(`${e?.extensions?.code ?? ''} ${e?.message ?? ''}`),
+    );
+    if (authLike) throw new AuthError(401);
+    throw new ShapeError('leonardo', 'graphql errors');
+  }
+  const details = response.data?.user_details?.[0];
+  if (!isRecord(details)) throw new ShapeError('leonardo', 'no user_details');
+  return details as UserDetails;
 }
 
 // ── Fetch layer ───────────────────────────────────────────────
@@ -142,7 +168,7 @@ const GET_USER_DETAILS_QUERY = `
  * @param idToken  - Auth0 access token captured by the MAIN-world content script.
  * @param userSub  - User's cognitoId (UUID; unchanged across the Auth0 migration).
  */
-async function fetchUserDetails(idToken: string, userSub: string): Promise<UserDetails | null> {
+async function fetchUserDetails(idToken: string, userSub: string): Promise<UserDetails> {
   const res = await fetch(GRAPHQL_URL, {
     method: 'POST',
     headers: {
@@ -161,8 +187,7 @@ async function fetchUserDetails(idToken: string, userSub: string): Promise<UserD
   if (res.status === 429) throw new RateLimitError();
   if (!res.ok) throw new Error(`leonardo graphql fetch failed: ${res.status}`);
 
-  const body = (await res.json()) as GraphQLResponse;
-  const details = body.data?.user_details?.[0] ?? null;
+  const details = userDetailsFromGraphQL(await res.json());
   console.log('[tokenomics] leonardo raw user_details:', details);
   return details;
 }
@@ -194,7 +219,10 @@ export async function fetchLeonardoUsageWithApiKey(apiKey: string): Promise<LeoP
   if (!res.ok) throw new Error(`leonardo /me fetch failed: ${res.status}`);
 
   const body = (await res.json()) as MeResponse;
-  const d = body.user_details?.[0] ?? null;
+  const row: unknown = body?.user_details?.[0];
+  // No row is no balance; mapping it would show "0 tokens left".
+  if (!isRecord(row)) throw new ShapeError('leonardo', 'no user_details');
+  const d = row as MeUserDetails;
   const now = Date.now();
   return {
     snapshot: mapMeToSnapshot(d, now),

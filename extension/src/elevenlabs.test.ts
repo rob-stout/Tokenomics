@@ -259,3 +259,30 @@ test('api key: 401 → AuthError with a key-specific message', async () => {
     stub.restore();
   }
 });
+
+// ── X3-1: a 200 without character_limit is "couldn't read", never 0% ──
+
+test('X3-1: subscription 200 with {} throws ShapeError', async () => {
+  for (const body of [{}, { tier: 'creator', character_count: 5 }, null]) {
+    const stub = stubFetch(200, body);
+    try {
+      await assert.rejects(
+        fetchElevenLabsUsage({ kind: 'bearer', token: 't' }),
+        (e: unknown) => e instanceof Error && e.name === 'ShapeError',
+      );
+    } finally {
+      stub.restore();
+    }
+  }
+});
+
+test('X3-1: a free plan with a numeric character_limit still reads', async () => {
+  const stub = stubFetch(200, { tier: 'free', character_count: 0, character_limit: 10000 });
+  try {
+    const snap = await fetchElevenLabsUsage({ kind: 'bearer', token: 't' });
+    assert.equal(snap.shortWindow.utilization, 0);
+    assert.equal(snap.planLabel, 'Free');
+  } finally {
+    stub.restore();
+  }
+});
