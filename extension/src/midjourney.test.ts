@@ -281,3 +281,30 @@ test('X3-1: user-account 200 with {} throws ShapeError', async () => {
     }
   }
 });
+
+// ── D10 / X3-3: reset day from plan_start ──
+
+function resetFor(planStart: number, now: number): string {
+  return mapToSnapshot(
+    {
+      user: { abilities: { subscription: { type: 'subscription', plan_type: 'basic', recurring: 'month' } } },
+      plans: PLANS,
+      userData: { updated: now, plan_start: planStart, period_credits: 12_000_000, credit_period_usage: 0 },
+    },
+    now,
+  ).shortWindow.resetsAt;
+}
+
+test('D10: plan_start on the 31st resets on the last day of a shorter month', () => {
+  const jan31 = Date.UTC(2026, 0, 31, 12);
+  assert.equal(resetFor(jan31, Date.UTC(2026, 1, 10)), new Date(Date.UTC(2026, 1, 28, 12)).toISOString());
+  const aug31 = Date.UTC(2026, 7, 31, 12);
+  assert.equal(resetFor(aug31, Date.UTC(2026, 8, 5)), new Date(Date.UTC(2026, 8, 30, 12)).toISOString());
+});
+
+test('X3-3: plan_start in seconds gives the same reset as in milliseconds', () => {
+  const start = Date.UTC(2026, 10, 30, 18, 36, 10);
+  const now = start + 3 * 86_400_000;
+  assert.equal(resetFor(start / 1000, now), resetFor(start, now));
+  assert.equal(resetFor(start, now), new Date(Date.UTC(2026, 11, 30, 18, 36, 10)).toISOString());
+});
