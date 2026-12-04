@@ -395,6 +395,24 @@ final class BrowserExtensionConnectorTests: XCTestCase {
         XCTAssertEqual(opener.openedURLs.last, BrowserExtensionConnector.appStoreURL)
     }
 
+    /// Safari has nothing to install yet, so after opening the browser-options page
+    /// the screen must not claim the extension is connecting.
+    func testSafariDefault_performPrimaryAction_staysOnBrowserOptionsStep() async {
+        let connector = BrowserExtensionConnector(
+            webCompanion: StubWebCompanionService(state: .stale()),
+            clock: StubConnectorClock(),
+            opener: StubURLOpener(),
+            browserDetector: StubDefaultBrowserDetector(isSafari: true)
+        )
+
+        await connector.performPrimaryAction()
+
+        guard case .confirmingInstall(let title, _, _, _, _, _, _) = await connector.currentStep() else {
+            return XCTFail("Expected to stay on the browser-options step")
+        }
+        XCTAssertEqual(title, "Safari support is on the way")
+    }
+
     /// Non-Safari browsers should still open the Chrome Web Store when the
     /// primary CTA is tapped — the branch must not regress the default path.
     func testOtherBrowser_performPrimaryAction_opensWebStoreURL() async {

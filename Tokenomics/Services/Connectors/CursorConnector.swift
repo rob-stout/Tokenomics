@@ -51,6 +51,9 @@ actor CursorConnector: ProviderConnector {
 
     private var activePhase: ActivePhase = .none
 
+    /// When set, `currentStep()` returns `.failed` until the user taps recovery.
+    private var failedState: ConnectorError?
+
     // MARK: - Init
 
     init(provider: CursorProvider = CursorProvider()) {
@@ -64,6 +67,8 @@ actor CursorConnector: ProviderConnector {
     }
 
     func currentStep() async -> ConnectorStep {
+        if let failedState { return .failed(failedState) }
+
         switch activePhase {
         case .confirmingInstall:
             return Self.installConfirmStep
@@ -142,26 +147,52 @@ actor CursorConnector: ProviderConnector {
             activePhase = .waitingForBundle
         case .confirmingSignIn:
             // Cursor is already installed — launch it directly rather than
-            // sending the user to the downloads page.
-            await openCursorApp()
-            activePhase = .waitingForSignIn
+            // sending the user to the downloads page. If it won't open, say so
+            // instead of waiting for a sign-in inside an app that isn't on screen.
+            if await openCursorApp() {
+                activePhase = .waitingForSignIn
+            } else {
+                activePhase = .none
+                failedState = .appNotFound(bundleId: CursorProvider.bundleIdentifier)
+            }
         default:
             return
         }
     }
 
+    /// "Already installed Cursor? Check now" / "I've signed in — check now".
+    /// Answers the question the link asks instead of re-showing the same screen.
     func skipInstall() async {
-        // "Already installed? Check now" / "I've signed in — check now" —
-        // re-detect from scratch either way.
-        activePhase = .none
+        let skippedFrom = activePhase
+        let state = await provider.checkConnection()
+        switch (skippedFrom, state) {
+        case (_, .connected):
+            activePhase = .none
+        case (.confirmingInstall, .notInstalled):
+            activePhase = .none
+            failedState = .prerequisiteNotFound("Cursor")
+        case (.confirmingSignIn, _), (.confirmingInstall, _):
+            // Installed but no sign-in yet: wait for it on a screen that says so.
+            activePhase = .waitingForSignIn
+        default:
+            break
+        }
     }
 
     func cancel() async {
         activePhase = .none
+        failedState = nil
     }
 
     func clearFailure() async {
-        activePhase = .none
+        // "Install Cursor" after a failed "Already installed?" goes back to the
+        // install screen it came from, not to the generic Connect button.
+        if case .prerequisiteNotFound = failedState {
+            activePhase = .confirmingInstall
+        } else {
+            activePhase = .none
+        }
+        failedState = nil
     }
 
     // MARK: - Step copy
@@ -207,13 +238,15 @@ actor CursorConnector: ProviderConnector {
     /// the standard /Applications path if Launch Services doesn't resolve
     /// the bundle ID for some reason (e.g. a stale LS database).
     @MainActor
-    private func openCursorApp() async {
+    private func openCursorApp() async -> Bool {
         let bundleURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: CursorProvider.bundleIdentifier)
             ?? URL(fileURLWithPath: "/Applications/Cursor.app")
         do {
             try await NSWorkspace.shared.openApplication(at: bundleURL, configuration: NSWorkspace.OpenConfiguration())
+            return true
         } catch {
             Self.log.error("Failed to open Cursor.app: \(error.localizedDescription, privacy: .public)")
+            return false
         }
     }
 }

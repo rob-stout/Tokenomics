@@ -273,6 +273,11 @@ actor BrowserExtensionConnector: ProviderConnector {
         let destinationURL = browser == .safari ? Self.appStoreURL : Self.webStoreURL
         await opener.open(destinationURL)
         Self.log.info("Opened install destination for \(browser == .safari ? "Safari" : "other browser"): \(destinationURL)")
+        // Safari's page only explains which browsers work today; there is nothing
+        // to install yet, so a "Connecting the extension" screen would be untrue.
+        // Staying on this step still notices a connection: each check in
+        // `currentStep()` looks for a fresh heartbeat.
+        guard browser != .safari else { return }
         activePhase = .polling
         // Kick off the background poll loop so the connector drives forward
         // without relying solely on the VM's 1.5s general poll cadence.
