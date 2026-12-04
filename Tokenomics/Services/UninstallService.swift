@@ -47,6 +47,7 @@ struct UninstallService: Sendable {
     /// would otherwise freeze the window.
     @MainActor
     func uninstall() async -> Bool {
+        sweepAgainOnQuit()
         let service = self
         await Task.detached(priority: .userInitiated) {
             Self.stopChildProcesses()
@@ -64,6 +65,28 @@ struct UninstallService: Sendable {
     @MainActor
     static func quit() {
         NSApplication.shared.terminate(nil)
+    }
+
+    // MARK: - Final sweep
+
+    /// The app keeps running between the cleanup and the quit (the done screen),
+    /// and in that time polling and the browser bridge write their files and
+    /// settings again: `cfprefsd` recreates the preferences file, the exporter
+    /// recreates its Bridge folder and the app-group container, and an open
+    /// onboarding window can start another CLI. Repeating those steps as the app
+    /// quits — however it quits — leaves nothing behind.
+    @MainActor
+    private func sweepAgainOnQuit() {
+        let service = self
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { _ in
+            Self.stopChildProcesses()
+            service.removeSupportFiles()
+            service.removePreferences()
+        }
     }
 
     // MARK: - Child processes
@@ -206,8 +229,8 @@ struct UninstallService: Sendable {
     /// writes them back the next time the app saves anything.
     ///
     /// Erasing makes `cfprefsd` write an empty `{}` plist a moment later. That
-    /// file is only deleted on a later pass, once the domain is already
-    /// empty: deleting it straight away races that write.
+    /// file is only deleted on a later pass (the sweep at quit), once the domain
+    /// is already empty: deleting it straight away races that write.
     func removePreferences() {
         let defaults = UserDefaults.standard
         for domain in preferencesDomains {
