@@ -183,7 +183,7 @@ actor CopilotConnector: ProviderConnector {
             if let signInURL {
                 await system.openURL(signInURL)
             } else {
-                await launchLogin()
+                await relaunchLoginUnlessConnected()
             }
             return
         case .none:
@@ -458,14 +458,29 @@ actor CopilotConnector: ProviderConnector {
         }
     }
 
+    /// "Reopen browser" with no login running. Right after `gh auth login` exits
+    /// successfully there is no page to reopen but the screen hasn't moved on yet;
+    /// a new login then would show a second code and keep running after the flow
+    /// connects.
+    private func relaunchLoginUnlessConnected() async {
+        let state = await provider.checkConnection()
+        guard case .awaitingOAuth = activePhase, signInURL == nil else { return }
+        if case .connected = state {
+            activePhase = .none
+            return
+        }
+        await launchLogin()
+    }
+
     /// `gh auth login` exits once GitHub confirms the code. An exit without a
     /// Copilot connection is a dead end, so say which kind instead of waiting.
     private func handleLoginExit(code: Int32, generation: Int) async {
         signInURL = nil
         let state = await provider.checkConnection()
         guard generation == launchGeneration else { return }
-        if case .connected = state { return }  // the next poll reports it
         activePhase = .none
+        // Connected: with no phase left, the next check reports it.
+        if case .connected = state { return }
         failedState = .oauthFailed(code == 0
             // Signed in, but the Copilot check behind it failed (no Copilot on the
             // account, or GitHub couldn't be reached).

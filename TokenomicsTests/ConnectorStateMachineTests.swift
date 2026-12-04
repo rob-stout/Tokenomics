@@ -442,6 +442,31 @@ final class CodexConnectorStateTests: XCTestCase {
         XCTAssertEqual(step, .connected(plan: "Plus"))
     }
 
+    /// Right after `codex login` exits successfully the screen still says "Reopen
+    /// browser" until the next poll. A tap then started a second login, which kept
+    /// running after the flow connected.
+    func testReopenRightAfterASuccessfulExitDoesNotStartASecondLogin() async {
+        let (connector, runner, provider, _) = makeConnector(state: .installedNoAuth, installed: ["codex"])
+        let launch = Task { await connector.performPrimaryAction() }
+        await eventually("codex launched") { await runner.launches.count == 1 }
+        await runner.emit(.deviceCode(url: signInLink, code: nil))
+        await eventually("waiting on the browser") { await connector.currentStep() == .awaitingOAuth(code: nil) }
+
+        await provider.set(.connected(plan: "Plus"))
+        await runner.emit(.exited(0))
+        await launch.value
+
+        let reopen = Task { await connector.performPrimaryAction() }  // "Reopen browser"
+        try? await Task.sleep(for: .milliseconds(100))
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 1, "a second codex login started")
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .connected(plan: "Plus"))
+
+        await connector.cancel()
+        await reopen.value
+    }
+
     func testNodeFromAHomebrewOutsideTheUsualPlacesIsFound() async {
         let (connector, runner, _, _) = makeConnector(
             state: .notInstalled, inLoginShell: ["brew"], executables: ["/shell/bin/npm"])
@@ -586,6 +611,29 @@ final class CopilotConnectorStateTests: XCTestCase {
         await eventually("Install GitHub CLI shown") {
             confirmTitle(await connector.currentStep()) == "Install GitHub CLI"
         }
+    }
+
+    func testReopenRightAfterASuccessfulExitDoesNotStartASecondLogin() async {
+        let (connector, runner, provider, recorder) = makeConnector(state: .installedNoAuth, installed: ["gh"])
+        let launch = Task { await connector.performPrimaryAction() }
+        await eventually("gh launched") { await runner.launches.count == 1 }
+        await runner.emit(.deviceCode(url: devicePage, code: "07D6-E255"))
+        await eventually("code shown") { await connector.currentStep() == .awaitingOAuth(code: "07D6-E255") }
+
+        await provider.set(.connected(plan: "Pro"))
+        await runner.emit(.exited(0))
+        await launch.value
+
+        let reopen = Task { await connector.performPrimaryAction() }  // "Reopen browser"
+        try? await Task.sleep(for: .milliseconds(100))
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 1, "a second gh auth login started")
+        XCTAssertEqual(recorder.openedURLs, [devicePage])
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .connected(plan: "Pro"))
+
+        await connector.cancel()
+        await reopen.value
     }
 
     func testGhFromAHomebrewOutsideTheUsualPlacesIsUsed() async {
