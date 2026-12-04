@@ -96,19 +96,33 @@ actor DetectionService {
     private let appLookup: any AppLookup
     private let fileManager: FileManager
     private let home: String
+    private let ghPaths: [String]
+    private let bridgeState: @Sendable () -> ExtSideState?
+
+    static let defaultGhPaths = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
 
     // MARK: - Init
 
     /// - Parameters:
     ///   - appLookup: Injectable for testing. Defaults to the real NSWorkspace lookup.
     ///   - fileManager: Injectable for testing. Defaults to `FileManager.default`.
+    ///   - home: Where to look for CLI credential folders. Tests pass a temp folder
+    ///     so they never look at the developer's own.
+    ///   - ghPaths: Where to look for `gh`. Tests pass none, so they never run
+    ///     `gh auth status` (a Keychain read and a network call).
+    ///   - bridgeState: The extension's latest state. Tests pass their own.
     init(
         appLookup: any AppLookup = WorkspaceAppLookup(),
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        home: URL? = nil,
+        ghPaths: [String] = DetectionService.defaultGhPaths,
+        bridgeState: @escaping @Sendable () -> ExtSideState? = { WebCompanionService.readStateFromAppGroup() }
     ) {
         self.appLookup = appLookup
         self.fileManager = fileManager
-        self.home = fileManager.homeDirectoryForCurrentUser.path
+        self.home = (home ?? fileManager.homeDirectoryForCurrentUser).path
+        self.ghPaths = ghPaths
+        self.bridgeState = bridgeState
     }
 
     // MARK: - Public API
@@ -207,7 +221,6 @@ actor DetectionService {
         // Copilot stores tokens in the system keyring via gh CLI — we check
         // whether `gh auth status` exits 0, which confirms both installation
         // and authentication without reading the token value.
-        let ghPaths = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
         guard let ghPath = ghPaths.first(where: { fileManager.fileExists(atPath: $0) }) else {
             return BrandDetection(brand: .copilot, signals: [])
         }
@@ -255,7 +268,7 @@ actor DetectionService {
     ///
     /// Returns nil when the file is absent, unreadable, or stale.
     private func bridgeHeartbeat(for provider: ProviderId) -> Date? {
-        guard let state = WebCompanionService.readStateFromAppGroup() else { return nil }
+        guard let state = bridgeState() else { return nil }
 
         // Use the snapshot's capturedAt, which reflects when the extension last
         // saw activity from this provider — more accurate than updatedAt, which

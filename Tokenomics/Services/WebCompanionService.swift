@@ -168,6 +168,8 @@ actor WebCompanionService: WebCompanionStateProvider {
     }
 
     private func scheduleWidgetReload() {
+        // Reloading would redraw the user's real widgets from the test host.
+        guard !RuntimeEnvironment.isRunningTests else { return }
         widgetReloadItem?.cancel()
         let item = DispatchWorkItem {
             WidgetCenter.shared.reloadAllTimelines()
@@ -181,6 +183,9 @@ actor WebCompanionService: WebCompanionStateProvider {
     /// Group container is blocked for processes Chrome launches) and the sandboxed
     /// Safari extension (which can only use the App Group container). Read both.
     nonisolated static func sourceDirectories() -> [URL] {
+        // Every default bridge read (this service, the web-pool providers,
+        // detection) comes through here, so tests never see the live extension.
+        guard !RuntimeEnvironment.isRunningTests else { return [] }
         var dirs: [URL] = []
         if let chromium = BridgeFileIO.containerURL() { dirs.append(chromium) }
         dirs.append(BridgeFileIO.groupContainerURL())

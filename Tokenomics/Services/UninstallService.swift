@@ -71,18 +71,7 @@ struct UninstallService: Sendable {
 
     // MARK: - Test guard
 
-    static var isRunningUnderTests: Bool {
-        isTestProcess(
-            environment: ProcessInfo.processInfo.environment,
-            xcTestLoaded: NSClassFromString("XCTestCase") != nil
-        )
-    }
-
-    /// XCTest sets the variable when it launches the app as a test host; the
-    /// class check also catches a test bundle loaded some other way.
-    static func isTestProcess(environment: [String: String], xcTestLoaded: Bool) -> Bool {
-        environment["XCTestConfigurationFilePath"] != nil || xcTestLoaded
-    }
+    static var isRunningUnderTests: Bool { RuntimeEnvironment.isRunningTests }
 
     /// macOS lets a running app keep going after its bundle is in the Trash,
     /// until it exits here.

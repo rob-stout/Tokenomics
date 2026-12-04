@@ -6,13 +6,13 @@ final class FeatureFlagsTests: XCTestCase {
     override func setUp() {
         super.setUp()
         // Each test starts with a clean entry; the developer's own setting is put back after.
-        saved = UserDefaults.standard.object(forKey: FeatureFlags.brandAggregationKey)
-        UserDefaults.standard.removeObject(forKey: FeatureFlags.brandAggregationKey)
+        saved = AppDefaults.store.object(forKey: FeatureFlags.brandAggregationKey)
+        AppDefaults.store.removeObject(forKey: FeatureFlags.brandAggregationKey)
     }
 
     override func tearDown() {
-        if let saved { UserDefaults.standard.set(saved, forKey: FeatureFlags.brandAggregationKey) }
-        else { UserDefaults.standard.removeObject(forKey: FeatureFlags.brandAggregationKey) }
+        if let saved { AppDefaults.store.set(saved, forKey: FeatureFlags.brandAggregationKey) }
+        else { AppDefaults.store.removeObject(forKey: FeatureFlags.brandAggregationKey) }
         super.tearDown()
     }
 
@@ -28,7 +28,7 @@ final class FeatureFlagsTests: XCTestCase {
 
         // Verify the raw UserDefaults read matches — confirms the defaults
         // command path (`defaults write … -bool true`) stays in sync.
-        XCTAssertTrue(UserDefaults.standard.bool(forKey: FeatureFlags.brandAggregationKey))
+        XCTAssertTrue(AppDefaults.store.bool(forKey: FeatureFlags.brandAggregationKey))
     }
 
     func testBrandAggregation_canBeFlippedBack() {

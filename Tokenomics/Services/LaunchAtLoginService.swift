@@ -13,6 +13,8 @@ enum LaunchAtLoginService {
     /// Errors are non-fatal: if registration fails the toggle stays consistent
     /// because `isEnabled` re-reads the live SMAppService status.
     static func setEnabled(_ enabled: Bool) {
+        // The login item belongs to the installed app; a test must never change it.
+        guard !RuntimeEnvironment.isRunningTests else { return }
         do {
             if enabled {
                 try SMAppService.mainApp.register()

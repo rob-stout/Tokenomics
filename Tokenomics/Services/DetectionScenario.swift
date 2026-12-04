@@ -19,7 +19,7 @@ enum DetectionScenario: String, Sendable {
 
     static var current: DetectionScenario {
         guard BuildInfo.showsDebugTools,
-              let raw = UserDefaults.standard.string(forKey: "detectionScenario"),
+              let raw = AppDefaults.store.string(forKey: "detectionScenario"),
               let scenario = DetectionScenario(rawValue: raw) else { return .real }
         return scenario
     }

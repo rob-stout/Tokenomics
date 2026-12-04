@@ -222,8 +222,8 @@ final class NotificationServiceTests: XCTestCase {
     }
 
     private func freshCelebrationService() -> NotificationService {
-        UserDefaults.standard.removeObject(forKey: "exhaustedWindows")
-        UserDefaults.standard.removeObject(forKey: NotificationService.pendingCelebrationKey)
+        AppDefaults.store.removeObject(forKey: "exhaustedWindows")
+        AppDefaults.store.removeObject(forKey: NotificationService.pendingCelebrationKey)
         writeNotificationConfig(threshold: 90)
         return NotificationService()
     }

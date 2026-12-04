@@ -58,9 +58,9 @@ final class UninstallServiceTests: XCTestCase {
 
     func testEitherSignalCountsAsATestProcess() {
         let hosted = ["XCTestConfigurationFilePath": "/tmp/x.xctestconfiguration"]
-        XCTAssertTrue(UninstallService.isTestProcess(environment: hosted, xcTestLoaded: false))
-        XCTAssertTrue(UninstallService.isTestProcess(environment: [:], xcTestLoaded: true))
-        XCTAssertFalse(UninstallService.isTestProcess(environment: ["HOME": "/Users/x"], xcTestLoaded: false))
+        XCTAssertTrue(RuntimeEnvironment.isTestProcess(environment: hosted, xcTestLoaded: false))
+        XCTAssertTrue(RuntimeEnvironment.isTestProcess(environment: [:], xcTestLoaded: true))
+        XCTAssertFalse(RuntimeEnvironment.isTestProcess(environment: ["HOME": "/Users/x"], xcTestLoaded: false))
     }
 
     // MARK: - Browser manifest coverage

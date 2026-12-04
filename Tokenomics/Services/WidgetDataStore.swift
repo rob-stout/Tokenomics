@@ -232,7 +232,9 @@ enum WidgetDataStore {
             brandAggregationEnabled: FeatureFlags.brandAggregation
         )
 
-        guard let url = fileURL ?? sharedFileURL,
+        // A test that forgets the seam must still never reach the real widgets.
+        let liveFileURL = RuntimeEnvironment.isRunningTests ? nil : sharedFileURL
+        guard let url = fileURL ?? liveFileURL,
               let data = try? JSONEncoder().encode(widgetSnapshot) else { return }
 
         // Ensure the directory exists

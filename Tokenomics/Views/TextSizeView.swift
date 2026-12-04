@@ -5,7 +5,7 @@ import SwiftUI
 struct TextSizeView: View {
     let onDismiss: () -> Void
 
-    @AppStorage("textSize") private var textSizeRaw: String = TextSize.compact.rawValue
+    @AppStorage("textSize", store: AppDefaults.store) private var textSizeRaw: String = TextSize.compact.rawValue
     private var selected: TextSize { TextSize(rawValue: textSizeRaw) ?? .compact }
 
     var body: some View {

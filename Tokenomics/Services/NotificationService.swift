@@ -93,10 +93,16 @@ final class NotificationService: ObservableObject {
     /// defaults to the shared system center.
     private let notificationCenter: any NotificationCenterProtocol
 
+    /// False only when a unit test didn't inject a center: the system one would
+    /// then show real banners (or a permission prompt) from the test host.
+    private let deliversNotifications: Bool
+
     // MARK: - Init
 
     init(notificationCenter: (any NotificationCenterProtocol)? = nil) {
         self.notificationCenter = notificationCenter ?? UNUserNotificationCenter.current()
+        deliversNotifications = notificationCenter != nil || !RuntimeEnvironment.isRunningTests
+        guard deliversNotifications else { return }
         Task { await refreshPermissionStatus() }
     }
 
@@ -174,7 +180,7 @@ final class NotificationService: ObservableObject {
 
     /// Returns the pending celebration once, then clears it.
     func consumePendingCelebration() -> ResetCelebration? {
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.store
         let pending = defaults.dictionary(forKey: Self.pendingCelebrationKey) as? [String: String] ?? [:]
         defaults.removeObject(forKey: Self.pendingCelebrationKey)
         // Fixed provider order so the names read the same way every time.
@@ -195,7 +201,7 @@ final class NotificationService: ObservableObject {
         config: SettingsService.NotificationConfig
     ) {
         let threshold = Double(config.threshold)
-        let defaults = UserDefaults.standard
+        let defaults = AppDefaults.store
         var exhausted = Set(defaults.stringArray(forKey: Self.exhaustedWindowsKey) ?? [])
         var windows = [("short", snapshot.shortWindow)]
         if let longWindow = snapshot.longWindow { windows.append(("long", longWindow)) }
@@ -363,6 +369,7 @@ final class NotificationService: ObservableObject {
     /// Returns `true` if notifications are (or become) authorized.
     /// Requests authorization the first time it is needed.
     private func ensurePermission() async -> Bool {
+        guard deliversNotifications else { return false }
         await refreshPermissionStatus()
 
         switch permissionStatus {

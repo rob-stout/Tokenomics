@@ -3,7 +3,7 @@ import XCTest
 
 // MARK: - SettingsService Tests
 //
-// SettingsService uses UserDefaults.standard. Tests must clean up after themselves
+// SettingsService uses AppDefaults.store. Tests must clean up after themselves
 // to avoid cross-test contamination. Each test uses a unique key suffix or tearDown.
 
 final class SettingsServiceTests: XCTestCase {
@@ -39,7 +39,7 @@ final class SettingsServiceTests: XCTestCase {
 
     /// Default state (no key written) → empty set → smart mode active
     func testSmartMode_defaultState_isActive() {
-        UserDefaults.standard.removeObject(forKey: "pinnedProviders")
+        AppDefaults.store.removeObject(forKey: "pinnedProviders")
         XCTAssertTrue(SettingsService.isSmartMode)
     }
 
@@ -66,7 +66,7 @@ final class SettingsServiceTests: XCTestCase {
     // MARK: - Provider Order
 
     func testProviderOrder_defaultIsEmpty() {
-        UserDefaults.standard.removeObject(forKey: "providerOrder")
+        AppDefaults.store.removeObject(forKey: "providerOrder")
         XCTAssertTrue(SettingsService.providerOrder.isEmpty)
     }
 
@@ -98,7 +98,7 @@ final class SettingsServiceTests: XCTestCase {
     // MARK: - Alert Window
 
     func testAlertWindow_defaultIsShort() {
-        UserDefaults.standard.removeObject(forKey: "alertWindow")
+        AppDefaults.store.removeObject(forKey: "alertWindow")
         XCTAssertEqual(SettingsService.alertWindow, .short)
     }
 
