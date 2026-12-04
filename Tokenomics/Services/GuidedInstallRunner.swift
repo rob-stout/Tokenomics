@@ -454,7 +454,8 @@ actor GuidedInstallRunner {
             Self.log.info("[GuidedInstallRunner] \(label) succeeded")
             continuation.yield(.completed)
         } else {
-            let reason = stderrLines.last ?? "\(label) exited with code \(exitCode)"
+            let reason = Self.failureReason(from: stderrLines)
+                ?? "The installer stopped unexpectedly (code \(exitCode))."
             Self.log.error("[GuidedInstallRunner] \(label) failed (exit=\(exitCode)): \(stderrLines.last ?? "")")
             // Surface EACCES as a typed failure token so connectors can classify it.
             if let eacces = extractEACCESPath(from: stderrLines) {
@@ -475,6 +476,32 @@ actor GuidedInstallRunner {
             continuation.finish()
         }
         return signal
+    }
+
+    /// The stderr line worth showing when an install fails — connectors put it
+    /// after "Setup couldn't finish."
+    ///
+    /// npm always ends with "A complete log of this run can be found in: <path>",
+    /// which told the user nothing, and network failures end in proxy advice.
+    /// Network trouble gets plain words; otherwise the last meaningful line,
+    /// without npm's "npm error" prefix.
+    static func failureReason(from stderrLines: [String]) -> String? {
+        let networkCodes = ["ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENETUNREACH"]
+        if stderrLines.contains(where: { line in
+            line.hasPrefix("npm error code ") && networkCodes.contains { line.hasSuffix($0) }
+        }) {
+            return "Couldn't download it. Check your internet connection and try again."
+        }
+
+        let meaningful = stderrLines.last { line in
+            let body = line.replacingOccurrences(of: "npm error", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            return !body.isEmpty && !line.contains("A complete log of this run can be found in")
+        }
+        guard let meaningful else { return nil }
+        return meaningful.hasPrefix("npm error ")
+            ? String(meaningful.dropFirst("npm error ".count))
+            : meaningful
     }
 
     // MARK: - Homebrew itself

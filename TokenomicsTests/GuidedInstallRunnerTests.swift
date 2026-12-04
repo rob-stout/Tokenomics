@@ -187,7 +187,7 @@ final class GuidedInstallCancelTests: XCTestCase {
         let all = await Self.collect(try await runner.installViaHomebrew(brewPath: brew, formula: "x"))
 
         guard case .failed(let reason) = all.last else { return XCTFail("expected .failed, got \(all)") }
-        XCTAssertFalse(reason.isEmpty)
+        XCTAssertEqual(reason, "404 Not Found - GET https://registry.npmjs.org/nope")
     }
 
     func testASuccessfulInstallCompletes() async throws {
@@ -197,5 +197,21 @@ final class GuidedInstallCancelTests: XCTestCase {
 
         guard case .completed = all.last else { return XCTFail("expected .completed, got \(all)") }
         XCTAssertTrue(all.contains { if case .log("install gh") = $0 { return true }; return false })
+    }
+
+    func testNpmNetworkFailuresGetPlainWords() {
+        let reason = GuidedInstallRunner.failureReason(from: [
+            "npm error code ENOTFOUND",
+            "npm error network If you are behind a proxy, please make sure that the 'proxy' config is set properly.",
+            "npm error A complete log of this run can be found in: /x.log",
+        ])
+        XCTAssertEqual(reason, "Couldn't download it. Check your internet connection and try again.")
+    }
+
+    func testNonNpmStderrPassesThrough() {
+        XCTAssertEqual(
+            GuidedInstallRunner.failureReason(from: ["curl: (6) Could not resolve host: claude.ai"]),
+            "curl: (6) Could not resolve host: claude.ai")
+        XCTAssertNil(GuidedInstallRunner.failureReason(from: []))
     }
 }
