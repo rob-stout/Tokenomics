@@ -128,6 +128,67 @@ final class OutputLineSplitterTests: XCTestCase {
         )
     }
 
+    func testCRLFIsOneLineEnd() {
+        XCTAssertEqual(split("one\r\ntwo\r\n\r\nthree\r\n"), ["one", "two", "three"])
+    }
+
+    /// A progress bar redraws one line with `\r`; only what's left on screen counts.
+    func testRedrawnProgressLineIsDeliveredOnce() {
+        let bar = (0...100).map { "\r[\($0)%]" }.joined()
+        XCTAssertEqual(split("Downloading\n\(bar)\nDone\n"), ["Downloading", "[100%]", "Done"])
+    }
+
+    func testRedrawsWithoutAFinalNewlineDeliverTheLastStateAtTheEnd() {
+        XCTAssertEqual(split("spin |\rspin /\rspin -\r"), ["spin -"])
+    }
+
+    /// A prompt drawn after a spinner still arrives at once.
+    func testPromptAfterARedrawStillArrives() {
+        var splitter = OutputLineSplitter()
+        var delivered: [String] = []
+        for byte in Array("Loading...\rContinue? [Y/n]: ".utf8) {
+            if let line = splitter.append(byte) { delivered.append(line) }
+        }
+        XCTAssertEqual(delivered, ["Continue? [Y/n]:"])
+    }
+
+    /// Splits happen only on ASCII bytes, which never occur inside a multi-byte
+    /// character, so text around a prompt comes through intact.
+    func testMultiByteTextAroundAPromptStaysIntact() {
+        XCTAssertEqual(
+            split("Öffne den Browser 🌐 — weiter? [Y/n]: ✅ ok\n"),
+            ["Öffne den Browser 🌐 — weiter? [Y/n]:", "✅ ok"])
+    }
+
+    /// One stray non-UTF-8 byte used to make the whole line undecodable, and it vanished.
+    func testInvalidUTF8DoesNotDropTheLine() {
+        var splitter = OutputLineSplitter()
+        var out: [String] = []
+        for byte in Array("Open ".utf8) + [0xFF] + Array(" https://example.com/device\n".utf8) {
+            if let line = splitter.append(byte) { out.append(line) }
+        }
+        XCTAssertEqual(out.count, 1)
+        XCTAssertTrue(out.first?.hasSuffix("https://example.com/device") == true)
+    }
+
+    /// Output with no line breaks at all can't grow the buffer forever, and the
+    /// forced split never cuts a character in half.
+    func testEndlessLineIsCappedOnACharacterBoundary() {
+        // The odd "a" puts the cap in the middle of a 2-byte "é".
+        let text = "a" + String(repeating: "é", count: OutputLineSplitter.maxLineBytes)
+        let lines = split(text)
+        XCTAssertGreaterThan(lines.count, 1)
+        XCTAssertEqual(lines.joined(), text)
+        XCTAssertFalse(lines.joined().contains("\u{FFFD}"))
+    }
+
+    func testCompleteCharacterPrefixLength() {
+        let euro = Array("€".utf8)  // 3 bytes
+        XCTAssertEqual(OutputLineSplitter.completeCharacterPrefixLength(Array("ab".utf8) + euro), 5)
+        XCTAssertEqual(OutputLineSplitter.completeCharacterPrefixLength(Array("ab".utf8) + euro.prefix(2)), 2)
+        XCTAssertEqual(OutputLineSplitter.completeCharacterPrefixLength([]), 0)
+    }
+
     func testColoredPromptStillCounts() {
         XCTAssertTrue(OutputLineSplitter.looksLikePrompt("\u{1B}[1mContinue? [Y/n]\u{1B}[0m: "))
     }
