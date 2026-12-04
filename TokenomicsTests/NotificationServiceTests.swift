@@ -97,8 +97,10 @@ final class NotificationServiceTests: XCTestCase {
             service.evaluate(providerId: provider,
                              snapshot: makeSnapshot(utilization: value, resetsAt: resetsAt),
                              connection: connection)
+            // Real polls are minutes apart. Deliveries are separate tasks, so
+            // without this wait back-to-back values can land out of order.
+            await service.waitForDeliveries()
         }
-        await service.waitForDeliveries()
     }
 
     // MARK: - Hysteresis: idle → alerted
