@@ -92,7 +92,10 @@ struct PopoverView: View {
         .background {
             // Hidden buttons to register keyboard shortcuts within the popover
             VStack {
-                Button("") { viewModel.refresh() }
+                Button("") {
+                    // Unlike the footer button, ⌘R repeats when held; throttle it.
+                    if RefreshThrottle.accept() { viewModel.refresh() }
+                }
                     .keyboardShortcut("r", modifiers: .command)
                 Button("") { NSApplication.shared.terminate(nil) }
                     .keyboardShortcut("q", modifiers: .command)
@@ -185,7 +188,10 @@ struct PopoverView: View {
         SyncFooterView(
             lastSynced: viewModel.lastSynced,
             isLoading: viewModel.isLoading,
-            onRefresh: { viewModel.refresh() },
+            onRefresh: {
+                RefreshThrottle.noteRefresh()
+                viewModel.refresh()
+            },
             onSettings: { viewModel.showSettings = true },
             showDisplayMode: viewModel.installedProviders.count > 1,
             updateAvailable: updaterService.updateAvailable,
@@ -912,7 +918,9 @@ struct PopoverView: View {
                         .labelsHidden()
                         .onChange(of: groupByCompany) { _, newValue in
                             FeatureFlags.brandAggregation = newValue
-                            viewModel.refresh() // redraw tabs, menu bar and widgets in the new layout
+                            // The popover redraws from this state change; widgets need
+                            // the new layout written. Nothing needs fetching.
+                            viewModel.groupingDidChange()
                         }
                 }
 

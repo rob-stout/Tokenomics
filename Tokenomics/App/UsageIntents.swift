@@ -12,7 +12,9 @@ struct RefreshUsageIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        NotificationCenter.default.post(name: .tokenomicsBridgeRefreshRequested, object: nil)
+        guard RefreshThrottle.requestRefresh() else {
+            return .result(dialog: "Usage was refreshed moments ago.")
+        }
         return .result(dialog: "Refreshing usage.")
     }
 }

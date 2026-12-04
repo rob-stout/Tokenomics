@@ -740,6 +740,12 @@ final class UsageViewModel {
         return newOrder
     }
 
+    /// Group by Company was switched: rewrite the widget file, which carries the
+    /// layout flag. A full refresh here used to poll every provider just to redraw.
+    func groupingDidChange() {
+        pushToWidgets()
+    }
+
     /// Reorders brand tabs (brand-aggregation popover) by moving a brand's whole
     /// pool block to a new position among the visible brand tabs.
     ///
