@@ -5,9 +5,10 @@ import { execFileSync } from 'node:child_process';
 
 const watch = process.argv.includes('--watch');
 // Safari Web Extensions ship as a native-app resource bundle rather than a
-// Chrome Web Store upload, and Safari has two hard requirements Chrome
-// doesn't: no `type: module` service worker, and no Chrome-only `key` field
-// in the manifest (see the manifest transform below). Everything else — the
+// Chrome Web Store upload. The Safari build drops the Chrome-only `key` field
+// and ships a classic (non-module) background script — Safari supports
+// `type: module` from 16.4, but the classic script works on every Safari the
+// app can be installed with (see the manifest transform below). Everything else — the
 // bundling of content scripts, popup, and options — is identical, so this
 // mode reuses the exact same esbuild steps with one output dir and one extra
 // background-script context.
@@ -59,8 +60,9 @@ const moduleCtx = await esbuild.context({
   format: 'esm',
 });
 
-// Safari doesn't support `background.service_worker.type: "module"` — bundle
-// the same background.ts entry point as a classic IIFE instead, matching how
+// Safari supports `background.service_worker.type: "module"` only from 16.4,
+// so the Safari build bundles the same background.ts entry point as a classic
+// IIFE instead (works on every version), matching how
 // content scripts are already built below. No source changes needed:
 // esbuild's `format` option only controls the output wrapper, not what
 // import syntax the input may use.
@@ -96,12 +98,15 @@ await Promise.all([
 
 if (safari) {
   // Safari-only manifest transform: drop the Chrome-only `key` (extension-ID
-  // pinning) and `background.type` (module service workers unsupported —
-  // background.js above is bundled as a classic script instead). Everything
-  // else in the manifest is identical, including `world: "MAIN"` content
-  // script entries and `options_ui.open_in_tab` — Safari's converter flags
-  // both as unsupported keys but ignores them harmlessly rather than
-  // erroring, so they're kept as-is for Chrome/Safari parity.
+  // pinning) and `background.type` (background.js above is bundled as a
+  // classic script instead). Everything else in the manifest is identical.
+  // `options_ui.open_in_tab` is ignored (Safari always opens options in a tab).
+  // `world: "MAIN"` content scripts need Safari 18: Safari 17 ignores the key
+  // and runs gemini-main / leonardo-main in the isolated world, where they
+  // can't see the page's globals or fetch, so Gemini never reads and Leonardo
+  // token capture does nothing there (audit D4 / X3-7, an open owner decision).
+  // `setBadgeBackgroundColor` is a no-op on Safari, so its badge uses Safari's
+  // own colour.
   const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'));
   delete manifest.key;
   delete manifest.background.type;
