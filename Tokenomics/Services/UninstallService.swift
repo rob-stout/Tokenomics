@@ -35,10 +35,26 @@ struct UninstallService: Sendable {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "UninstallService")
 
+    /// The items the uninstall window lists under "We'll remove". Cases are in
+    /// the window's display order, which is the order its rows check off.
+    enum Step: CaseIterable, Sendable {
+        /// Login item, support files and preferences.
+        case appAndSettings
+        /// The browsers' native-messaging manifests.
+        case browserConnection
+        /// Keychain items Tokenomics created.
+        case apiKeys
+    }
+
     /// Runs the full cleanup and moves the app to the Trash, but keeps running so
     /// the window can say it's done. Call `quit()` when the person closes it.
     /// Returns false if the app couldn't be moved to the Trash (everything else
     /// is still removed), so the window can ask them to drag it there instead.
+    ///
+    /// `progress` is called, off the main thread, as each step's removal
+    /// finishes. That's removal order, not display order: the app's own files
+    /// (the slowest step, with the private CLI copies) go last, so the window's
+    /// first row is the one that waits.
     ///
     /// Order matters: stop our own child processes first and give them a moment
     /// to exit (a half-finished npm install would otherwise keep writing into
@@ -47,7 +63,7 @@ struct UninstallService: Sendable {
     /// main thread: deleting the private CLI copies (thousands of files) or
     /// waiting on a Keychain prompt would otherwise freeze the window.
     @MainActor
-    func uninstall() async -> Bool {
+    func uninstall(progress: @escaping @Sendable (Step) -> Void) async -> Bool {
         // A test that reaches this by mistake would wipe the developer's own
         // install: the login item, Keychain items and bundle can't be redirected.
         guard !Self.isRunningUnderTests else {
@@ -60,11 +76,14 @@ struct UninstallService: Sendable {
             Self.stopChildProcesses()
             Self.unregisterLoginItem()
             service.removeBrowserManifests()
+            progress(.browserConnection)
             Self.removeKeychainItems()
+            progress(.apiKeys)
             Self.fileStepsLock.withLock {
                 service.removeSupportFiles()
                 service.removePreferences()
             }
+            progress(.appAndSettings)
         }.value
         return await Self.trashBundle()
     }

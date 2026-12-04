@@ -360,19 +360,30 @@ final class UninstallViewModelTests: XCTestCase {
 
     /// A run that waits until the test lets it finish.
     @MainActor
-    private final class FakeRun {
+    final class FakeRun {
         private var continuation: CheckedContinuation<Bool, Never>?
+        private var progress: (@Sendable (UninstallService.Step) -> Void)?
         private(set) var calls = 0
 
-        func run() async -> Bool {
+        func run(progress: @escaping @Sendable (UninstallService.Step) -> Void) async -> Bool {
             calls += 1
+            self.progress = progress
             return await withCheckedContinuation { continuation = $0 }
+        }
+
+        func complete(_ steps: UninstallService.Step...) {
+            steps.forEach { progress?($0) }
         }
 
         func finish(trashed: Bool) {
             continuation?.resume(returning: trashed)
             continuation = nil
         }
+    }
+
+    /// No pauses at all, for the lifecycle tests that don't look at the pacing.
+    static var noPacing: UninstallViewModel.Pacing {
+        UninstallViewModel.Pacing(interval: .zero, now: { .now }, sleep: { _ in })
     }
 
     private var fake: FakeRun!
@@ -388,9 +399,10 @@ final class UninstallViewModelTests: XCTestCase {
         let fake = FakeRun()
         self.fake = fake
         model = UninstallViewModel(
-            run: { await fake.run() },
+            run: { await fake.run(progress: $0) },
             quit: { [weak self] in self?.quits += 1 },
-            showWindow: { [weak self] in self?.windowShows += 1 }
+            showWindow: { [weak self] in self?.windowShows += 1 },
+            pacing: Self.noPacing
         )
     }
 
@@ -432,7 +444,7 @@ final class UninstallViewModelTests: XCTestCase {
     func testClosingWhileWorkingQuitsWhenTheRunFinishes() async {
         model.uninstall()
         await settle()
-        XCTAssertEqual(model.phase, .working)
+        XCTAssertEqual(model.phase, .working(checked: 0))
         model.windowClosed()
         XCTAssertEqual(quits, 0, "Quitting mid-run would leave a half-removed install")
         fake.finish(trashed: true)
@@ -508,5 +520,235 @@ final class UninstallViewModelTests: XCTestCase {
         XCTAssertEqual(fake.calls, 1)
         fake.finish(trashed: true)
         await settle()
+    }
+}
+
+// MARK: - Check-off pacing
+
+/// Drives the row check-off with a fake clock: no real waiting, and every
+/// moment a check appears is chosen by the test.
+@MainActor
+final class UninstallCheckOffTests: XCTestCase {
+
+    /// Time only moves when the test advances it.
+    @MainActor
+    private final class FakeClock {
+        private let start = ContinuousClock.now
+        private var elapsed: Duration = .zero
+        private var sleepers: [(deadline: Duration, continuation: CheckedContinuation<Void, Never>)] = []
+
+        var now: ContinuousClock.Instant { start + elapsed }
+
+        func sleep(until deadline: ContinuousClock.Instant) async {
+            guard deadline > now else { return }
+            await withCheckedContinuation { sleepers.append((deadline - start, $0)) }
+        }
+
+        func advance(by duration: Duration) {
+            elapsed += duration
+            let due = sleepers.filter { $0.deadline <= elapsed }
+            sleepers.removeAll { $0.deadline <= elapsed }
+            due.forEach { $0.continuation.resume() }
+        }
+
+        /// Lets every sleeper go, so none is left suspended after a test.
+        func releaseAll() {
+            let all = sleepers
+            sleepers = []
+            all.forEach { $0.continuation.resume() }
+        }
+    }
+
+    private typealias FakeRun = UninstallViewModelTests.FakeRun
+
+    private var fake: FakeRun!
+    private var clock: FakeClock!
+    private var quits = 0
+    private var terminateReplies = 0
+    private var model: UninstallViewModel!
+
+    override func setUp() async throws {
+        quits = 0
+        terminateReplies = 0
+        let fake = FakeRun()
+        let clock = FakeClock()
+        self.fake = fake
+        self.clock = clock
+        model = UninstallViewModel(
+            run: { await fake.run(progress: $0) },
+            quit: { [weak self] in self?.quits += 1 },
+            showWindow: {},
+            pacing: UninstallViewModel.Pacing(
+                interval: .milliseconds(800),
+                now: { clock.now },
+                sleep: { await clock.sleep(until: $0) }
+            )
+        )
+    }
+
+    override func tearDown() async throws {
+        fake.finish(trashed: true)
+        clock.releaseAll()
+        await settle()
+    }
+
+    private func settle() async {
+        for _ in 0..<20 { await Task.yield() }
+    }
+
+    private func advance(_ milliseconds: Int) async {
+        clock.advance(by: .milliseconds(milliseconds))
+        await settle()
+    }
+
+    private func requestQuit() -> Bool {
+        model.shouldTerminateNow { [weak self] in self?.terminateReplies += 1 }
+    }
+
+    func testRowsCheckTopToBottomAtAHumanPace() async {
+        model.uninstall()
+        await settle()
+        fake.complete(.browserConnection, .apiKeys, .appAndSettings)
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 0), "Even instant work waits for the first beat")
+        await advance(799)
+        XCTAssertEqual(model.phase, .working(checked: 0))
+        await advance(1)
+        XCTAssertEqual(model.phase, .working(checked: 1))
+        await advance(800)
+        XCTAssertEqual(model.phase, .working(checked: 2))
+        await advance(800)
+        XCTAssertEqual(model.phase, .working(checked: 3))
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 3), "The last check holds before the done screen")
+        await advance(800)
+        XCTAssertEqual(model.phase, .done(appTrashed: true))
+    }
+
+    func testASlowStepHoldsItsCheckUntilItsWorkIsDone() async {
+        model.uninstall()
+        await settle()
+        fake.complete(.browserConnection, .apiKeys)
+        await settle()
+        await advance(5_000)
+        XCTAssertEqual(model.phase, .working(checked: 0), "Row 1's work hasn't finished")
+        fake.complete(.appAndSettings)
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 1), "Already past the beat, so it checks at once")
+        await advance(799)
+        XCTAssertEqual(model.phase, .working(checked: 1), "The next beat counts from this check")
+        await advance(1)
+        XCTAssertEqual(model.phase, .working(checked: 2))
+    }
+
+    func testACheckNeverRunsAheadOfTheWorkAboveIt() async {
+        model.uninstall()
+        await settle()
+        fake.complete(.appAndSettings, .apiKeys)
+        await settle()
+        await advance(800)
+        XCTAssertEqual(model.phase, .working(checked: 1))
+        await advance(10_000)
+        XCTAssertEqual(model.phase, .working(checked: 1), "Row 3 is done but row 2 isn't")
+        fake.complete(.browserConnection)
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 2))
+        await advance(800)
+        XCTAssertEqual(model.phase, .working(checked: 3))
+    }
+
+    func testTheDoneScreenWaitsForTheRunEvenAfterTheLastCheck() async {
+        model.uninstall()
+        await settle()
+        fake.complete(.browserConnection, .apiKeys, .appAndSettings)
+        await settle()
+        await advance(800)
+        await advance(800)
+        await advance(800)
+        await advance(5_000)
+        XCTAssertEqual(model.phase, .working(checked: 3), "Moving the app to the Trash is still running")
+        fake.finish(trashed: false)
+        await settle()
+        XCTAssertEqual(model.phase, .done(appTrashed: false), "The hold has long passed")
+    }
+
+    func testClosingTheWindowSkipsThePacing() async {
+        model.uninstall()
+        await settle()
+        model.windowClosed()
+        fake.complete(.browserConnection, .apiKeys, .appAndSettings)
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(quits, 1, "Quits as soon as the work is done, with no time passing")
+    }
+
+    func testClosingTheWindowMidPauseEndsThePause() async {
+        model.uninstall()
+        await settle()
+        fake.complete(.browserConnection, .apiKeys, .appAndSettings)
+        await settle()
+        await advance(800)
+        XCTAssertEqual(model.phase, .working(checked: 1))
+        model.windowClosed()
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 3))
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testClosingTheWindowStillWaitsForTheWork() async {
+        model.uninstall()
+        await settle()
+        model.windowClosed()
+        fake.complete(.apiKeys)
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 0))
+        XCTAssertEqual(quits, 0)
+        fake.complete(.appAndSettings, .browserConnection)
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testAHeldQuitSkipsThePacing() async {
+        model.uninstall()
+        await settle()
+        fake.complete(.browserConnection, .apiKeys, .appAndSettings)
+        await settle()
+        XCTAssertFalse(requestQuit())
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 3))
+        XCTAssertEqual(terminateReplies, 0, "The run itself hasn't finished")
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(terminateReplies, 1)
+        XCTAssertEqual(model.phase, .done(appTrashed: true))
+    }
+
+    func testReopeningTheWindowBringsThePacingBack() async {
+        model.uninstall()
+        await settle()
+        model.windowClosed()
+        model.windowAppeared()
+        fake.complete(.browserConnection, .apiKeys, .appAndSettings)
+        await settle()
+        XCTAssertEqual(model.phase, .working(checked: 0))
+        await advance(800)
+        XCTAssertEqual(model.phase, .working(checked: 1))
+    }
+
+    func testARunThatReportsNothingStillChecksEveryRow() async {
+        model.uninstall()
+        await settle()
+        fake.finish(trashed: false)
+        await settle()
+        for checked in 1...3 {
+            await advance(800)
+            XCTAssertEqual(model.phase, .working(checked: checked))
+        }
+        await advance(800)
+        XCTAssertEqual(model.phase, .done(appTrashed: false))
     }
 }
