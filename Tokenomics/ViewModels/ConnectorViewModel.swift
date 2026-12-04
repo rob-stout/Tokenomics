@@ -52,80 +52,85 @@ final class ConnectorViewModel: Identifiable {
 
     /// Maps the current step to the 4-segment onboarding stepper items shown
     /// across the top of every connector screen. Returns an empty array for
-    /// steps that show no stepper (failed, waitingForExternalApp).
+    /// `.skipped`, which is dismissed before it paints.
     var stepperItems: [OnboardingStepperItem] {
-        typealias Item = OnboardingStepperItem
-        typealias S = OnboardingStepperItem.State
-        let c: S = .completed; let a: S = .active; let u: S = .upcoming
-        let l1 = labels.step1; let l2 = labels.step2
-        let l3 = labels.step3; let l4 = labels.step4
+        let labels = [labels.step1, labels.step2, labels.step3, labels.step4]
+        let segment: Int
+        let isError: Bool
+        if case .failed(let error) = step {
+            segment = failedSegment(for: error)
+            isError = true
+        } else if let live = activeSegment(for: step) {
+            segment = live
+            isError = false
+        } else {
+            return []
+        }
+        return labels.enumerated().map { index, label in
+            let state: OnboardingStepperItem.State
+            if index < segment {
+                state = .completed
+            } else if index == segment {
+                state = isError ? .error : .active
+            } else {
+                state = .upcoming
+            }
+            return OnboardingStepperItem(label: label, state: state)
+        }
+    }
+
+    /// Zero-based stepper segment a live step belongs to: 0 checking, 1 installing
+    /// (or getting an API key), 2 signing in, 3 connected. Nil hides the stepper.
+    private func activeSegment(for step: ConnectorStep) -> Int? {
         switch step {
         case .detecting:
-            // Checking the user's Mac for the prerequisites this provider needs.
-            return [Item(label: l1, state: a), Item(label: l2, state: u),
-                    Item(label: l3, state: u), Item(label: l4, state: u)]
+            return 0
         case .needsAction:
-            // All prereqs are present — only sign-in remains. The next user
-            // action is the OAuth handoff, so step 3 (Signing in) is active.
-            // Steps 1+2 are complete because detection found everything installed.
-            return [Item(label: l1, state: c), Item(label: l2, state: c),
-                    Item(label: l3, state: a), Item(label: l4, state: u)]
+            return needsActionSegment
         case .confirmingInstall(_, _, _, _, _, _, let signInFramed):
-            if signInFramed {
-                // Sign-in-framed confirm screen (e.g. Cursor already installed,
-                // just needs sign-in): steps 1+2 are done, step 3 is next.
-                return [Item(label: l1, state: c), Item(label: l2, state: c),
-                        Item(label: l3, state: a), Item(label: l4, state: u)]
-            }
-            // Step 2 active: installing tools.
-            return [Item(label: l1, state: c), Item(label: l2, state: a),
-                    Item(label: l3, state: u), Item(label: l4, state: u)]
-        case .installingDependency, .installingInTerminal, .installing, .openProviderSite:
-            // Step 2 active: installing tools / opening provider site for API key.
-            return [Item(label: l1, state: c), Item(label: l2, state: a),
-                    Item(label: l3, state: u), Item(label: l4, state: u)]
-        case .pasteAPIKey:
-            // Step 3 active: pasting the API key.
-            return [Item(label: l1, state: c), Item(label: l2, state: c),
-                    Item(label: l3, state: a), Item(label: l4, state: u)]
-        case .previewExternalSteps, .startingSignIn, .awaitingOAuth, .awaitingUserConfirm, .awaitingExternalAuth:
-            return [Item(label: l1, state: c), Item(label: l2, state: c),
-                    Item(label: l3, state: a), Item(label: l4, state: u)]
+            // Sign-in-framed confirm screens (Cursor already installed, Claude's
+            // keychain step) come after installing; the rest are installs.
+            return signInFramed ? 2 : 1
+        case .installingDependency, .installingInTerminal, .installing,
+             .openProviderSite, .waitingForExternalApp:
+            return 1
+        case .pasteAPIKey, .previewExternalSteps, .startingSignIn, .awaitingOAuth,
+             .awaitingUserConfirm, .awaitingExternalAuth:
+            return 2
         case .connected:
-            return [Item(label: l1, state: c), Item(label: l2, state: c),
-                    Item(label: l3, state: c), Item(label: l4, state: a)]
-        case .waitingForExternalApp:
-            // Pattern D (Cursor): stepper is visible, step 2 ("Installing Cursor") stays active
-            // while we poll for the bundle + sign-in.
-            return [Item(label: l1, state: c), Item(label: l2, state: a),
-                    Item(label: l3, state: u), Item(label: l4, state: u)]
-        case .skipped:
-            // Skipped is transient — the VM fires the outcome callback and the
-            // view is dismissed before the stepper is painted. Return empty.
-            return []
-
-        case .failed(let error):
-            // Keep the stepper visible on failure so users can see which step failed.
-            // Infer the failed step from the error type — avoids storing history.
-            let e: S = .error
-            switch error {
-            case .cliInstallFailed, .homebrewInstallCancelled,
-                 .homebrewNotReachable, .caskInstallFailed, .missingPrerequisite,
-                 .permissionDenied:
-                // Step 2 (Installing) failed
-                return [Item(label: l1, state: c), Item(label: l2, state: e),
-                        Item(label: l3, state: u), Item(label: l4, state: u)]
-            case .oauthCancelled, .oauthFailed, .detectionTimeout,
-                 .automationPermissionDenied, .appNotFound:
-                // Step 3 (Signing in) failed
-                return [Item(label: l1, state: c), Item(label: l2, state: c),
-                        Item(label: l3, state: e), Item(label: l4, state: u)]
-            default:
-                // Unknown/keychain — show step 1 as error (detection phase)
-                return [Item(label: l1, state: e), Item(label: l2, state: u),
-                        Item(label: l3, state: u), Item(label: l4, state: u)]
-            }
+            return 3
+        case .skipped, .failed:
+            return nil
         }
+    }
+
+    /// Which segment turns red for a failure. Errors that only one phase can
+    /// produce map directly; the rest use the step the user was actually on.
+    private func failedSegment(for error: ConnectorError) -> Int {
+        switch error {
+        case .cliInstallFailed, .homebrewInstallCancelled, .homebrewNotReachable,
+             .caskInstallFailed, .missingPrerequisite, .permissionDenied, .prerequisiteNotFound:
+            return 1
+        case .oauthCancelled, .oauthFailed, .appNotFound:
+            return 2
+        case .detectionTimeout:
+            // Raised by this view model for whatever step stalled.
+            return timedOutStep.flatMap(activeSegment) ?? 2
+        case .automationPermissionDenied:
+            // Opening Terminal happens both for Homebrew's installer and Claude's sign-in.
+            return lastLiveStep.flatMap(activeSegment) ?? 2
+        case .unknown, .keychainWriteFailed:
+            return lastLiveStep.flatMap(activeSegment) ?? 0
+        }
+    }
+
+    /// `.needsAction` usually means everything is installed and only sign-in is
+    /// left. For these flows its button leads to an install (or "get a key")
+    /// screen instead, so the stepper must not claim installing is done.
+    static func needsActionSegment(for provider: ProviderId, ghInstalled: () -> Bool) -> Int {
+        if provider == .cursor || provider.usesAPIKeyAuth { return 1 }
+        if provider == .copilot, !ghInstalled() { return 1 }
+        return 2
     }
 
     // MARK: - Outcome
@@ -146,16 +151,41 @@ final class ConnectorViewModel: Identifiable {
 
     private let connector: any ProviderConnector
     @ObservationIgnored private var pollingTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+
+    /// The last step shown that wasn't a failure, so a failure's stepper can point
+    /// at the phase it actually happened in.
+    private var lastLiveStep: ConnectorStep?
+
+    /// The step that stalled when this view model raised `.detectionTimeout`.
+    private var timedOutStep: ConnectorStep?
+
+    /// Set once the user has left this connector (Back, Cancel, window closed),
+    /// so leaving twice doesn't cancel twice. Cleared when the view appears again.
+    @ObservationIgnored private var hasLeft = false
 
     /// Polling cadence while detection / install / OAuth is in progress.
-    private static let pollInterval: TimeInterval = 1.5
+    private let pollInterval: TimeInterval
 
-    // No static stuckThreshold — per-state thresholds are computed by stuckThreshold(for:).
+    /// How long a step may stay unchanged before the flow reports a timeout.
+    /// Injected so tests can use tiny limits; production uses `timeoutLimit(for:)`.
+    private let timeoutLimit: @Sendable (ConnectorStep) -> TimeInterval?
+
+    /// Delays (seconds) between the quick re-checks after a tap. Some connector
+    /// actions await something (a provider check, opening a URL) before their
+    /// step changes, so one immediate check can still see the old step.
+    private static let quickRefreshDelays: [TimeInterval] = [0, 0.1, 0.25, 0.5]
+
+    private var needsActionSegment: Int {
+        Self.needsActionSegment(for: providerId, ghInstalled: { SystemPrerequisiteDetector.ghPath() != nil })
+    }
 
     // MARK: - Init
 
     init(connector: any ProviderConnector,
          continueLabel: String = "Continue Setup",
+         pollInterval: TimeInterval = 1.5,
+         timeoutLimit: @escaping @Sendable (ConnectorStep) -> TimeInterval? = ConnectorViewModel.timeoutLimit(for:),
          onOutcome: @escaping (Outcome) -> Void) {
         self.connector = connector
         self.providerId = connector.id
@@ -167,6 +197,8 @@ final class ConnectorViewModel: Identifiable {
         self.pipelineKind = connector.pipelineKind
         // nonisolated — safe to read directly without await
         self.labels = connector.stepperLabels
+        self.pollInterval = pollInterval
+        self.timeoutLimit = timeoutLimit
         self.onOutcome = onOutcome
     }
 
@@ -174,80 +206,75 @@ final class ConnectorViewModel: Identifiable {
 
     /// Call from `.onAppear`. Kicks off the detection / polling loop.
     func start() {
+        hasLeft = false
         guard pollingTask == nil else { return }
         pollingTask = Task { [weak self] in
             await self?.runPollingLoop()
         }
     }
 
-    /// Call from `.onDisappear` so the polling task stops.
+    /// Stops polling without touching the connector.
     func stop() {
         pollingTask?.cancel()
         pollingTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+    }
+
+    /// The user left this connector by any route: Back, Cancel, closing the
+    /// window, or onboarding finishing. Stops polling and cancels the connector
+    /// so nothing it started (an install, a `gemini` sign-in) keeps running
+    /// behind a screen that's gone. A connected or skipped flow has nothing
+    /// left to stop, so it's left alone.
+    func leave() {
+        stop()
+        guard !hasLeft else { return }
+        hasLeft = true
+        switch step {
+        case .connected, .skipped:
+            return
+        default:
+            Task { [connector] in await connector.cancel() }
+        }
     }
 
     // MARK: - User actions
 
     /// Tap on the primary CTA — kick off whatever the connector needs (open
-    /// download URL, start OAuth, run hidden install, etc.) and re-poll.
+    /// download URL, start OAuth, run hidden install, etc.).
     func tappedPrimary() {
-        Task { [connector] in
-            await connector.performPrimaryAction()
-        }
-        // Force an immediate state refresh — don't wait for the next poll tick.
-        Task { [weak self] in
-            guard let self else { return }
-            let current = await self.connector.currentStep()
-            self.step = current
-        }
+        runAndRefresh { await $0.performPrimaryAction() }
     }
 
-    /// Tap on the secondary cancel button.
+    /// Cancel from a screen the user stays on. Leaving the connector goes
+    /// through `leave()` instead.
     func tappedCancel() {
-        Task { [connector] in
-            await connector.cancel()
-        }
+        runAndRefresh { await $0.cancel() }
     }
 
     /// Tap on "Continue" in the `.confirmingInstall` step.
     func tappedConfirmInstall() {
-        Task { [connector] in
-            await connector.confirmInstall()
-        }
+        runAndRefresh { await $0.confirmInstall() }
     }
 
     /// Tap on "I already have this" in the `.confirmingInstall` step.
     func tappedSkipInstall() {
-        Task { [connector] in
-            await connector.skipInstall()
-        }
-        // Immediately show detecting so the UI doesn't stay on the confirm screen.
-        step = .detecting
+        // Show detecting right away: looking through the login shell can take seconds.
+        apply(.detecting)
+        runAndRefresh { await $0.skipInstall() }
     }
 
     /// Tap Continue in `.previewExternalSteps` — connector advances its internal
     /// phase (e.g. Window 3 → Window 4 → opens Terminal → Window 5).
     func tappedAdvancePreview() {
-        Task { [connector] in
-            await connector.advancePreview()
-        }
-        Task { [weak self] in
-            guard let self else { return }
-            let current = await self.connector.currentStep()
-            self.step = current
-        }
+        runAndRefresh { await $0.advancePreview() }
     }
 
     /// Back from the extension "Connecting" screen (`.awaitingExternalAuth`) →
     /// return to the install step. Cancelling resets the connector to `.none`, so
     /// `currentStep()` reports `.confirmingInstall` again (not an exit from the flow).
     func tappedBackToInstall() {
-        Task { [connector, weak self] in
-            await connector.cancel()
-            guard let self else { return }
-            let current = await self.connector.currentStep()
-            self.step = current
-        }
+        runAndRefresh { await $0.cancel() }
     }
 
     /// Tap "I'm signed in — check now" in `.awaitingExternalAuth` — kicks the
@@ -256,21 +283,14 @@ final class ConnectorViewModel: Identifiable {
         Task { [weak self] in
             guard let self else { return }
             let current = await self.connector.currentStep()
-            self.step = current
+            self.apply(current)
         }
     }
 
     /// Step view's Back tapped on a screen that has a meaningful previous
     /// step within the connector's sub-flow (e.g. Paste API key → Get API key).
-    /// Delegates to the connector to transition its phase; polling picks up
-    /// the change and the UI routes to the previous screen on the next tick.
     func tappedBackOneStep() {
-        Task { [connector, weak self] in
-            await connector.goBackOneStep()
-            guard let self else { return }
-            let current = await self.connector.currentStep()
-            self.step = current
-        }
+        runAndRefresh { await $0.goBackOneStep() }
     }
 
     /// Submits an API key from the `.pasteAPIKey` step.
@@ -285,7 +305,7 @@ final class ConnectorViewModel: Identifiable {
                 self.keySubmitFailure = nil
             }
             let current = await self.connector.currentStep()
-            self.step = current
+            self.apply(current)
         }
     }
 
@@ -297,7 +317,8 @@ final class ConnectorViewModel: Identifiable {
             await connector.clearInstallCache()
             await connector.clearFailure()
             guard let self else { return }
-            self.step = .detecting
+            self.timedOutStep = nil
+            self.apply(.detecting)
             self.restartPolling()
         }
     }
@@ -310,7 +331,8 @@ final class ConnectorViewModel: Identifiable {
         Task { [connector, weak self] in
             await connector.clearFailure()
             guard let self else { return }
-            self.step = .detecting
+            self.timedOutStep = nil
+            self.apply(.detecting)
             self.restartPolling()
         }
     }
@@ -342,7 +364,40 @@ final class ConnectorViewModel: Identifiable {
     /// state isn't reverted on the next tick. Gated in the UI by `BuildInfo.showsDebugTools`.
     func debugForceConnect() {
         stop()
-        step = .connected(plan: "Demo")
+        apply(.connected(plan: "Demo"))
+    }
+
+    // MARK: - State updates
+
+    private func apply(_ newStep: ConnectorStep) {
+        if case .failed = newStep {} else { lastLiveStep = newStep }
+        step = newStep
+    }
+
+    /// Runs a connector action and re-reads the step right after it starts, then
+    /// a few more times briefly until the screen changes, so a tap never looks
+    /// dead while waiting for the next 1.5s poll. The action itself may run for
+    /// minutes (an install, a sign-in process), so it isn't awaited.
+    private func runAndRefresh(_ action: @escaping @Sendable (any ProviderConnector) async -> Void) {
+        let connector = connector
+        let before = step
+        Task { await action(connector) }
+        refreshTask?.cancel()
+        refreshTask = Task { [weak self] in
+            for delay in Self.quickRefreshDelays {
+                if delay > 0 {
+                    try? await Task.sleep(for: .seconds(delay))
+                } else {
+                    // Let the action reach the connector first.
+                    await Task.yield()
+                }
+                guard !Task.isCancelled, let self else { return }
+                let current = await connector.currentStep()
+                guard !Task.isCancelled else { return }
+                self.apply(current)
+                if current != before { return }
+            }
+        }
     }
 
     // MARK: - Polling
@@ -353,14 +408,15 @@ final class ConnectorViewModel: Identifiable {
 
         while !Task.isCancelled {
             let current = await connector.currentStep()
-            await MainActor.run { self.step = current }
+            guard !Task.isCancelled else { return }
+            apply(current)
 
             // Terminal states — stop polling.
             if case .connected = current { return }
             if case .failed = current { return }
             if case .skipped = current {
                 // Propagate skip immediately — don't wait for a user tap.
-                await MainActor.run { self.onOutcome(.skipped) }
+                onOutcome(.skipped)
                 return
             }
 
@@ -371,46 +427,42 @@ final class ConnectorViewModel: Identifiable {
                 stateEnteredAt = Date()
             }
 
-            // Stuck-detection: if the step hasn't changed in the per-state threshold
-            // and we're in a waiting state, surface a timeout so the user has an
-            // actionable next step.
-            if Date().timeIntervalSince(stateEnteredAt) > stuckThreshold(for: current),
-               isWaitingState(current) {
-                await MainActor.run { self.step = .failed(.detectionTimeout) }
+            if let limit = timeoutLimit(current), Date().timeIntervalSince(stateEnteredAt) > limit {
+                timedOutStep = current
+                apply(.failed(.detectionTimeout))
                 return
             }
 
-            try? await Task.sleep(nanoseconds: UInt64(Self.pollInterval * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(pollInterval))
         }
     }
 
-    /// Per-state stuck threshold.
-    /// User-driven auth states get 10 minutes because the user is in their browser.
-    /// Install/detection states get 3 minutes — they should complete automatically.
-    private nonisolated func stuckThreshold(for step: ConnectorStep) -> TimeInterval {
+    /// How long a step may sit unchanged before the flow says "This is taking
+    /// longer than expected". Nil means never: those screens wait on a choice
+    /// the user makes here (install or not, paste a key, open the browser), and
+    /// reading or fetching something must not turn into an error.
+    nonisolated static func timeoutLimit(for step: ConnectorStep) -> TimeInterval? {
         switch step {
-        case .awaitingOAuth, .awaitingExternalAuth, .awaitingUserConfirm:
-            return 600  // 10 min — user is in their browser
-        case .confirmingInstall(_, _, _, _, _, _, true):
-            return 600  // sign-in-framed confirm (e.g. keychain Allow Access) — user is deciding, not a stuck install
+        case .detecting:
+            // Includes the login-shell search after "I already have this", which
+            // gives up after a few seconds. Past this, something is stuck.
+            return 90
+        case .startingSignIn:
+            return 3 * 60
+        case .installing, .installingDependency:
+            // `brew install node` on a slow connection, or with dependencies to
+            // build, can take many minutes while reporting no progress.
+            return 20 * 60
         case .installingInTerminal:
             // Backstop only — above GuidedInstallRunner.homebrewTimeout (25 min),
             // so the runner's specific message wins. A fresh Mac also downloads
             // Command Line Tools here, which can take 15+ minutes.
             return 30 * 60
-        default:
-            return 180  // 3 min — install/detection should be much faster
-        }
-    }
-
-    private nonisolated func isWaitingState(_ step: ConnectorStep) -> Bool {
-        switch step {
-        case .waitingForExternalApp, .installing, .installingDependency, .installingInTerminal,
-             .startingSignIn, .awaitingOAuth, .awaitingUserConfirm, .confirmingInstall,
-             .awaitingExternalAuth, .openProviderSite, .pasteAPIKey:
-            return true
-        default:
-            return false
+        case .awaitingOAuth, .awaitingExternalAuth, .waitingForExternalApp:
+            return 10 * 60  // the user is in their browser, Terminal, or another app
+        case .needsAction, .confirmingInstall, .previewExternalSteps, .awaitingUserConfirm,
+             .openProviderSite, .pasteAPIKey, .connected, .failed, .skipped:
+            return nil
         }
     }
 }

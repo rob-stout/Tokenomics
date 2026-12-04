@@ -160,6 +160,10 @@ struct ConnectorContainer: View {
                         viewModel: active,
                         onBack: { goBack() }
                     )
+                    // A live pre-target can swap the connector while this screen
+                    // stays up. A new identity gives the new one its own
+                    // onAppear (start polling) and the old one its onDisappear.
+                    .id(active.id)
                 } else {
                     // Defensive — shouldn't be reachable.
                     Color.clear.onAppear { screen = .chooser }
@@ -206,6 +210,7 @@ struct ConnectorContainer: View {
         .onReceive(OnboardingTarget.shared.$preselected) { targetProvider in
             guard let targetProvider else { return }
             OnboardingTarget.shared.preselected = nil
+            closeActiveConnector()
             isPreTargeted = true
             history = []
             open(provider: targetProvider)
@@ -363,6 +368,7 @@ struct ConnectorContainer: View {
     /// checklist) with that step checked — it does NOT auto-chain to the next
     /// connector; the user advances from the hub.
     private func openSynthesis(provider: ProviderId) {
+        closeActiveConnector()
         let connector = makeConnector(for: provider)
         activeConnector = ConnectorViewModel(
             connector: connector,
@@ -372,7 +378,7 @@ struct ConnectorContainer: View {
                     // Mark this step handled and return to the hub checklist.
                     if let n = activeStepNumber { completedStepNumbers.insert(n) }
                     activeStepNumber = nil
-                    activeConnector = nil
+                    closeActiveConnector()
                     viewModel.redetectProviders()
                     _ = history.popLast()  // remove the .setupPlan pushed on launch
                     // Pop back to the hub — the spoke slides out to the right.
@@ -438,6 +444,7 @@ struct ConnectorContainer: View {
         if !isPreTargeted {
             history.append(screen)
         }
+        closeActiveConnector()
         let connector = makeConnector(for: provider)
         activeConnector = ConnectorViewModel(
             connector: connector,
@@ -447,20 +454,19 @@ struct ConnectorContainer: View {
             continueLabel: isPreTargeted ? "Show my usage" : "Add another provider",
             onOutcome: { [self] outcome in
                 switch outcome {
-                case .addAnother:
+                case .addAnother, .skipped:
                     if isPreTargeted {
                         // Pre-targeted sessions have no chooser context — treat as done.
                         completeOnboarding()
                     } else {
-                        activeConnector = nil
+                        // "Skip for now" skips this provider, not the rest of setup:
+                        // back to the chooser, same as after connecting.
+                        closeActiveConnector()
                         viewModel.redetectProviders()
                         // Return to the chooser we pushed on entry (history stays balanced).
                         goBack()
                     }
                 case .allSet:
-                    completeOnboarding()
-                case .skipped:
-                    // Treat a skipped step the same as "all set" from the chooser path.
                     completeOnboarding()
                 }
             }
@@ -482,12 +488,19 @@ struct ConnectorContainer: View {
 
     private func completeOnboarding() {
         viewModel.completeOnboarding()
-        activeConnector = nil
+        closeActiveConnector()
         isPreTargeted = false
         completedStepNumbers = []
         activeStepNumber = nil
         hasStartedSetup = false
         onComplete()
+    }
+
+    /// Drops the current connector, cancelling whatever it still has running
+    /// unless it already connected (see `ConnectorViewModel.leave()`).
+    private func closeActiveConnector() {
+        activeConnector?.leave()
+        activeConnector = nil
     }
 
     // MARK: - Connector factory

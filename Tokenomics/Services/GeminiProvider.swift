@@ -9,16 +9,32 @@ actor GeminiProvider: UsageProvider {
 
     private let authFile: URL
     private let tmpDir: URL
+    private let cliLocator: CLILocator
 
-    init() {
-        let home = FileManager.default.homeDirectoryForCurrentUser
+    /// - Parameters:
+    ///   - home: Folder holding `.gemini`. Injected so tests use a temp folder.
+    ///   - fixedCLIPath: Same fixed locations `GeminiConnector` checks.
+    ///   - findInLoginShell: Same login-shell search the connector uses after
+    ///     "Already have Gemini CLI?", so a copy it found (e.g. under nvm) counts here too.
+    init(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        fixedCLIPath: @escaping @Sendable () -> URL? = { ConnectorSystem.live.cliPath("gemini") },
+        findInLoginShell: @escaping @Sendable (String) async -> URL? = { await LoginShell.find($0) }
+    ) {
         self.authFile = home.appendingPathComponent(".gemini/oauth_creds.json")
         self.tmpDir = home.appendingPathComponent(".gemini/tmp")
+        // A Gemini sign-in on disk is the evidence worth a login-shell search for.
+        self.cliLocator = CLILocator(
+            commandName: "gemini",
+            evidenceFile: authFile,
+            fixedPath: fixedCLIPath,
+            findInLoginShell: findInLoginShell
+        )
     }
 
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
-        guard isGeminiInstalled() else {
+        guard await cliLocator.locate() != nil else {
             return .notInstalled
         }
 
@@ -185,21 +201,6 @@ actor GeminiProvider: UsageProvider {
         // swiftlint:disable:next force_unwrapping
         calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
         return calendar.startOfDay(for: date)
-    }
-
-    // MARK: - Installation Check
-
-    private func isGeminiInstalled() -> Bool {
-        let fm = FileManager.default
-        let paths = [
-            "/opt/homebrew/bin/gemini",
-            "/usr/local/bin/gemini",
-            "\(NSHomeDirectory())/.local/bin/gemini",
-            // Also check the Tokenomics per-user npm prefix (~/.tokenomics-cli/bin/)
-            // so detection succeeds after GuidedInstallRunner installs the CLI.
-            GuidedInstallRunner.npmBinDir.appendingPathComponent("gemini").path
-        ]
-        return paths.contains { fm.fileExists(atPath: $0) }
     }
 }
 
