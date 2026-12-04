@@ -157,6 +157,20 @@ final class UninstallServiceFileTests: XCTestCase {
 
     private let manifest = NMHManifestInstaller.manifestFileName
 
+    func testRemovesManifestsAndTheEmptyFoldersMadeForThem() throws {
+        // Browsers that aren't installed: installAll() made these folders.
+        try make("Library/Application Support/Vivaldi/NativeMessagingHosts/\(manifest)")
+        try make("Library/Application Support/Google/Chrome Canary/NativeMessagingHosts/\(manifest)")
+        try make("Library/Application Support/BraveSoftware/Brave-Browser/NativeMessagingHosts/\(manifest)")
+
+        service.removeBrowserManifests()
+
+        XCTAssertFalse(exists("Library/Application Support/Vivaldi"))
+        XCTAssertFalse(exists("Library/Application Support/Google"))
+        XCTAssertFalse(exists("Library/Application Support/BraveSoftware"))
+        XCTAssertTrue(exists("Library/Application Support"), "Never removes Application Support itself")
+    }
+
     func testKeepsInstalledBrowsersDataAndOtherAppsManifests() throws {
         let chromeData = "Library/Application Support/Google/Chrome/Default/Preferences"
         let otherManifest = "Library/Application Support/Microsoft Edge/NativeMessagingHosts/com.1password.1password.json"
