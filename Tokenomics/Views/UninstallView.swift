@@ -208,3 +208,22 @@ struct UninstallView: View {
     UninstallView(phase: .done(appTrashed: true), onCancel: {}, onUninstall: {})
         .preferredColorScheme(.dark)
 }
+
+/// Click Uninstall to see the real transition, including the check's pop (which
+/// only plays when the done state appears, so the static previews above can't
+/// show it). Nothing is removed; Done resets the preview.
+#Preview("Uninstall flow — click Uninstall") {
+    @Previewable @State var phase: UninstallView.Phase = .confirming
+    UninstallView(
+        phase: phase,
+        onCancel: {},
+        onUninstall: {
+            phase = .working
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                phase = .done(appTrashed: true)
+            }
+        },
+        onDone: { phase = .confirming }
+    )
+    .preferredColorScheme(.dark)
+}
