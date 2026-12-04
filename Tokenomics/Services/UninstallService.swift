@@ -39,10 +39,13 @@ struct UninstallService: Sendable {
     /// Returns false if the app couldn't be moved to the Trash (everything else
     /// is still removed), so the window can ask them to drag it there instead.
     ///
-    /// Order matters: clean up external state (login item, manifests, Keychain,
-    /// support files) *first* so it's all gone even if the final bundle move fails.
+    /// Order matters: stop our own child processes first (a half-finished npm
+    /// install would otherwise keep writing into `~/.tokenomics-cli` after it's
+    /// removed), then clean up external state so it's all gone even if the final
+    /// bundle move fails.
     @MainActor
     func uninstall() async -> Bool {
+        Self.stopChildProcesses()
         Self.unregisterLoginItem()
         removeBrowserManifests()
         Self.removeKeychainItems()
@@ -56,6 +59,39 @@ struct UninstallService: Sendable {
     @MainActor
     static func quit() {
         NSApplication.shared.terminate(nil)
+    }
+
+    // MARK: - Child processes
+
+    /// Terminates every process this app started that's still running — e.g. a
+    /// `codex login` still waiting for its browser sign-in, or an interactive
+    /// `gemini` left by onboarding. macOS doesn't stop child processes when their
+    /// parent quits, so without this they'd outlive the uninstall, still running
+    /// from the deleted `~/.tokenomics-cli`. `Process` starts each child in its
+    /// own process group, so signalling the group also reaches its children
+    /// (npm's node, the CLI's helpers).
+    private static func stopChildProcesses() {
+        for pid in childProcessIDs() {
+            let group = getpgid(pid)
+            // Never signal our own group: that would include this app.
+            let target = (group == pid && group != getpgrp()) ? -pid : pid
+            if kill(target, SIGTERM) == 0 {
+                log.info("Stopped child process \(pid)")
+            } else if errno != ESRCH {
+                log.error("Couldn't stop child process \(pid): errno \(errno)")
+            }
+        }
+    }
+
+    private static func childProcessIDs() -> [pid_t] {
+        let me = getpid()
+        let count = proc_listchildpids(me, nil, 0)
+        guard count > 0 else { return [] }
+        // Room for children started between the two calls.
+        var pids = [pid_t](repeating: 0, count: Int(count) + 16)
+        let filled = proc_listchildpids(me, &pids, Int32(pids.count * MemoryLayout<pid_t>.size))
+        guard filled > 0 else { return [] }
+        return pids.prefix(Int(filled)).filter { $0 > 0 }
     }
 
     // MARK: - Login item
