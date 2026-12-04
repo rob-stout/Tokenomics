@@ -201,7 +201,14 @@ final class UninstallServicePreferencesTests: XCTestCase {
 
     override func tearDown() {
         if let domain {
-            UserDefaults.standard.removePersistentDomain(forName: domain)
+            // Erasing makes cfprefsd write an empty plist a moment later; wait for
+            // it so the throwaway file doesn't outlive the test.
+            if UserDefaults.standard.persistentDomain(forName: domain)?.isEmpty == false {
+                // Delete first so the empty file's arrival is visible.
+                try? FileManager.default.removeItem(at: plistURL(domain))
+                UserDefaults.standard.removePersistentDomain(forName: domain)
+                waitForFile(plistURL(domain), toExist: true)
+            }
             try? FileManager.default.removeItem(at: plistURL(domain))
         }
         domain = nil
