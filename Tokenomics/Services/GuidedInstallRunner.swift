@@ -98,12 +98,44 @@ actor GuidedInstallRunner {
     /// connectors would show as an error screen.
     private var cancelledProcesses: Set<ObjectIdentifier> = []
 
+    /// One call that will start a process, registered before that call returns.
+    ///
+    /// **Why:** the process itself starts a moment later, in a task. A `cancel()`
+    /// landing in between (Back right after Continue, a sign-in stopped while it
+    /// relaunches) found no process to stop, and the process then started anyway,
+    /// untracked, and ran to the end behind the user.
+    private struct LaunchID: Hashable, Sendable {
+        let id = UUID()
+    }
+
+    /// Launches registered but not started yet.
+    private var pendingLaunches: Set<LaunchID> = []
+
+    /// Launches `cancel()` stopped before they started.
+    private var cancelledLaunches: Set<LaunchID> = []
+
+    private func registerLaunch() -> LaunchID {
+        let launch = LaunchID()
+        pendingLaunches.insert(launch)
+        return launch
+    }
+
+    /// Call right before `run()`, with no suspension in between. False means
+    /// `cancel()` came first and the process must not start.
+    private func claimLaunch(_ launch: LaunchID) -> Bool {
+        pendingLaunches.remove(launch)
+        return cancelledLaunches.remove(launch) == nil
+    }
+
     // MARK: - Cancel
 
-    /// Terminates the running process, if any. Safe to call multiple times.
+    /// Terminates the running process, if any, and stops any launch that hasn't
+    /// started yet. Safe to call multiple times.
     func cancel() {
         terminalWaitTask?.cancel()
         terminalWaitTask = nil
+        cancelledLaunches.formUnion(pendingLaunches)
+        pendingLaunches.removeAll()
         guard let process = runningProcess, process.isRunning else { return }
         Self.log.info("[GuidedInstallRunner] Cancelling process \(process.processIdentifier)")
         cancelledProcesses.insert(ObjectIdentifier(process))
@@ -164,6 +196,7 @@ actor GuidedInstallRunner {
         // fails with EPIPE instead, which the `try?` below absorbs.
         _ = fcntl(stdinHandle.fileDescriptor, F_SETNOSIGPIPE, 1)
 
+        let launch = registerLaunch()
         let stream = AsyncStream<RunEvent> { [weak self] continuation in
             guard let self else {
                 continuation.finish()
@@ -173,6 +206,7 @@ actor GuidedInstallRunner {
             Task {
                 do {
                     try await self.runProcess(
+                        launch: launch,
                         executable: executable,
                         args: args,
                         extraEnv: extraEnv,
@@ -223,6 +257,7 @@ actor GuidedInstallRunner {
             "npm_config_cache": cachePath,
         ]
 
+        let launch = registerLaunch()
         return AsyncStream<InstallEvent> { [weak self] continuation in
             guard let self else {
                 continuation.finish()
@@ -232,6 +267,7 @@ actor GuidedInstallRunner {
             Task {
                 do {
                     try await self.runNpmInstall(
+                        launch: launch,
                         npmPath: npmPath,
                         package: package,
                         extraEnv: extraEnv,
@@ -246,6 +282,7 @@ actor GuidedInstallRunner {
     }
 
     private func runNpmInstall(
+        launch: LaunchID,
         npmPath: URL,
         package: String,
         extraEnv: [String: String],
@@ -254,6 +291,7 @@ actor GuidedInstallRunner {
         // stdin is closed and npm has no machine-readable progress, so the shared
         // install runner (indeterminate progress, exit → completed/failed) fits as is.
         try await runInstallProcess(
+            launch: launch,
             executable: npmPath,
             args: ["install", "--global", "--no-fund", "--no-audit", package],
             label: "npm install \(package)",
@@ -282,6 +320,7 @@ actor GuidedInstallRunner {
     ) async throws -> AsyncStream<InstallEvent> {
         let args = ["install"] + (isCask ? ["--cask"] : []) + [formula]
 
+        let launch = registerLaunch()
         return AsyncStream<InstallEvent> { [weak self] continuation in
             guard let self else {
                 continuation.finish()
@@ -291,6 +330,7 @@ actor GuidedInstallRunner {
             Task {
                 do {
                     try await self.runInstallProcess(
+                        launch: launch,
                         executable: brewPath,
                         args: args,
                         label: "brew install \(formula)",
@@ -319,7 +359,8 @@ actor GuidedInstallRunner {
     ///
     /// - Returns: An `AsyncStream<InstallEvent>` terminating with `.completed` or `.failed`.
     func installClaudeCodeNative() async throws -> AsyncStream<InstallEvent> {
-        AsyncStream<InstallEvent> { [weak self] continuation in
+        let launch = registerLaunch()
+        return AsyncStream<InstallEvent> { [weak self] continuation in
             guard let self else {
                 continuation.finish()
                 return
@@ -330,6 +371,7 @@ actor GuidedInstallRunner {
                 defer { watcher.cancel() }
                 do {
                     try await self.runInstallProcess(
+                        launch: launch,
                         executable: URL(fileURLWithPath: "/bin/bash"),
                         args: ["-c", "set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash"],
                         label: "Claude Code native install",
@@ -402,6 +444,7 @@ actor GuidedInstallRunner {
     /// If `cancel()` stopped it, the stream just finishes: the user asked for that,
     /// and `.failed` would put an error screen in front of them.
     private func runInstallProcess(
+        launch: LaunchID,
         executable: URL,
         args: [String],
         label: String,
@@ -409,8 +452,6 @@ actor GuidedInstallRunner {
         continuation: AsyncStream<InstallEvent>.Continuation
     ) async throws {
         let process = Process()
-        self.runningProcess = process
-
         process.executableURL = executable
         process.arguments = args
         process.environment = Self.environment(for: .install, executable: executable, extra: extraEnv)
@@ -426,6 +467,13 @@ actor GuidedInstallRunner {
         // for the whole install, so `cancel()` queued behind it and Cancel did nothing.
         let exitSignal = Self.exitSignal(for: process)
 
+        // From here to `run()` nothing suspends, so `cancel()` can't slip in between.
+        guard claimLaunch(launch) else {
+            Self.log.info("[GuidedInstallRunner] \(label) cancelled before it started")
+            continuation.finish()
+            return
+        }
+        self.runningProcess = process
         continuation.yield(.progress(nil))
 
         try process.run()
@@ -773,6 +821,7 @@ actor GuidedInstallRunner {
     // MARK: - Private process runner
 
     private func runProcess(
+        launch: LaunchID,
         executable: URL,
         args: [String],
         extraEnv: [String: String]?,
@@ -780,8 +829,6 @@ actor GuidedInstallRunner {
         continuation: AsyncStream<RunEvent>.Continuation
     ) async throws {
         let process = Process()
-        self.runningProcess = process
-
         process.executableURL = executable
         process.arguments = args
         process.environment = Self.environment(for: .interactive, executable: executable, extra: extraEnv)
@@ -799,6 +846,16 @@ actor GuidedInstallRunner {
         // Forgotten the moment it exits, so quitting can never signal a reused pid.
         let processGroup = ProcessGroupID()
         let exitSignal = Self.exitSignal(for: process) { Self.stopOnQuit(forget: processGroup) }
+
+        // From here to `run()` nothing suspends, so `cancel()` can't slip in between.
+        // A command stopped before it started ends the way a stopped one does.
+        guard claimLaunch(launch) else {
+            Self.log.info("[GuidedInstallRunner] \(executable.lastPathComponent) cancelled before it started")
+            continuation.yield(.exited(SIGTERM))
+            continuation.finish()
+            return
+        }
+        self.runningProcess = process
 
         try process.run()
         Self.stopOnQuit(remember: processGroup, pid: process.processIdentifier)

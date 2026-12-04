@@ -63,18 +63,28 @@ private final class Gate: @unchecked Sendable {
 }
 
 /// Runner whose install and sign-in event streams the test drives. Like the real
-/// runner, cancelling still reports how the killed process ended.
+/// runner, a cancelled install's stream just ends, and a cancelled command
+/// reports that it exited.
 private actor FakeRunner: ConnectorCommandRunning {
     private(set) var launches: [(executable: URL, args: [String])] = []
     private var runContinuations: [AsyncStream<RunEvent>.Continuation] = []
     private var installContinuation: AsyncStream<InstallEvent>.Continuation?
     private(set) var installsStarted = 0
     let recorder: SystemRecorder
+    /// The real runner ends a cancelled install's stream silently. Connectors must
+    /// also survive a runner that reports the killed install as failed (as the
+    /// runner once did), so tests can ask for that instead.
+    private let cancelledInstallsReportFailure: Bool
 
-    init(recorder: SystemRecorder) { self.recorder = recorder }
+    init(recorder: SystemRecorder, cancelledInstallsReportFailure: Bool = false) {
+        self.recorder = recorder
+        self.cancelledInstallsReportFailure = cancelledInstallsReportFailure
+    }
 
     func cancel() {
-        installContinuation?.yield(.failed("npm ERR! signal SIGTERM"))
+        if cancelledInstallsReportFailure {
+            installContinuation?.yield(.failed("npm ERR! signal SIGTERM"))
+        }
         installContinuation?.finish()
         installContinuation = nil
         for continuation in runContinuations {
@@ -169,10 +179,11 @@ final class GeminiConnectorStateTests: XCTestCase {
     private func makeConnector(
         state: ProviderConnectionState,
         installed: Set<String> = [],
-        inLoginShell: Set<String> = []
+        inLoginShell: Set<String> = [],
+        cancelledInstallsReportFailure: Bool = false
     ) -> (GeminiConnector, FakeRunner, FakeProvider, SystemRecorder) {
         let recorder = SystemRecorder()
-        let runner = FakeRunner(recorder: recorder)
+        let runner = FakeRunner(recorder: recorder, cancelledInstallsReportFailure: cancelledInstallsReportFailure)
         let provider = FakeProvider(.gemini, state: state)
         let connector = GeminiConnector(
             provider: provider,
@@ -289,16 +300,20 @@ final class GeminiConnectorStateTests: XCTestCase {
     }
 
     func testCancelledInstallStaysCancelled() async {
-        let (connector, runner, _, _) = makeConnector(state: .notInstalled, installed: ["brew", "npm"])
-        await connector.performPrimaryAction()
-        let install = Task { await connector.confirmInstall() }
-        await eventually("install started") { await runner.installsStarted == 1 }
+        // Silent end (what the real runner does), then a runner that reports `.failed`.
+        for reportsFailure in [false, true] {
+            let (connector, runner, _, _) = makeConnector(
+                state: .notInstalled, installed: ["brew", "npm"], cancelledInstallsReportFailure: reportsFailure)
+            await connector.performPrimaryAction()
+            let install = Task { await connector.confirmInstall() }
+            await eventually("install started") { await runner.installsStarted == 1 }
 
-        await connector.cancel()  // the fake then reports the killed npm as failed
-        await install.value
+            await connector.cancel()
+            await install.value
 
-        let step = await connector.currentStep()
-        if case .failed = step { XCTFail("A cancelled install came back as \(step)") }
+            let step = await connector.currentStep()
+            if case .failed = step { XCTFail("A cancelled install came back as \(step) (reportsFailure: \(reportsFailure))") }
+        }
     }
 
     func testBinaryMissingRoutesToInstallInsteadOfDoingNothing() async {
@@ -321,10 +336,11 @@ final class CodexConnectorStateTests: XCTestCase {
 
     private func makeConnector(
         state: ProviderConnectionState,
-        installed: Set<String> = []
+        installed: Set<String> = [],
+        cancelledInstallsReportFailure: Bool = false
     ) -> (CodexConnector, FakeRunner, FakeProvider, SystemRecorder) {
         let recorder = SystemRecorder()
-        let runner = FakeRunner(recorder: recorder)
+        let runner = FakeRunner(recorder: recorder, cancelledInstallsReportFailure: cancelledInstallsReportFailure)
         let provider = FakeProvider(.codex, state: state)
         let connector = CodexConnector(
             provider: provider, runner: runner,
@@ -396,15 +412,18 @@ final class CodexConnectorStateTests: XCTestCase {
     }
 
     func testCancelledInstallStaysCancelled() async {
-        let (connector, runner, _, _) = makeConnector(state: .notInstalled, installed: ["brew", "npm"])
-        await connector.performPrimaryAction()
-        let install = Task { await connector.confirmInstall() }
-        await eventually("install started") { await runner.installsStarted == 1 }
-        await connector.cancel()
-        await install.value
+        for reportsFailure in [false, true] {
+            let (connector, runner, _, _) = makeConnector(
+                state: .notInstalled, installed: ["brew", "npm"], cancelledInstallsReportFailure: reportsFailure)
+            await connector.performPrimaryAction()
+            let install = Task { await connector.confirmInstall() }
+            await eventually("install started") { await runner.installsStarted == 1 }
+            await connector.cancel()
+            await install.value
 
-        let step = await connector.currentStep()
-        if case .failed = step { XCTFail("A cancelled install came back as \(step)") }
+            let step = await connector.currentStep()
+            if case .failed = step { XCTFail("A cancelled install came back as \(step) (reportsFailure: \(reportsFailure))") }
+        }
     }
 }
 
@@ -475,10 +494,11 @@ final class ClaudeConnectorStateTests: XCTestCase {
         inLoginShell: Set<String> = [],
         terminalGate: Gate? = nil,
         terminalResult: GuidedInstallRunner.TerminalLaunchResult = .opened,
-        version: String? = "2.1.334 (Claude Code)"
+        version: String? = "2.1.334 (Claude Code)",
+        cancelledInstallsReportFailure: Bool = false
     ) -> (ClaudeConnector, FakeRunner, SystemRecorder) {
         let recorder = SystemRecorder()
-        let runner = FakeRunner(recorder: recorder)
+        let runner = FakeRunner(recorder: recorder, cancelledInstallsReportFailure: cancelledInstallsReportFailure)
         let connector = ClaudeConnector(
             provider: FakeProvider(.claude, state: state),
             runner: runner,
@@ -571,15 +591,18 @@ final class ClaudeConnectorStateTests: XCTestCase {
     }
 
     func testCancelledInstallStaysCancelled() async {
-        let (connector, runner, _) = makeConnector(state: .notInstalled)
-        await connector.performPrimaryAction()
-        let install = Task { await connector.confirmInstall() }
-        await eventually("install started") { await runner.installsStarted == 1 }
-        await connector.cancel()
-        await install.value
+        for reportsFailure in [false, true] {
+            let (connector, runner, _) = makeConnector(
+                state: .notInstalled, cancelledInstallsReportFailure: reportsFailure)
+            await connector.performPrimaryAction()
+            let install = Task { await connector.confirmInstall() }
+            await eventually("install started") { await runner.installsStarted == 1 }
+            await connector.cancel()
+            await install.value
 
-        let step = await connector.currentStep()
-        if case .failed = step { XCTFail("A cancelled install came back as \(step)") }
+            let step = await connector.currentStep()
+            if case .failed = step { XCTFail("A cancelled install came back as \(step) (reportsFailure: \(reportsFailure))") }
+        }
     }
 
     func testInstallFailureIsShown() async {

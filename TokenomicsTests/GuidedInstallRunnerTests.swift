@@ -284,6 +284,59 @@ final class GuidedInstallCancelTests: XCTestCase {
         }
     }
 
+    /// `cancel()` arriving before the install's process has started (Back right
+    /// after Continue) used to find nothing to stop; the install then ran to the
+    /// end and reported `.completed`. The stub records that it ran in a file.
+    func testCancelRightAfterStartingAnInstallMeansItNeverRuns() async throws {
+        let runner = GuidedInstallRunner()
+        let ran = scriptDirectory.appendingPathComponent("ran")
+        let brew = try stubInstaller("sleep 0.2; touch '\(ran.path)'")
+        let events = try await runner.installViaHomebrew(brewPath: brew, formula: "node")
+        await runner.cancel()
+
+        let all = await Self.collect(events)
+        for event in all {
+            switch event {
+            case .failed(let reason): XCTFail("cancel reported as failure: \(reason)")
+            case .completed: XCTFail("cancelled install reported as completed")
+            case .progress, .log: break
+            }
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ran.path), "the cancelled install ran")
+    }
+
+    /// Same for a sign-in command (`codex login`, `gemini`): stopping it while it
+    /// was being relaunched used to leave the new copy running behind the user.
+    func testCancelRightAfterStartingACommandMeansItNeverRuns() async throws {
+        let runner = GuidedInstallRunner()
+        let ran = scriptDirectory.appendingPathComponent("ran")
+        let handle = try await runner.runCommand(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            args: ["-c", "sleep 0.2; touch '\(ran.path)'"])
+        await runner.cancel()
+
+        var exitCodes: [Int32] = []
+        for await event in handle.events {
+            if case .exited(let code) = event { exitCodes.append(code) }
+        }
+        XCTAssertFalse(exitCodes.contains(0), "the cancelled command ran to the end")
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: ran.path), "the cancelled command ran")
+    }
+
+    /// A cancel only stops launches made before it: the next command still runs.
+    func testACommandStartedAfterACancelStillRuns() async throws {
+        let runner = GuidedInstallRunner()
+        await runner.cancel()
+        let handle = try await runner.runCommand(executable: URL(fileURLWithPath: "/usr/bin/true"), args: [])
+        var exitCodes: [Int32] = []
+        for await event in handle.events {
+            if case .exited(let code) = event { exitCodes.append(code) }
+        }
+        XCTAssertEqual(exitCodes, [0])
+    }
+
     func testAFailingInstallStillReportsWhy() async throws {
         let runner = GuidedInstallRunner()
         let brew = try stubInstaller("""
