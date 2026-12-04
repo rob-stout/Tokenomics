@@ -4,8 +4,8 @@ Mac side of the browser bridge: the Chromium native-messaging host (`TokenomicsB
 the Safari handler, the shared wire types and coder, the exporter and its launch wiring,
 the host-manifest installer and the extension install step.
 
-**Verification:** full `xcodebuild test` on the Tokenomics scheme gave **834 passed, 3 skipped,
-0 failed** (837 total). The baseline was 805 / 3 / 0, and 29 tests were added. `TokenomicsBridge`
+**Verification:** full `xcodebuild test` on the Tokenomics scheme gave **838 passed, 3 skipped,
+0 failed** (841 total). The baseline was 805 / 3 / 0, and 33 tests were added (4 of them in the follow-up below). `TokenomicsBridge`
 builds. `TokenomicsSafari` with its embedded `TokenomicsSafariExtension` builds after
 `npm ci` and `node extension/build.mjs --safari` (unsigned: `CODE_SIGNING_ALLOWED=NO`).
 
@@ -34,3 +34,23 @@ builds. `TokenomicsSafari` with its embedded `TokenomicsSafariExtension` builds 
 ## Data layer must do (MACDATA package)
 
 - **C4:** clear the exported native snapshot on `.notAuthenticated`, `.notInstalled` and `.authExpired`, and when a provider is disconnected or hidden (`UsageViewModel`).
+
+## Follow-up: checked against the merged extension (fix/audit-ext, merge 2306847)
+
+The extension's wire shapes match what this branch accepts. No production code changed; the
+follow-up only adds `BridgeExtensionWireShapeTests` in `TokenomicsTests/BridgeCoreTests.swift`.
+
+- **CD2-2:** the extension's `revoke` send is `{schemaVersion, envelopeSentAt, extensionId,
+  snapshots: [], clearWebSnapshots: true}` at the top level. The host empties that source's
+  snapshots. Tested with that exact JSON.
+- **Bare ping without consent** (`snapshots: []`, no `settings`) decodes, leaves existing
+  readings alone and gets an `ok:true` reply. Tested.
+- **CD2-4:** the extension caps its `schemaVersion` at the one the Mac reports. Every reply,
+  error replies included, still carries `bridgeSchemaVersion: 1`: it's hard-coded in
+  `exitWithError` (`main.swift`) and `errorResponse` (Safari handler), both unchanged. The
+  "newer and undecodable" reason is tested.
+- **C1:** whole-second (new extension) and millisecond (older extensions) stamps both decode.
+  Tested.
+- One edge case: when the extension can't format the date, `envelopeSentAt` falls back to
+  `''`. The Mac rejects that whole request ("decode failed"), because `envelopeSentAt` is
+  required. It shouldn't happen with `Date.now()`, so I left it.

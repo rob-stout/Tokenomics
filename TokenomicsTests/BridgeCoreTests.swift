@@ -386,3 +386,57 @@ final class BridgeLivenessTests: XCTestCase {
         XCTAssertEqual(decoded.heartbeatAt, state.heartbeatAt)
     }
 }
+
+// MARK: - Shapes the merged extension sends (fix/audit-ext)
+
+final class BridgeExtensionWireShapeTests: XCTestCase {
+
+    /// `sendWithoutConsent`: no snapshots, no settings, whole-second date.
+    private let bareRequest = #"{"schemaVersion":1,"envelopeSentAt":"2026-12-04T10:00:00Z","extensionId":"x","snapshots":[]}"#
+    /// The `revoke` send adds `clearWebSnapshots: true` to the same bare shape.
+    private let revokeRequest = #"{"schemaVersion":1,"envelopeSentAt":"2026-12-04T10:00:00Z","extensionId":"x","snapshots":[],"clearWebSnapshots":true}"#
+
+    func testBarePingWithoutSettingsDecodesAndIsAnswered() throws {
+        let request = try BridgeRequestDecoder.decode(Data(bareRequest.utf8)).get()
+        XCTAssertNil(request.settings)
+        XCTAssertFalse(request.wantsWebSnapshotsCleared)
+
+        let t0 = makeDate("2026-12-04T10:00:00Z")
+        let existing = makeExtState(snapshots: ["chatgpt": makeSnapshot(provider: "chatgpt", capturedAt: t0)])
+        let merged = BridgeMerger.merge(existing: existing, request: request, now: t0)
+        XCTAssertEqual(Array(merged.snapshots.keys), ["chatgpt"], "A ping must not wipe readings")
+
+        let response = BridgeResponseComposer.compose(macSide: makeMacState(), request: request, macAppVersion: "2.10.6")
+        XCTAssertTrue(response.ok)
+        XCTAssertEqual(response.bridgeSchemaVersion, 1)
+    }
+
+    func testRevokeRequestClearsThisSourcesSnapshots() throws {
+        let request = try BridgeRequestDecoder.decode(Data(revokeRequest.utf8)).get()
+        XCTAssertTrue(request.wantsWebSnapshotsCleared)
+
+        let t0 = makeDate("2026-12-04T10:00:00Z")
+        let existing = makeExtState(snapshots: [
+            "chatgpt": makeSnapshot(provider: "chatgpt", capturedAt: t0),
+            "grok": makeSnapshot(provider: "grok", capturedAt: t0),
+        ])
+        XCTAssertTrue(BridgeMerger.merge(existing: existing, request: request, now: t0).snapshots.isEmpty)
+    }
+
+    /// Whole-second (new extension) and millisecond (older extensions) stamps both decode.
+    func testBothDateFormsDecode() throws {
+        let millis = bareRequest.replacingOccurrences(of: "10:00:00Z", with: "10:00:00.123Z")
+        let whole = try BridgeRequestDecoder.decode(Data(bareRequest.utf8)).get()
+        let fractional = try BridgeRequestDecoder.decode(Data(millis.utf8)).get()
+        XCTAssertEqual(fractional.envelopeSentAt.timeIntervalSince(whole.envelopeSentAt), 0.123, accuracy: 1e-6)
+    }
+
+    /// The extension caps its schemaVersion at the one the Mac last reported, so the
+    /// version must be in every reply, error replies included.
+    func testErrorReasonForNewerUndecodableRequestStillNamesTheVersion() {
+        guard case .failure(let failure) = BridgeRequestDecoder.decode(Data(#"{"schemaVersion":2}"#.utf8)) else {
+            return XCTFail("Expected a failure")
+        }
+        XCTAssertEqual(failure, .unsupportedSchema(2))
+    }
+}
