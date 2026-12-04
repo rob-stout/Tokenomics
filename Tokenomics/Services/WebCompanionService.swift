@@ -136,9 +136,27 @@ actor WebCompanionService: WebCompanionStateProvider {
 
     /// Pure state-update logic extracted for unit testing. FSEvents glue calls this.
     func handleStateChange(_ newState: ExtSideState) {
+        let contentChanged = Self.contentDiffers(cachedState, newState)
         cachedState = newState
-        scheduleWidgetReload()
+        // The extension's 1-minute heartbeat rewrites ext-side.json with only a new
+        // `updatedAt`; reloading timelines for that would burn WidgetKit's budget.
+        if contentChanged { scheduleWidgetReload() }
         onStateChanged?()
+    }
+
+    /// Whether the extension's readings, visibility or order changed, ignoring the
+    /// file's own `updatedAt` (stamped on every write, heartbeat included).
+    nonisolated static func contentDiffers(_ old: ExtSideState?, _ new: ExtSideState) -> Bool {
+        guard let old else { return true }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        var oldContent = old
+        var newContent = new
+        oldContent.updatedAt = .distantPast
+        newContent.updatedAt = .distantPast
+        guard let oldData = try? encoder.encode(oldContent),
+              let newData = try? encoder.encode(newContent) else { return true }
+        return oldData != newData
     }
 
     // MARK: - Private

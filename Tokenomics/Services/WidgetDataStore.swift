@@ -234,20 +234,25 @@ enum WidgetDataStore {
     /// "updated" label — is the OLDEST of them, so a provider that keeps fetching can't
     /// make frozen numbers from another look fresh. Without any it falls back to now.
     ///
-    /// Returns whether anything was written. An identical payload is skipped: polls run
-    /// every minute for several providers, and reloading widget timelines that often
-    /// for no change would burn WidgetKit's reload budget.
+    /// Returns whether anything was written. A payload whose numbers and labels match
+    /// the file is skipped: polls run every minute for several providers and stamp a new
+    /// read time each time, and reloading widget timelines that often for no change
+    /// would burn WidgetKit's reload budget. Read times alone don't count as a change,
+    /// except that the file is refreshed once its "updated" time is `ageRefreshInterval`
+    /// old, so the age the widget shows stays close to the truth. Skipping never makes
+    /// data look fresher than it is: the file keeps the older time.
     @discardableResult
     static func write(
         providers: [(ProviderId, ProviderUsageSnapshot)],
         syncedAt: [ProviderId: Date] = [:],
-        to fileURL: URL? = nil
+        to fileURL: URL? = nil,
+        now: Date = Date()
     ) -> Bool {
         let entries = makeEntries(providers: providers, syncedAt: syncedAt)
 
         let widgetSnapshot = WidgetSnapshot(
             providers: entries,
-            updatedAt: entries.compactMap(\.lastSynced).min() ?? Date(),
+            updatedAt: entries.compactMap(\.lastSynced).min() ?? now,
             // Stamp the flag so the widget extension (a separate process) can
             // read the value that was current when the snapshot was written.
             brandAggregationEnabled: FeatureFlags.brandAggregation
@@ -255,13 +260,14 @@ enum WidgetDataStore {
 
         // A test that forgets the seam must still never reach the real widgets.
         let liveFileURL = RuntimeEnvironment.isRunningTests ? nil : sharedFileURL
-        let encoder = JSONEncoder()
-        // Stable key order, so an unchanged snapshot encodes to identical bytes.
-        encoder.outputFormatting = .sortedKeys
         guard let url = fileURL ?? liveFileURL,
-              let data = try? encoder.encode(widgetSnapshot) else { return false }
+              let data = try? stableEncoder.encode(widgetSnapshot) else { return false }
 
-        if let existing = try? Data(contentsOf: url), existing == data { return false }
+        if let existing = read(from: url),
+           sameContent(existing, widgetSnapshot),
+           now.timeIntervalSince(existing.updatedAt) < ageRefreshInterval {
+            return false
+        }
 
         // Ensure the directory exists
         try? FileManager.default.createDirectory(
@@ -277,6 +283,40 @@ enum WidgetDataStore {
             Task { @MainActor in WidgetReloadGate.reload() }
         }
         return true
+    }
+
+    /// How old the file's "updated" time may get before an unchanged poll rewrites it
+    /// anyway. A few reloads an hour at most, instead of one per poll.
+    static let ageRefreshInterval: TimeInterval = 15 * 60
+
+    /// Stable key order, so equal snapshots encode to identical bytes.
+    private static var stableEncoder: JSONEncoder {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return encoder
+    }
+
+    /// Whether two snapshots differ only in their read times (`updatedAt`, per-entry
+    /// `lastSynced`), which change on every successful poll even when nothing else does.
+    /// Compared as JSON with those keys removed, so a field added to the snapshot later
+    /// counts as content without this needing an update.
+    private static func sameContent(_ lhs: WidgetSnapshot, _ rhs: WidgetSnapshot) -> Bool {
+        guard let left = contentJSON(lhs), let right = contentJSON(rhs) else { return false }
+        return left == right
+    }
+
+    private static func contentJSON(_ snapshot: WidgetSnapshot) -> Data? {
+        guard let data = try? stableEncoder.encode(snapshot),
+              var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        object.removeValue(forKey: "updatedAt")
+        if let providers = object["providers"] as? [[String: Any]] {
+            object["providers"] = providers.map { entry in
+                var entry = entry
+                entry.removeValue(forKey: "lastSynced")
+                return entry
+            }
+        }
+        return try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
     }
 
     /// Shorten labels for widget display: "5-Hour Window" → "5-Hour", "Tokens Today" → "Tokens"

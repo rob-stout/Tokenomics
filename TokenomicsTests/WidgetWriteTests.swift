@@ -26,17 +26,54 @@ final class WidgetWriteTests: XCTestCase {
         )
     }
 
-    func testWrite_identicalPayload_doesNotRewrite() throws {
-        let synced: [ProviderId: Date] = [.claude: Date(timeIntervalSince1970: 1_800_000_000)]
-        XCTAssertTrue(WidgetDataStore.write(providers: [(.claude, snapshot(40))], syncedAt: synced, to: fileURL))
+    /// Real polling stamps a new read time on every fetch, so the times move between
+    /// polls here just as they do in the app (R2: a constant time hid that the skip
+    /// never fired).
+    func testWrite_unchangedNumbers_newReadTime_doesNotRewrite() throws {
+        let first = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertTrue(WidgetDataStore.write(providers: [(.claude, snapshot(40))],
+                                            syncedAt: [.claude: first], to: fileURL, now: first))
         let firstWrite = try FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date
 
-        XCTAssertFalse(WidgetDataStore.write(providers: [(.claude, snapshot(40))], syncedAt: synced, to: fileURL),
-                       "an unchanged payload must not be rewritten (nor reload timelines)")
+        let nextPoll = first.addingTimeInterval(60)
+        XCTAssertFalse(WidgetDataStore.write(providers: [(.claude, snapshot(40))],
+                                             syncedAt: [.claude: nextPoll], to: fileURL, now: nextPoll),
+                       "an unchanged reading must not be rewritten (nor reload timelines)")
         let secondWrite = try FileManager.default.attributesOfItem(atPath: fileURL.path)[.modificationDate] as? Date
         XCTAssertEqual(firstWrite, secondWrite)
+        // The skipped write leaves the older time: the widget never looks fresher than it is.
+        XCTAssertEqual(WidgetDataStore.read(from: fileURL)?.updatedAt, first)
 
-        XCTAssertTrue(WidgetDataStore.write(providers: [(.claude, snapshot(41))], syncedAt: synced, to: fileURL))
+        let changedPoll = first.addingTimeInterval(120)
+        XCTAssertTrue(WidgetDataStore.write(providers: [(.claude, snapshot(41))],
+                                            syncedAt: [.claude: changedPoll], to: fileURL, now: changedPoll))
+        XCTAssertEqual(WidgetDataStore.read(from: fileURL)?.updatedAt, changedPoll)
+    }
+
+    /// Unchanged numbers still refresh the "updated" time once it's old, so the age the
+    /// widget shows doesn't drift far from the truth while polling is healthy.
+    func testWrite_unchangedNumbers_refreshesOnceTheAgeIsOld() throws {
+        let first = Date(timeIntervalSince1970: 1_800_000_000)
+        WidgetDataStore.write(providers: [(.claude, snapshot(40))], syncedAt: [.claude: first], to: fileURL, now: first)
+
+        let justBefore = first.addingTimeInterval(WidgetDataStore.ageRefreshInterval - 1)
+        XCTAssertFalse(WidgetDataStore.write(providers: [(.claude, snapshot(40))],
+                                             syncedAt: [.claude: justBefore], to: fileURL, now: justBefore))
+
+        let later = first.addingTimeInterval(WidgetDataStore.ageRefreshInterval)
+        XCTAssertTrue(WidgetDataStore.write(providers: [(.claude, snapshot(40))],
+                                            syncedAt: [.claude: later], to: fileURL, now: later))
+        XCTAssertEqual(WidgetDataStore.read(from: fileURL)?.updatedAt, later)
+    }
+
+    /// A provider that stopped syncing keeps the snapshot's time at its old read, so an
+    /// age refresh can't make its frozen numbers look current.
+    func testWrite_ageRefresh_keepsOldestReadTime() throws {
+        let stale = Date(timeIntervalSince1970: 1_800_000_000)
+        let now = stale.addingTimeInterval(WidgetDataStore.ageRefreshInterval * 2)
+        WidgetDataStore.write(providers: [(.claude, snapshot(40)), (.codex, snapshot(10))],
+                              syncedAt: [.claude: stale, .codex: now], to: fileURL, now: now)
+        XCTAssertEqual(WidgetDataStore.read(from: fileURL)?.updatedAt, stale)
     }
 
     func testUpdatedAt_isOldestReading() throws {

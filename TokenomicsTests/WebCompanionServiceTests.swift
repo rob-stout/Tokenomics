@@ -140,4 +140,34 @@ final class WebCompanionServiceTests: XCTestCase {
         XCTAssertTrue(empty.snapshots.isEmpty)
         XCTAssertTrue(empty.providerVisibility.isEmpty)
     }
+
+    // MARK: - Widget reload only on a real change (R2)
+
+    /// The extension's heartbeat rewrites ext-side.json every minute with only a new
+    /// `updatedAt`; that must not count as a change worth reloading widgets for.
+    func testContentDiffers_heartbeatOnlyRewrite_isNoChange() {
+        let captured = Date(timeIntervalSince1970: 1_800_000_000)
+        let snap = makeSnapshot(provider: "claude", capturedAt: captured)
+        let visibility = ["claude": ProviderVisibilitySetting(enabled: true, lastChangedAt: captured)]
+        let before = ExtSideState(updatedAt: captured, snapshots: ["claude": snap], providerVisibility: visibility)
+        let heartbeat = ExtSideState(updatedAt: captured.addingTimeInterval(60),
+                                     snapshots: ["claude": snap], providerVisibility: visibility)
+        XCTAssertFalse(WebCompanionService.contentDiffers(before, heartbeat))
+    }
+
+    func testContentDiffers_newReadingOrVisibility_isChange() {
+        let captured = Date(timeIntervalSince1970: 1_800_000_000)
+        let before = ExtSideState(updatedAt: captured,
+                                  snapshots: ["claude": makeSnapshot(provider: "claude", capturedAt: captured)],
+                                  providerVisibility: [:])
+        let newReading = ExtSideState(updatedAt: captured,
+                                      snapshots: ["claude": makeSnapshot(provider: "claude", capturedAt: captured.addingTimeInterval(60))],
+                                      providerVisibility: [:])
+        XCTAssertTrue(WebCompanionService.contentDiffers(before, newReading))
+
+        var hidden = before
+        hidden.providerVisibility = ["claude": ProviderVisibilitySetting(enabled: false, lastChangedAt: captured)]
+        XCTAssertTrue(WebCompanionService.contentDiffers(before, hidden))
+        XCTAssertTrue(WebCompanionService.contentDiffers(nil, before), "first read counts as a change")
+    }
 }
