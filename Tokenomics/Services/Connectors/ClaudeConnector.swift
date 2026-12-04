@@ -10,8 +10,9 @@ import os
 ///      native installer (`curl -fsSL https://claude.ai/install.sh | bash`).
 ///      No Homebrew and no admin prompt — it installs under `$HOME`.
 ///   3. `.previewingSignIn` (Window 3) — numbered checklist of the sign-in, "Open Terminal" CTA.
-///   4. When user taps "Open Terminal": launches Terminal with `claude auth login` via
-///      AppleScript and transitions to `.awaitingExternalAuth` (Window 5).
+///   4. When user taps "Open Terminal": shows "Opening Terminal…" while macOS may ask
+///      for permission, launches Terminal with `claude auth login` via AppleScript and
+///      transitions to `.awaitingExternalAuth` (Window 5), which can open Terminal again.
 ///   5. Polling loop re-calls `currentStep()` every 1.5s. When `ClaudeProvider`
 ///      reports `.connected`, the flow ends.
 ///
@@ -35,19 +36,29 @@ actor ClaudeConnector: ProviderConnector {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "ClaudeConnector")
 
-    private let provider: ClaudeProvider
-    private let runner: GuidedInstallRunner
+    private let provider: any UsageProvider
+    private let runner: any ConnectorCommandRunning
+    private let system: ConnectorSystem
+    /// Adds `~/.local/bin` to the user's shell profile after an install. Injected so
+    /// tests never edit the real home folder.
+    private let updateShellPath: @Sendable () -> Void
 
     // MARK: - Internal state machine
 
     private enum ActivePhase {
         case none
+        /// User tapped "Already have Claude Code?"; looking through their login shell.
+        case lookingForSkippedTool
         /// Waiting for explicit user consent before installing Claude Code.
         case confirmingInstall
         /// Running Anthropic's native installer.
         case installingCLI(progress: Double?)
         /// Window 3 — numbered preview of the sign-in; "Open Terminal" fires from here.
         case previewingSignIn
+        /// Asking macOS to open Terminal. Can take as long as the user leaves the
+        /// "Tokenomics wants to control Terminal" prompt up, so it's its own step:
+        /// the preview's button must not stay live (a second tap meant a second window).
+        case openingTerminal
         /// Window 5 — Terminal is open, polling for credentials file.
         case awaitingExternalAuth
     }
@@ -72,11 +83,30 @@ actor ClaudeConnector: ProviderConnector {
     /// session or unreadable keychain), so it gets the "again" wording.
     private var isReloginFlow = false
 
+    /// Bumped on cancel / retry. Work still finishing in the background (an install,
+    /// a Terminal launch waiting on macOS's permission prompt) checks it so it can't
+    /// overwrite the state the user has since moved to.
+    private var flowGeneration = 0
+
+    /// Where the user's login shell found `claude` after they tapped "Skip this step".
+    private var foundClaude: URL?
+
+    /// Whether the installed Claude Code is too old for `claude auth login`, keyed
+    /// by binary path so a reinstall is re-checked.
+    private var legacySignInByPath: [String: Bool] = [:]
+
     // MARK: - Init
 
-    init(provider: ClaudeProvider = ClaudeProvider()) {
+    init(
+        provider: any UsageProvider = ClaudeProvider(),
+        runner: any ConnectorCommandRunning = GuidedInstallRunner(),
+        system: ConnectorSystem = .live,
+        updateShellPath: @escaping @Sendable () -> Void = { ClaudeConnector.addLocalBinToShellPath() }
+    ) {
         self.provider = provider
-        self.runner = GuidedInstallRunner()
+        self.runner = runner
+        self.system = system
+        self.updateShellPath = updateShellPath
     }
 
     // MARK: - ProviderConnector
@@ -88,6 +118,9 @@ actor ClaudeConnector: ProviderConnector {
         }
 
         switch activePhase {
+        case .lookingForSkippedTool:
+            return .detecting
+
         case .confirmingInstall:
             return confirmStep()
 
@@ -95,25 +128,18 @@ actor ClaudeConnector: ProviderConnector {
             return .installing(progress: progress)
 
         case .previewingSignIn:
-            return .previewExternalSteps(
-                headline: isReloginFlow ? "Sign in to Claude Code again" : "Sign in to Claude Code",
-                body: isReloginFlow
-                    ? "Claude Code needs you to sign in again before Tokenomics can read your usage. Walk through the steps Anthropic has laid out — we're here to guide you. Here's what's going to happen:"
-                    : "Next, sign in with your Anthropic account. Claude Code starts it from Terminal — here's what's going to happen:",
-                groupLabel: "To sign in, you'll:",
-                startingNumber: 1,
-                items: [
-                    "**Sign in** in the browser window that opens — use your **Claude account** if you're on Pro / Max",
-                    "**Authorize** Claude Code to connect to your account",
-                    "**Paste the code** into Terminal, only if your browser shows one",
-                    "**Come back here** when Terminal says **Login successful**",
-                ],
-                primaryLabel: "Open Terminal"
+            return previewStep(legacy: claudeURL().map { legacySignInByPath[$0.path] ?? false } ?? false)
+
+        case .openingTerminal:
+            return .awaitingExternalAuth(
+                headline: "Opening Terminal…",
+                body: "If macOS asks whether Tokenomics can control Terminal, **choose Allow**. Terminal opens right after."
             )
 
         case .awaitingExternalAuth:
             // Peek at the provider — credentials may have just appeared.
             let state = await provider.checkConnection()
+            guard case .awaitingExternalAuth = activePhase else { return await currentStep() }
             if case .connected(let plan) = state {
                 activePhase = .none
                 return .connected(plan: plan)
@@ -126,7 +152,8 @@ actor ClaudeConnector: ProviderConnector {
             }
             return .awaitingExternalAuth(
                 headline: "Confirm login",
-                body: "We're waiting for your successful login. **You'll know you're done when Terminal says Login successful** — close Terminal then and come back here."
+                body: "We're waiting for your successful login. **You'll know you're done when Terminal says Login successful** — close Terminal then and come back here.",
+                reopenLabel: "Open Terminal again"
             )
 
         case .none:
@@ -134,10 +161,10 @@ actor ClaudeConnector: ProviderConnector {
         }
 
         // No active phase — delegate to provider for terminal states.
-        let state = Self.requiringBinary(await provider.checkConnection())
+        let state = Self.requiringBinary(await provider.checkConnection(), binaryPresent: { claudeURL() != nil })
         // Reentrancy: a tap (skip, install) may have moved the phase while we awaited;
         // answer for the new phase instead of overwriting it with a stale verdict.
-        guard case .none = activePhase else { return await currentStep() }
+        guard case .none = activePhase, failedState == nil else { return await currentStep() }
         isAwaitingKeychainAccess = false
         // A different state means the denial is history; clear its note.
         if case .needsKeychainAccess = state {
@@ -197,7 +224,9 @@ actor ClaudeConnector: ProviderConnector {
     func performPrimaryAction() async {
         switch activePhase {
         case .awaitingExternalAuth:
-            // "Reopen browser" / re-trigger — just re-detect; the polling loop handles it.
+            // "Open Terminal again" — the window was closed, or macOS's permission
+            // prompt was answered after the first attempt gave up.
+            await openTerminalAndAwaitAuth()
             return
         case .none:
             break
@@ -205,7 +234,8 @@ actor ClaudeConnector: ProviderConnector {
             return
         }
 
-        let state = Self.requiringBinary(await provider.checkConnection())
+        let state = Self.requiringBinary(await provider.checkConnection(), binaryPresent: { claudeURL() != nil })
+        guard case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -213,10 +243,10 @@ actor ClaudeConnector: ProviderConnector {
             await startPrerequisiteChain()
         case .installedNoAuth:
             // Binary is present, skip installs, go straight to preview.
-            activePhase = .previewingSignIn
+            await enterSignInPreview()
         case .authExpired:
             isReloginFlow = true
-            activePhase = .previewingSignIn
+            await enterSignInPreview()
         case .needsKeychainAccess:
             // Nothing to do: the next tick shows the "Allow Access" step. The macOS
             // dialog must only come from that button, never a sign-in-labelled CTA.
@@ -227,23 +257,25 @@ actor ClaudeConnector: ProviderConnector {
     }
 
     func cancel() async {
-        await runner.cancel()
-        activePhase = .none
-        isAwaitingKeychainAccess = false
-        didDenyKeychainAccess = false
-        isReloginFlow = false
-        failedState = nil
-        didStartDetection = false
+        await reset()
     }
 
     func clearFailure() async {
-        failedState = nil
+        await reset()
+    }
+
+    private func reset() async {
+        // Bump first: the runner cancel below suspends, and work finishing meanwhile
+        // must already see itself as stale.
+        flowGeneration += 1
         activePhase = .none
         isAwaitingKeychainAccess = false
         didDenyKeychainAccess = false
         isReloginFlow = false
+        failedState = nil
         // Re-arm so retry replays the detect intro.
         didStartDetection = false
+        await runner.cancel()
     }
 
     func confirmInstall() async {
@@ -256,9 +288,10 @@ actor ClaudeConnector: ProviderConnector {
         await installClaudeCode()
     }
 
-    /// "Already have Claude Code?" — trust the user and go to sign-in. Re-running
-    /// detection here would just land back on the same confirm screen when their
-    /// install lives somewhere we don't look.
+    /// "Already have Claude Code?": look where the user's Terminal would (their
+    /// login shell). Found → sign in with that copy. Not found → say so; opening
+    /// Terminal with a `claude` that isn't there just shows "command not found"
+    /// while this screen waits.
     func skipInstall() async {
         failedState = nil
         if isAwaitingKeychainAccess {
@@ -266,32 +299,61 @@ actor ClaudeConnector: ProviderConnector {
             isAwaitingKeychainAccess = false
             didDenyKeychainAccess = false
             isReloginFlow = true
-            activePhase = .previewingSignIn
+            await enterSignInPreview()
             return
         }
-        activePhase = .previewingSignIn
+        guard case .confirmingInstall = activePhase else { return }
+        activePhase = .lookingForSkippedTool
+        let generation = flowGeneration
+        let found: URL?
+        if let fixed = system.claudePath() {
+            found = fixed
+        } else {
+            found = await system.findInLoginShell("claude")
+        }
+        guard generation == flowGeneration, case .lookingForSkippedTool = activePhase else { return }
+        guard let found else {
+            Self.log.info("Skipped the Claude Code install but it couldn't be found")
+            activePhase = .none
+            failedState = .prerequisiteNotFound("Claude Code")
+            return
+        }
+        foundClaude = found
+        await enterSignInPreview()
     }
 
-    /// Open Terminal with `claude` before transitioning so the hand-off is synchronous
-    /// from the user's perspective. AppleScript blocks briefly — run off the main actor
-    /// (we're already on the connector actor). Only advances if it didn't surface an error.
+    /// Opens Terminal with the sign-in command, then waits for the credentials.
+    /// The step changes before macOS is asked, so the button that started this is
+    /// gone while macOS's "control Terminal" prompt is up.
     private func openTerminalAndAwaitAuth() async {
-        await openTerminalWithClaude()
-        if failedState == nil {
+        let generation = flowGeneration
+        activePhase = .openingTerminal
+        guard let command = await signInCommand() else {
+            guard generation == flowGeneration else { return }
+            activePhase = .none
+            failedState = .prerequisiteNotFound("Claude Code")
+            return
+        }
+        let result = await system.openTerminal(command)
+        guard generation == flowGeneration, case .openingTerminal = activePhase else { return }
+        switch result {
+        case .opened:
             activePhase = .awaitingExternalAuth
+        case .automationDenied:
+            activePhase = .none
+            failedState = .automationPermissionDenied
+        case .failed(let message):
+            Self.log.error("Terminal launch failed: \(message)")
+            activePhase = .none
+            failedState = .oauthFailed("Tokenomics couldn't open Terminal.")
         }
     }
 
     /// Called when the user taps the primary button on a `.previewExternalSteps` screen.
     /// Advances Window 3 → opens Terminal + Window 5.
     func advancePreview() async {
-        switch activePhase {
-        case .previewingSignIn:
-            await openTerminalAndAwaitAuth()
-
-        default:
-            break
-        }
+        guard case .previewingSignIn = activePhase else { return }
+        await openTerminalAndAwaitAuth()
     }
 
     /// The "Allow Access" confirm step. Also arms `isAwaitingKeychainAccess` so the
@@ -324,20 +386,70 @@ actor ClaudeConnector: ProviderConnector {
 
     private func startPrerequisiteChain() async {
         // The fresh scenario walks the install step even when Claude Code is on this Mac.
-        if DetectionScenario.current == .fresh || SystemPrerequisiteDetector.claudePath() == nil {
+        if DetectionScenario.current == .fresh || claudeURL() == nil {
             activePhase = .confirmingInstall
             return
         }
+        await enterSignInPreview()
+    }
+
+    private func claudeURL() -> URL? { foundClaude ?? system.claudePath() }
+
+    // MARK: - Sign-in command
+
+    /// `claude auth login` arrived in Claude Code 2.1.41. Before that, `auth login`
+    /// is read as a prompt and starts a full session, so older copies sign in
+    /// through their own first-run setup instead.
+    static let firstVersionWithAuthLogin = [2, 1, 41]
+
+    /// True when `claude --version` output (e.g. "2.1.334 (Claude Code)") is at
+    /// least `firstVersionWithAuthLogin`. Unreadable output counts as supported:
+    /// every install Tokenomics makes is current, so guessing "old" would be wrong
+    /// far more often than right.
+    static func supportsAuthLogin(versionLine: String?) -> Bool {
+        guard let token = versionLine?.split(separator: " ").first else { return true }
+        let parts = token.split(separator: ".").map { Int($0) }
+        guard !parts.isEmpty, parts.allSatisfy({ $0 != nil }) else { return true }
+        let numbers = parts.compactMap { $0 }
+        for (have, need) in zip(numbers + Array(repeating: 0, count: 3), firstVersionWithAuthLogin) where have != need {
+            return have > need
+        }
+        return true
+    }
+
+    /// Checks the installed version (once per binary) before showing the sign-in
+    /// preview, so the preview describes what Terminal will actually do.
+    private func enterSignInPreview() async {
+        let generation = flowGeneration
+        if let binary = claudeURL(), legacySignInByPath[binary.path] == nil {
+            let version = await system.toolVersion(binary)
+            guard generation == flowGeneration else { return }
+            legacySignInByPath[binary.path] = !Self.supportsAuthLogin(versionLine: version)
+        }
+        guard generation == flowGeneration else { return }
         activePhase = .previewingSignIn
+    }
+
+    /// The Terminal command for this Mac's Claude Code, by full path: Anthropic's
+    /// installer puts `claude` in `~/.local/bin`, usually not on the shell's PATH yet.
+    private func signInCommand() async -> String? {
+        guard let binary = claudeURL() else { return nil }
+        let quoted = GuidedInstallRunner.shellQuoted(binary.path)
+        if legacySignInByPath[binary.path] == nil {
+            legacySignInByPath[binary.path] = !Self.supportsAuthLogin(versionLine: await system.toolVersion(binary))
+        }
+        return legacySignInByPath[binary.path] == true ? quoted : "\(quoted) auth login"
     }
 
     // MARK: - Install step
 
     private func installClaudeCode() async {
+        let generation = flowGeneration
         activePhase = .installingCLI(progress: nil)
         do {
             let events = try await runner.installClaudeCodeNative()
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress(let p):
                     activePhase = .installingCLI(progress: p)
@@ -346,24 +458,30 @@ actor ClaudeConnector: ProviderConnector {
                 case .completed:
                     // The installer can exit 0 without leaving a binary behind
                     // (e.g. a partial download) — confirm before moving on.
-                    guard SystemPrerequisiteDetector.claudePath() != nil else {
+                    guard claudeURL() != nil else {
                         Self.log.error("Native installer exited 0 but no claude binary was found")
                         activePhase = .none
                         failedState = .missingPrerequisite("Claude Code")
                         return
                     }
                     Self.log.info("Claude Code installed successfully via native installer")
-                    addLocalBinToShellPath()
+                    updateShellPath()
                     isReloginFlow = false
-                    activePhase = .previewingSignIn
+                    await enterSignInPreview()
                     return
                 case .failed(let reason):
                     Self.log.error("Claude Code install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyInstallFailure(reason)
+                    return
                 }
             }
+            guard generation == flowGeneration else { return }
+            Self.log.error("Claude Code install stream ended without a result")
+            activePhase = .none
+            failedState = .cliInstallFailed("")
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Claude Code install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
@@ -379,15 +497,10 @@ actor ClaudeConnector: ProviderConnector {
     /// Best-effort and idempotent: skipped if the shell file already mentions
     /// `.local/bin`. Writes `~/.zprofile` for zsh (the macOS default) or
     /// `~/.bash_profile` for bash; other shells are left alone.
-    private func addLocalBinToShellPath() {
+    static func addLocalBinToShellPath() {
         let home = NSHomeDirectory()
-        let loginShell = getpwuid(getuid()).map { String(cString: $0.pointee.pw_shell) } ?? "/bin/zsh"
-        let fileName: String
-        switch URL(fileURLWithPath: loginShell).lastPathComponent {
-        case "zsh": fileName = ".zprofile"
-        case "bash": fileName = ".bash_profile"
-        default:
-            Self.log.info("Login shell \(loginShell) not handled — leaving PATH alone")
+        guard let fileName = LoginShell.profileFileName else {
+            log.info("Login shell \(LoginShell.path) not handled — leaving PATH alone")
             return
         }
         let profile = URL(fileURLWithPath: home).appendingPathComponent(fileName)
@@ -410,9 +523,9 @@ actor ClaudeConnector: ProviderConnector {
             } else {
                 try addition.write(to: profile, atomically: true, encoding: .utf8)
             }
-            Self.log.info("Added ~/.local/bin to PATH in ~/\(fileName)")
+            log.info("Added ~/.local/bin to PATH in ~/\(fileName)")
         } catch {
-            Self.log.error("Couldn't update ~/\(fileName): \(error.localizedDescription)")
+            log.error("Couldn't update ~/\(fileName): \(error.localizedDescription)")
         }
     }
 
@@ -434,34 +547,6 @@ actor ClaudeConnector: ProviderConnector {
         return .cliInstallFailed(reason)
     }
 
-    // MARK: - Terminal handoff
-
-    /// Opens Terminal.app and runs `claude auth login` in a new window.
-    ///
-    /// Launches by full path: Anthropic's native installer puts `claude` in
-    /// `~/.local/bin`, which is usually not on the user's shell PATH yet, so a
-    /// bare `claude` would fail with "command not found". Falls back to the bare
-    /// name only when we can't find the binary (user tapped "Already have it").
-    ///
-    /// If macOS denies the Automation permission, surfaces
-    /// `.failed(.automationPermissionDenied)` instead of silently swallowing it.
-    private func openTerminalWithClaude() async {
-        let binary = SystemPrerequisiteDetector.claudePath()
-            .map { GuidedInstallRunner.shellQuoted($0.path) } ?? "claude"
-        let command = "\(binary) auth login"
-        switch await GuidedInstallRunner.openInTerminal(command) {
-        case .opened:
-            break
-        case .automationDenied:
-            activePhase = .none
-            failedState = .automationPermissionDenied
-        case .failed(let message):
-            // Matches prior behavior: a non-permission launch error doesn't block
-            // the flow — the user can still open Terminal and run `claude` themselves.
-            Self.log.error("Terminal launch failed: \(message)")
-        }
-    }
-
     // MARK: - Error state
 
     /// When set, `currentStep()` returns `.failed` immediately regardless of `activePhase`.
@@ -469,15 +554,52 @@ actor ClaudeConnector: ProviderConnector {
     /// `ConnectorViewModel.tappedRecovery()`).
     private var failedState: ConnectorError?
 
-    // MARK: - Confirm step copy
+    // MARK: - Step copy
 
     private func confirmStep() -> ConnectorStep {
-        .confirmingInstall(
+        // Name the file we actually edit (zsh vs bash), and none for other shells.
+        let pathNote = LoginShell.profileFileName.map {
+            " Tokenomics also adds a line to ~/\($0) so Terminal can find Claude Code."
+        } ?? ""
+        return .confirmingInstall(
             title: "Install Claude Code",
             body: "Tokenomics will install Claude Code for you. About 1 minute, no password needed.",
             commandPreview: "curl -fsSL https://claude.ai/install.sh | bash",
-            footnote: "This is Anthropic's official installer, straight from claude.com's setup docs. It installs into your home folder and adds Claude Code to your PATH in ~/.zprofile.",
+            footnote: "This is Anthropic's official installer, straight from claude.com's setup docs. It installs into your home folder." + pathNote,
             skipLabel: "Already have Claude Code? Skip this step"
+        )
+    }
+
+    private func previewStep(legacy: Bool) -> ConnectorStep {
+        let body: String
+        let items: [String]
+        if legacy {
+            // Older Claude Code signs in during its first-run setup (`claude`).
+            body = "Your version of Claude Code signs in as part of its setup in Terminal. Here's what's going to happen:"
+            items = [
+                "**Pick a text style** in Terminal, then **Claude account with subscription** if you're on Pro / Max",
+                "**Sign in** in the browser window that opens and **authorize** Claude Code",
+                "**Paste the code** into Terminal, only if your browser shows one",
+                "**Come back here** when Terminal says **Login successful**",
+            ]
+        } else {
+            body = isReloginFlow
+                ? "Claude Code needs you to sign in again before Tokenomics can read your usage. Walk through the steps Anthropic has laid out — we're here to guide you. Here's what's going to happen:"
+                : "Next, sign in with your Anthropic account. Claude Code starts it from Terminal — here's what's going to happen:"
+            items = [
+                "**Sign in** in the browser window that opens — use your **Claude account** if you're on Pro / Max",
+                "**Authorize** Claude Code to connect to your account",
+                "**Paste the code** into Terminal, only if your browser shows one",
+                "**Come back here** when Terminal says **Login successful**",
+            ]
+        }
+        return .previewExternalSteps(
+            headline: isReloginFlow ? "Sign in to Claude Code again" : "Sign in to Claude Code",
+            body: body,
+            groupLabel: "To sign in, you'll:",
+            startingNumber: 1,
+            items: items,
+            primaryLabel: "Open Terminal"
         )
     }
 }
