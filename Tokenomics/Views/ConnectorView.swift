@@ -371,38 +371,23 @@ struct ConnectorView: View {
 
     // MARK: - Connected state
 
+    /// Onboarding's current gaps, kept as-is: they differ from the mockup's done
+    /// state (18 under the check, 4 above the lede, 36 above the buttons, 12 to
+    /// the footnote). Remove this override to adopt the shared defaults.
+    private static let connectedSpacing = ResultSpacing(
+        checkBottom: Tokens.Spacing.s4 + 2,
+        ledeTop: Tokens.Spacing.s1,
+        actionsTop: Tokens.Spacing.s7 - 12,
+        footnoteTop: Tokens.Spacing.s3
+    )
+
     private func connectedState(plan: String) -> some View {
-        VStack(spacing: 0) {
-            // Done check — design-system.md: 64×64 circle, success@16% alpha, success checkmark
-            ZStack {
-                Circle()
-                    .fill(Tokens.Color.success(scheme).opacity(0.16))
-                Image(systemName: "checkmark")
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(Tokens.Color.success(scheme))
-            }
-            .frame(width: 64, height: 64)
-            .successPop()
-            .padding(.top, Tokens.Spacing.s1 + 2)
-            .padding(.bottom, Tokens.Spacing.s4 + 2) // 18pt
-
-            Text(viewModel.successTitle)
-                .font(Tokens.Typography.Onboarding.h1)
-                .foregroundStyle(Tokens.Color.text(scheme))
-                .multilineTextAlignment(.center)
-
-            Text(viewModel.successSubtitle)
-                .font(Tokens.Typography.Onboarding.lede)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
-                .multilineTextAlignment(.center)
-                .padding(.top, Tokens.Spacing.s1)
-
-            Text("Want to add another, or jump in?")
-                .font(Tokens.Typography.Onboarding.lede)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
-                .padding(.top, Tokens.Spacing.s1)
-                .multilineTextAlignment(.center)
-
+        ResultState(
+            title: viewModel.successTitle,
+            ledeLines: [viewModel.successSubtitle, "Want to add another, or jump in?"],
+            footnote: "Add or remove anytime in **Settings → AI Connections**.",
+            spacing: Self.connectedSpacing
+        ) {
             VStack(spacing: Tokens.Spacing.s2 + 2) { // 10pt
                 Button(viewModel.continueLabel) {
                     viewModel.tappedAddAnother()
@@ -414,15 +399,8 @@ struct ConnectorView: View {
                 }
                 .buttonStyle(.tokenGhost)
             }
-            .padding(.top, Tokens.Spacing.s7 - 12) // 36pt
-
-            Text("Add or remove anytime in **Settings → AI Connections**.")
-                .font(Tokens.Typography.Onboarding.small)
-                .foregroundStyle(Tokens.Color.textSubtle(scheme))
-                .multilineTextAlignment(.center)
-                .padding(.top, Tokens.Spacing.s3)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.top, Tokens.Spacing.s1 + 2)
     }
 
     // MARK: - Error state
