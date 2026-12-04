@@ -22,7 +22,7 @@ uninstall. See docs/onboarding-audit-progress.md.
 - [x] Round 2: adversarial verification of round-1 findings (drop false positives) + a
       second pass on the seams between areas
 - [x] Round 3: third pass on whatever rounds 1-2 covered thinnest; final fix list in fixes.md
-- [ ] Fixes by Opus subagents (one branch per area, merged into fix/bug-audit, full suites)
+- [x] Fixes by Opus subagents (one branch per area, merged into fix/bug-audit, full suites)
 - [ ] Check the fixes: independent review of the merged diff + all test suites
 - [ ] Report to Rob. NOT merged to main.
 
@@ -43,3 +43,12 @@ uninstall. See docs/onboarding-audit-progress.md.
 - R3 Mac DONE (round3-mac.md): 11/13 round-2 new findings confirmed, 2 need live check; 6 new (2 med: M3-1 exporter only wired on first popover open, M3-2 Disconnect no-op for Runway/Stability; 4 low). Visibility sync, Cursor sqlite, file watching, widget extremes found sound.
 - R3 extension DONE (round3-extension.md): all 7 challenged items upheld; C1 stays CRITICAL for macOS 14/15 (proven by source + Apple docs, not run on those OSes); 9 new (2 med X3-1 malformed 200 -> 0% reading, X3-2 Safari site access; 1 low-med; 5 low; 1 info). Shipped 1.1.5 Chrome/Edge/Safari packages match source.
 - All three audit rounds complete. Fix list in fixes.md; four Opus fix agents launched (ext, mac-bridge, mac-data, mac-ui).
+- FIX EXT DONE + merged: 21 fixed, 1 partial (X3-3) of 22; extension tests 356 pass / 0 fail, typecheck clean, three builds OK (agent). Needs Mac side: clearWebSnapshots:true handling (CD2-2). Consent gating (5e5f711) needs a live check in a throwaway Chromium profile.
+- FIX MACBRIDGE reported (not merged yet; resumed to align CD2-2 wire field): 8 fixed, 2 partial (C4, CD2-5), 2 skipped (CD2-6, C8) of 12; Swift suite 834 pass / 3 skip / 0 fail; bridge + Safari targets build. EXT agent resumed for macAppRunning (C3) and replace-not-merge nativeSnapshots (C4). MACDATA needs: UsageViewModel calls exporter.clearNativeSnapshot on sign-out/disconnect/hide (C4). MACUI needs: clear heartbeat in applicationWillTerminate (C3). Owner review: new Firefox copy + 'Open Edge Add-ons' label (X3-6); Arc manifest path needs live check.
+- FIX MACUI DONE + merged: 13 fixed, 6 partial, 3 skipped; agent's suite 838 pass / 3 skip / 0 fail; widgets target builds. Owner review list (12 visible changes) in fixed-macui.md. B2-3 handed to MACDATA (pushToWidgets).
+- FIX MACBRIDGE merged (follow-up d96098f: wire-shape tests; agent's suite 838/3/0). No conflicts with MACUI.
+- EXT follow-up merged (3f239c9): macAppRunning honoured, nativeSnapshots replaced not merged, clearWebSnapshots sent before local clear. Extension tests 361 pass / 0 fail after merge. Waiting on MACDATA; then full Swift suite on merged branch + independent review.
+- FIX MACDATA DONE + merged: 24 fixed, 3 skipped (A11 live check; A15, A2-6 owner); agent's suite 926 pass / 3 skip / 0 fail. Views still need: refreshProblemNote (A2-3), unavailableReason branch (A2-2), Disconnect -> viewModel.disconnect (M3-2), heartbeat clear on quit (C3): UI agent resumed for these.
+- MACUI follow-up merged (view side of A2-3, A2-2, M3-2; C3 markStopped on quit): agent's suite 930 pass / 3 skip / 0 fail.
+- feat/uninstall-checkoff merged into fix/bug-audit (no conflicts) so one branch holds everything.
+- CHECK phase started: full Swift suite running on the combined branch; independent Opus review writing review-final.md. Known gap to confirm: heartbeat can recreate the Bridge folder during uninstall.
