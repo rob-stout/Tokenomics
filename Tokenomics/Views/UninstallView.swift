@@ -128,9 +128,11 @@ struct UninstallView: View {
         ResultState(
             title: appTrashed ? "Tokenomics is uninstalled." : "Almost done.",
             // Hand-broken into two balanced lines (fixed-width window).
+            // Not trashed: the app may be running from Downloads or a disk image,
+            // not Applications, so the copy names no folder.
             ledeLines: [appTrashed
                 ? "All your AI tools, history, and logins\nare right where you left them."
-                : "Everything Tokenomics added is gone. Drag Tokenomics\nfrom Applications to the Trash to finish."],
+                : "Your settings and saved keys are gone. To finish, drag\nthe Tokenomics app (or its disk image) to the Trash."],
             footnote: "The browser extension stays until you\nremove it from your browser.",
             // Keeps this screen's current check and lede gaps; the button and
             // footnote gaps are the shared (mockup) defaults.
