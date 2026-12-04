@@ -59,6 +59,8 @@ struct SyncFooterView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Tokens.Popover.textMuted)
+            // Icon-only: without a label VoiceOver reads the symbol name.
+            .accessibilityLabel("Refresh")
             .onChange(of: viewModel.refreshCount) { _, _ in
                 guard !reduceMotion else { return }
                 withAnimation(Tokens.Motion.refreshSpin) { spinDegrees += 360 }
@@ -94,6 +96,7 @@ struct SyncFooterView: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(Tokens.Popover.textMuted)
+            .accessibilityLabel(updateAvailable ? "Settings, update available" : "Settings")
 
             // Debug button — only rendered in beta/debug builds (never in stable releases)
             if BuildInfo.showsDebugTools, let onDebug {
