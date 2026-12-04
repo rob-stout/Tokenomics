@@ -141,6 +141,11 @@ struct PopoverView: View {
                 withAnimation(.easeOut(duration: 0.6)) { resetCelebration = nil }
             }
         }
+        // Keep the tab highlight on a brand that still exists after visibility changes.
+        .onChange(of: viewModel.enabledBrands) { _, enabled in
+            guard let selectedBrand, !enabled.contains(selectedBrand) else { return }
+            self.selectedBrand = enabled.first
+        }
         // Reset to home view when popover closes
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             viewModel.resetNavigation()
@@ -231,7 +236,7 @@ struct PopoverView: View {
         if showsLoginInsteadOfContent {
             LoginView(viewModel: viewModel)
         } else {
-            let activeBrand = selectedBrand ?? brands.first
+            let activeBrand = Self.activeBrand(selected: selectedBrand, enabled: brands)
             if let brand = activeBrand {
                 brandBody(for: brand)
                     // Key on the brand so SwiftUI resets animation state on tab switch
@@ -246,6 +251,14 @@ struct PopoverView: View {
                 LoginView(viewModel: viewModel)
             }
         }
+    }
+
+    /// The brand whose body shows. A selection that's no longer enabled (its
+    /// tools were just hidden) falls back to the first brand rather than
+    /// showing "Connect a provider" with no tab highlighted.
+    static func activeBrand(selected: BrandId?, enabled: [BrandId]) -> BrandId? {
+        if let selected, enabled.contains(selected) { return selected }
+        return enabled.first
     }
 
     /// Stacked pool sections for the given brand.
@@ -366,7 +379,7 @@ struct PopoverView: View {
     /// plan picker the badge opens (nil = non-tappable).
     private var activePlanLabel: (label: String, tapProvider: ProviderId?)? {
         if FeatureFlags.brandAggregation {
-            let brand = selectedBrand ?? viewModel.enabledBrands.first
+            let brand = Self.activeBrand(selected: selectedBrand, enabled: viewModel.enabledBrands)
             guard let brand else { return nil }
             let pairs = viewModel.poolPairs(for: brand)
             // Multi-pool: pills live inline in the per-pool section headers.
