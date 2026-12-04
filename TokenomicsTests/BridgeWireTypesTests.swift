@@ -310,6 +310,60 @@ final class BridgeDateTests: XCTestCase {
         XCTAssertEqual(request.snapshots.map(\.provider), ["claude", "perplexity"])
         XCTAssertEqual(request.snapshots[0].capturedAt.timeIntervalSince1970, 1_796_378_400.123, accuracy: 1e-3)
         XCTAssertEqual(request.snapshots[1].shortWindow.resetsAt.timeIntervalSince1970, 1_796_670_708.858, accuracy: 1e-3)
+        XCTAssertTrue(request.droppedSnapshots.isEmpty)
         XCTAssertEqual(request.settings?.providerVisibility["grok"]?.enabled, false)
+    }
+}
+
+// MARK: - Lossy snapshot decoding (CD2-1) and the clear flag (CD2-2)
+
+final class BridgeRequestDecodingTests: XCTestCase {
+
+    private func snapshotJSON(_ provider: String, resetsAt: String = "2026-12-07T06:00:00Z", utilization: String = "0.5") -> String {
+        """
+        {"provider":"\(provider)","capturedAt":"2026-12-04T10:00:00.123Z","planLabel":"Pro",
+         "shortWindow":{"label":"5h","utilization":\(utilization),"resetsAt":"\(resetsAt)","windowDurationSec":18000},
+         "longWindow":null}
+        """
+    }
+
+    private func requestJSON(snapshots: [String], extra: String = "") -> Data {
+        Data("""
+        {"schemaVersion":1,"envelopeSentAt":"2026-12-04T10:00:00.000Z","extensionId":"x",
+         "snapshots":[\(snapshots.joined(separator: ","))]\(extra)}
+        """.utf8)
+    }
+
+    func testOneUndecodableSnapshotDoesNotRejectTheRequest() throws {
+        let data = requestJSON(snapshots: [
+            snapshotJSON("chatgpt"),
+            snapshotJSON("perplexity", resetsAt: "2026-12-07"),   // date only
+            snapshotJSON("grok", utilization: "null"),             // NaN serialised by JSON.stringify
+            snapshotJSON("midjourney"),
+        ])
+        let request = try JSONDecoder.bridge.decode(BridgeRequest.self, from: data)
+        XCTAssertEqual(request.snapshots.map(\.provider), ["chatgpt", "midjourney"])
+        XCTAssertEqual(request.droppedSnapshots.count, 2)
+    }
+
+    func testClearWebSnapshots_readFromTopLevelOrRequestedActions() throws {
+        let none = try JSONDecoder.bridge.decode(BridgeRequest.self, from: requestJSON(snapshots: []))
+        XCTAssertFalse(none.wantsWebSnapshotsCleared)
+
+        let topLevel = try JSONDecoder.bridge.decode(
+            BridgeRequest.self, from: requestJSON(snapshots: [], extra: ",\"clearWebSnapshots\":true"))
+        XCTAssertTrue(topLevel.wantsWebSnapshotsCleared)
+
+        let inActions = try JSONDecoder.bridge.decode(
+            BridgeRequest.self, from: requestJSON(snapshots: [], extra: ",\"requestedActions\":{\"clearWebSnapshots\":true}"))
+        XCTAssertTrue(inActions.wantsWebSnapshotsCleared)
+    }
+
+    /// The bookkeeping field never goes on the wire.
+    func testDroppedSnapshotsIsNotEncoded() throws {
+        var request = try JSONDecoder.bridge.decode(BridgeRequest.self, from: requestJSON(snapshots: []))
+        request.droppedSnapshots = ["x"]
+        let json = try XCTUnwrap(String(data: JSONEncoder.bridge.encode(request), encoding: .utf8))
+        XCTAssertFalse(json.contains("droppedSnapshots"))
     }
 }

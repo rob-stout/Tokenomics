@@ -232,3 +232,101 @@ final class BridgeCoreTests: XCTestCase {
         XCTAssertNil(response.settings)
     }
 }
+
+// MARK: - Audit fixes: clear, schema version, cross-version files
+
+final class BridgeCoreAuditFixTests: XCTestCase {
+
+    // MARK: CD2-2 — "Stop reading and delete my data"
+
+    func testClearWebSnapshotsEmptiesExtSide() {
+        let t0 = makeDate("2026-12-04T10:00:00Z")
+        let visibility = ["grok": ProviderVisibilitySetting(enabled: false, lastChangedAt: t0)]
+        let existing = makeExtState(
+            snapshots: ["chatgpt": makeSnapshot(provider: "chatgpt", capturedAt: t0)],
+            visibility: visibility
+        )
+        var request = makeRequest(snapshots: [makeSnapshot(provider: "grok", capturedAt: t0.addingTimeInterval(60))])
+        request.clearWebSnapshots = true
+
+        let merged = BridgeMerger.merge(existing: existing, request: request, now: t0)
+
+        XCTAssertTrue(merged.snapshots.isEmpty, "Existing readings and any that rode along are dropped")
+        XCTAssertEqual(merged.providerVisibility["grok"]?.enabled, false, "Settings aren't usage data; they stay")
+    }
+
+    func testRequestWithoutClearFlagKeepsSnapshots() {
+        let t0 = makeDate("2026-12-04T10:00:00Z")
+        let existing = makeExtState(snapshots: ["chatgpt": makeSnapshot(provider: "chatgpt", capturedAt: t0)])
+        let merged = BridgeMerger.merge(existing: existing, request: makeRequest(), now: t0)
+        XCTAssertEqual(Array(merged.snapshots.keys), ["chatgpt"])
+    }
+
+    // MARK: CD2-4 — schema version
+
+    func testAdditiveNewerSchemaRequestIsAccepted() throws {
+        let json = """
+        {"schemaVersion":2,"envelopeSentAt":"2026-12-04T10:00:00.000Z","extensionId":"x",
+         "snapshots":[],"someFutureField":{"a":1}}
+        """
+        let request = try BridgeRequestDecoder.decode(Data(json.utf8)).get()
+        XCTAssertEqual(request.schemaVersion, 2)
+    }
+
+    func testUndecodableNewerSchemaGivesAClearReason() {
+        let json = #"{"schemaVersion":3,"envelope":"renamed"}"#
+        guard case .failure(let failure) = BridgeRequestDecoder.decode(Data(json.utf8)) else {
+            return XCTFail("A newer request that doesn't decode must be refused")
+        }
+        XCTAssertEqual(failure, .unsupportedSchema(3))
+        XCTAssertTrue(failure.message.contains("update the Mac app"), failure.message)
+    }
+
+    func testUndecodableCurrentSchemaIsADecodeFailure() {
+        guard case .failure(let failure) = BridgeRequestDecoder.decode(Data(#"{"schemaVersion":1}"#.utf8)) else {
+            return XCTFail("Missing required fields must fail")
+        }
+        XCTAssertTrue(failure.message.hasPrefix("decode failed:"), failure.message)
+    }
+
+    // MARK: CD2-5 — files written by the previous release, and one bad entry
+
+    /// ext-side.json and mac-side.json as 2.10.5 / Safari 1.1.5 write them.
+    func testDecodesPreviousReleaseFiles() throws {
+        let extSide = """
+        {"updatedAt":"2026-12-04T10:00:00Z",
+         "snapshots":{"chatgpt":{"provider":"chatgpt","capturedAt":"2026-12-04T09:59:00Z","estimated":false,"planLabel":"Plus",
+           "shortWindow":{"label":"3h","utilization":0.2,"resetsAt":"2026-12-04T12:00:00Z","windowDurationSec":10800,"sublabelOverride":null},
+           "longWindow":null}},
+         "providerVisibility":{"grok":{"enabled":false,"lastChangedAt":"2026-12-01T00:00:00Z"}},
+         "providerOrder":{"order":["claude","chatgpt"],"lastChangedAt":"1970-01-01T00:00:00Z"}}
+        """
+        let macSide = """
+        {"updatedAt":"2026-12-04T10:00:00Z","macAppVersion":"2.10.5",
+         "nativeSnapshots":{"codex":{"provider":"codex","capturedAt":"2026-12-04T09:58:00Z","planLabel":"Plus",
+           "shortWindow":{"label":"5h","utilization":0.3,"resetsAt":"2026-12-04T14:00:00Z","windowDurationSec":18000},
+           "longWindow":null}},
+         "providerVisibility":{},"pendingCommands":[{"kind":"refreshWebProviders","issuedAt":"2026-12-04T09:59:30Z"}]}
+        """
+        let ext = try JSONDecoder.bridge.decode(ExtSideState.self, from: Data(extSide.utf8))
+        XCTAssertEqual(Array(ext.snapshots.keys), ["chatgpt"])
+        XCTAssertEqual(ext.providerOrder?.order, ["claude", "chatgpt"])
+        let mac = try JSONDecoder.bridge.decode(MacSideState.self, from: Data(macSide.utf8))
+        XCTAssertEqual(Array(mac.nativeSnapshots.keys), ["codex"])
+        XCTAssertEqual(mac.pendingCommands.first?.kind, "refreshWebProviders")
+    }
+
+    func testOneUnreadableSnapshotInAFileKeepsTheOthers() throws {
+        let extSide = """
+        {"updatedAt":"2026-12-04T10:00:00Z","providerVisibility":{},
+         "snapshots":{
+          "chatgpt":{"provider":"chatgpt","capturedAt":"2026-12-04T09:59:00Z","planLabel":"Plus",
+            "shortWindow":{"label":"3h","utilization":0.2,"resetsAt":"2026-12-04T12:00:00Z","windowDurationSec":10800},"longWindow":null},
+          "grok":{"provider":"grok","capturedAt":"2026-12-04T09:59:00Z","planLabel":"Free",
+            "shortWindow":{"label":"2h","futureShape":true},"longWindow":null}}}
+        """
+        let ext = try JSONDecoder.bridge.decode(ExtSideState.self, from: Data(extSide.utf8))
+        XCTAssertEqual(Array(ext.snapshots.keys), ["chatgpt"])
+    }
+}
+

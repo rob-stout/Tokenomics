@@ -23,7 +23,6 @@ import os
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics.safari.extension", category: "bridge")
-    private static let supportedSchemaVersion = 1
 
     func beginRequest(with context: NSExtensionContext) {
         guard let requestData = Self.extractMessageData(from: context) else {
@@ -32,18 +31,19 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             return
         }
 
+        // Same decoder as the Chromium host: a newer schemaVersion is accepted when the
+        // message still decodes, and one bad snapshot is dropped rather than the message.
         let request: BridgeRequest
-        do {
-            request = try JSONDecoder.bridge.decode(BridgeRequest.self, from: requestData)
-        } catch {
-            Self.log.error("decode failed: \(error)")
-            Self.complete(context: context, response: Self.errorResponse("decode failed: \(error)"))
+        switch BridgeRequestDecoder.decode(requestData) {
+        case .success(let decoded):
+            request = decoded
+        case .failure(let failure):
+            Self.log.error("\(failure.message)")
+            Self.complete(context: context, response: Self.errorResponse(failure.message))
             return
         }
-
-        guard request.schemaVersion <= Self.supportedSchemaVersion else {
-            Self.complete(context: context, response: Self.errorResponse("unsupported schemaVersion \(request.schemaVersion)"))
-            return
+        for dropped in request.droppedSnapshots {
+            Self.log.warning("dropped a snapshot that couldn't be decoded: \(dropped)")
         }
 
         guard let container = BridgeFileIO.sandboxedContainerURL() else {

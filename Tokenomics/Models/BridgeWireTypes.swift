@@ -10,6 +10,59 @@ struct BridgeRequest: Codable, Sendable {
     let snapshots: [BridgeSnapshot]
     let settings: BridgeSettings?
     let requestedActions: BridgeRequestedActions?
+    /// The user stopped reading and deleted their data in the extension: drop the web
+    /// readings this source already bridged instead of keeping them for up to 48 h.
+    /// Optional: extensions that predate it never send it. The same flag is also
+    /// honoured inside `requestedActions` (see `wantsWebSnapshotsCleared`).
+    var clearWebSnapshots: Bool? = nil
+    /// Descriptions of snapshots that couldn't be decoded and were dropped, so the host
+    /// can log them. Never on the wire.
+    var droppedSnapshots: [String] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, envelopeSentAt, extensionId, snapshots, settings, requestedActions, clearWebSnapshots
+    }
+
+    /// True when the extension asked for its bridged web readings to be forgotten,
+    /// whichever of the two places it put the flag.
+    var wantsWebSnapshotsCleared: Bool {
+        clearWebSnapshots == true || requestedActions?.clearWebSnapshots == true
+    }
+}
+
+extension BridgeRequest {
+    /// Decodes `snapshots` one by one: a single reading with a date or number the Mac
+    /// can't read used to reject the whole request, cutting off every web pool.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        envelopeSentAt = try container.decode(Date.self, forKey: .envelopeSentAt)
+        extensionId = try container.decode(String.self, forKey: .extensionId)
+        let lossy = try container.decode([LossyElement<BridgeSnapshot>].self, forKey: .snapshots)
+        snapshots = lossy.compactMap(\.value)
+        droppedSnapshots = lossy.compactMap(\.failure)
+        settings = try container.decodeIfPresent(BridgeSettings.self, forKey: .settings)
+        requestedActions = try container.decodeIfPresent(BridgeRequestedActions.self, forKey: .requestedActions)
+        clearWebSnapshots = try container.decodeIfPresent(Bool.self, forKey: .clearWebSnapshots)
+    }
+}
+
+/// One element of a collection decoded on its own: always succeeds, holding either the
+/// value or a description of why it failed. Lets the bridge drop one bad snapshot
+/// instead of failing the whole message or file.
+struct LossyElement<Value: Decodable>: Decodable {
+    let value: Value?
+    let failure: String?
+
+    init(from decoder: Decoder) throws {
+        do {
+            value = try Value(from: decoder)
+            failure = nil
+        } catch {
+            value = nil
+            failure = "\(error)"
+        }
+    }
 }
 
 /// Response envelope written by the TokenomicsBridge host back to the extension.
@@ -87,6 +140,9 @@ struct ProviderOrderSetting: Codable, Sendable, Equatable {
 /// Actions the extension is requesting the Mac app perform.
 struct BridgeRequestedActions: Codable, Sendable {
     let refreshNativeProviders: Bool?
+    /// Same meaning as `BridgeRequest.clearWebSnapshots`; accepted here too because the
+    /// extension already sends its pending actions in this object.
+    var clearWebSnapshots: Bool? = nil
 }
 
 /// A command the Mac app sends to the extension.
