@@ -36,3 +36,21 @@ final class AccessoryPolicyTests: XCTestCase {
         XCTAssertFalse(AccessoryPolicy.anotherMainWindowOpen(in: [popover]))
     }
 }
+
+/// C3 (app side): when a quit may stamp the bridge as stopped.
+final class BridgeStopOnQuitTests: XCTestCase {
+
+    func testCleanQuit_marksStopped() {
+        XCTAssertTrue(AppDelegate.shouldMarkBridgeStopped(isRunningTests: false, uninstallPhase: .confirming))
+    }
+
+    /// The uninstall deletes the Bridge folder; a write would recreate it.
+    func testQuitDuringOrAfterUninstall_leavesBridgeAlone() {
+        XCTAssertFalse(AppDelegate.shouldMarkBridgeStopped(isRunningTests: false, uninstallPhase: .working))
+        XCTAssertFalse(AppDelegate.shouldMarkBridgeStopped(isRunningTests: false, uninstallPhase: .done(appTrashed: true)))
+    }
+
+    func testUnderTests_leavesBridgeAlone() {
+        XCTAssertFalse(AppDelegate.shouldMarkBridgeStopped(isRunningTests: true, uninstallPhase: .confirming))
+    }
+}

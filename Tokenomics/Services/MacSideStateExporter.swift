@@ -99,6 +99,19 @@ actor MacSideStateExporter {
         }
     }
 
+    /// For a clean quit: stops the heartbeat and writes a heartbeat old enough that
+    /// the bridge hosts report "not running" at once, not `heartbeatStaleAfter`
+    /// later. Not nil: nil means "file predates heartbeats" and reads as unknown.
+    /// Writes immediately, skipping the debounce, because the process is ending.
+    func markStopped() async {
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        pendingWriteTask?.cancel()
+        pendingWriteTask = nil
+        currentMacSideState.heartbeatAt = Date(timeIntervalSince1970: 0)
+        await performWrite()
+    }
+
     /// The timestamp of the last successful disk write. Useful for diagnostics.
     var lastWrittenAt: Date? { _lastWrittenAt }
 

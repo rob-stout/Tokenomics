@@ -251,6 +251,24 @@ final class MacSideStateExporterAuditTests: XCTestCase {
         XCTAssertLessThan(state.updatedAt, before, "A heartbeat isn't a data change")
     }
 
+    /// C3: a clean quit marks the app as not running straight away, and the
+    /// heartbeat doesn't stamp it back afterwards.
+    func testMarkStopped_readsAsNotRunningAtOnce() async throws {
+        let exporter = MacSideStateExporter(containerURL: tempDir)
+        // Longer than the 250 ms write debounce, so each beat reaches the disk.
+        await exporter.startHeartbeat(every: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(try readMacSideState().isMacAppRunning(at: Date()), true)
+
+        await exporter.markStopped()
+        XCTAssertEqual(try readMacSideState().isMacAppRunning(at: Date()), false)
+
+        // Two more beat intervals: a heartbeat still running would have written by now.
+        try await Task.sleep(for: .milliseconds(900))
+        XCTAssertEqual(try readMacSideState().isMacAppRunning(at: Date()), false,
+                       "the heartbeat must stay stopped")
+    }
+
     /// A native provider disconnected while the app was closed must not be served
     /// from the previous session's file; settings must survive the relaunch.
     func testInit_dropsNativeSnapshotsFromDiskButKeepsSettings() async throws {
