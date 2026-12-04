@@ -446,7 +446,7 @@ struct MenuBarLabel: View {
         .help(viewModel.menuBarTooltip)
         .onAppear {
             UninstallWindowOpener.openWindow = openWindow
-            RefreshThrottle.isRefreshInProgress = { [weak viewModel] in viewModel?.isLoading ?? false }
+            RefreshThrottle.isRefreshInProgress = { viewModel.isLoading } // app-lifetime view model
             // First-launch users go through the guided flow before polling so
             // the keychain / cross-app TCC prompts come from a known UI moment
             // (PermissionsStep) instead of firing blind on app launch.
