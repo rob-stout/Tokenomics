@@ -121,7 +121,7 @@ struct ConnectorView: View {
                 onPrimary: { viewModel.tappedAdvancePreview() },
                 onBack: onBack
             )
-        case .awaitingExternalAuth(let headline, let body, let caption, let showsTerminalArt):
+        case .awaitingExternalAuth(let headline, let body, let caption, let showsTerminalArt, _):
             // The browser-extension connector (id == .chatgpt) reuses this step for
             // its "connecting" phase, but needs the provider-agnostic view — not the
             // Claude-specific terminal illustration.
@@ -225,6 +225,8 @@ struct ConnectorView: View {
             return "Setting up — only happens once."
         case .confirmingInstall:
             return "Almost there."
+        case .startingSignIn:
+            return "Starting sign-in…"
         case .awaitingUserConfirm:
             return "One quick confirmation before we continue."
         case .awaitingOAuth:
@@ -256,6 +258,8 @@ struct ConnectorView: View {
             statusBadge(icon: .waiting, text: "Follow the steps in Terminal — press Return and enter your Mac password when asked. We'll continue automatically once \(name) is ready.")
         case .installing(let progress):
             installingPill(progress: progress)
+        case .startingSignIn:
+            statusBadge(icon: .waiting, text: "Starting sign-in…")
         case .awaitingUserConfirm(let message):
             statusBadge(icon: .waiting, text: message)
         case .awaitingOAuth(let code):
@@ -316,6 +320,8 @@ struct ConnectorView: View {
             return "Waiting for Terminal…"
         case .installing:
             return "Setting up…"
+        case .startingSignIn:
+            return "Starting…"
         case .awaitingUserConfirm:
             return "Open browser to sign in"
         case .awaitingOAuth:

@@ -88,7 +88,7 @@ final class ConnectorViewModel: Identifiable {
             // Step 3 active: pasting the API key.
             return [Item(label: l1, state: c), Item(label: l2, state: c),
                     Item(label: l3, state: a), Item(label: l4, state: u)]
-        case .previewExternalSteps, .awaitingOAuth, .awaitingUserConfirm, .awaitingExternalAuth:
+        case .previewExternalSteps, .startingSignIn, .awaitingOAuth, .awaitingUserConfirm, .awaitingExternalAuth:
             return [Item(label: l1, state: c), Item(label: l2, state: c),
                     Item(label: l3, state: a), Item(label: l4, state: u)]
         case .connected:
@@ -406,7 +406,7 @@ final class ConnectorViewModel: Identifiable {
     private nonisolated func isWaitingState(_ step: ConnectorStep) -> Bool {
         switch step {
         case .waitingForExternalApp, .installing, .installingDependency, .installingInTerminal,
-             .awaitingOAuth, .awaitingUserConfirm, .confirmingInstall,
+             .startingSignIn, .awaitingOAuth, .awaitingUserConfirm, .confirmingInstall,
              .awaitingExternalAuth, .openProviderSite, .pasteAPIKey:
             return true
         default:

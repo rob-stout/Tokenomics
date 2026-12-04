@@ -43,6 +43,11 @@ enum ConnectorStep: Sendable, Equatable {
     /// `progress` is 0–1 if known, nil for indeterminate.
     case installing(progress: Double?)
 
+    /// The sign-in tool has been started but hasn't asked for anything or opened
+    /// the browser yet. Kept apart from `.awaitingOAuth` so the screen never claims
+    /// a browser is open before one is.
+    case startingSignIn
+
     /// OAuth handoff — browser is open. Optional device code for guided flows.
     case awaitingOAuth(code: String?)
 
@@ -130,11 +135,17 @@ enum ConnectorStep: Sendable, Equatable {
     ///     Defaults to true (Claude's existing rendering). Cursor's sign-in isn't
     ///     a terminal flow, so it sets this false rather than showing a
     ///     misleading Terminal metaphor.
+    ///   - reopenLabel: Label for a button that starts the hand-off again (e.g.
+    ///     "Open Terminal again" when the user closed the window or answered
+    ///     macOS's permission prompt late). Tapping it must call the connector's
+    ///     `performPrimaryAction()` (`ConnectorViewModel.tappedPrimary()`).
+    ///     Nil hides the button.
     case awaitingExternalAuth(
         headline: String,
         body: String,
         caption: String? = nil,
-        showsTerminalArt: Bool = true
+        showsTerminalArt: Bool = true,
+        reopenLabel: String? = nil
     )
 
     /// Opens the provider's website so the user can get an API key (Pattern E step 1).
@@ -189,6 +200,11 @@ enum ConnectorError: Sendable, Equatable {
     /// Carries the human-readable name of the missing tool.
     case missingPrerequisite(String)
 
+    /// The user said they already have a tool ("Skip this step"), but Tokenomics
+    /// still can't find it, even through their login shell. Recovery re-runs
+    /// detection, which lands back on the install step for it.
+    case prerequisiteNotFound(String)
+
     /// EACCES: filesystem permission denied during an install step.
     ///
     /// Carries the offending path parsed from the installer's stderr.
@@ -211,9 +227,11 @@ enum ConnectorError: Sendable, Equatable {
                 ? "Setup couldn't finish. Please try again."
                 : "Setup couldn't finish. \(detail)"
         case .detectionTimeout:
-            return "We didn't detect a sign-in. If you finished signing in, tap Check now."
-        case .appNotFound(let bundleId):
-            return "We couldn't find that app on your Mac. (\(bundleId))"
+            // Shown for any step that stalls (an install, a sign-in, waiting on an
+            // app), so it can't assume what the user was doing.
+            return "This is taking longer than expected. Tap Check again to see where things stand."
+        case .appNotFound:
+            return "Tokenomics couldn't open that app on your Mac."
         case .keychainWriteFailed:
             return "We couldn't securely store your sign-in. Check Keychain Access permissions."
         case .unknown(let detail):
@@ -227,7 +245,9 @@ enum ConnectorError: Sendable, Equatable {
         case .automationPermissionDenied:
             return "Tokenomics needs permission to open Terminal. Go to System Settings → Privacy & Security → Automation and allow it."
         case .missingPrerequisite(let name):
-            return "We couldn't find \(name) after installing it. Try re-running detection."
+            return "\(name) finished installing, but Tokenomics can't find it."
+        case .prerequisiteNotFound(let name):
+            return "Tokenomics couldn't find \(name) on this Mac."
         case .permissionDenied(let path):
             return "Permission denied writing to \(path). Tokenomics will clear its install cache and try again."
         }
@@ -238,15 +258,17 @@ enum ConnectorError: Sendable, Equatable {
         switch self {
         case .oauthCancelled, .oauthFailed: return "Try sign-in again"
         case .cliInstallFailed: return "Try setup again"
-        case .detectionTimeout: return "Check now"
-        case .appNotFound: return "Show me how"
+        case .detectionTimeout: return "Check again"
+        case .appNotFound: return "Try again"
         case .keychainWriteFailed: return "Try again"
         case .unknown: return "Try again"
         case .homebrewInstallCancelled: return "Try install again"
         case .homebrewNotReachable: return "Retry"
         case .caskInstallFailed: return "Retry"
         case .automationPermissionDenied: return "Open System Settings"
-        case .missingPrerequisite: return "Re-detect"
+        case .missingPrerequisite: return "Check again"
+        // Recovery re-runs detection, which shows the install step for `name`.
+        case .prerequisiteNotFound(let name): return "Install \(name)"
         case .permissionDenied: return "Clear cache & retry"
         }
     }
