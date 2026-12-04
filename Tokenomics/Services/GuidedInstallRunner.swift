@@ -688,8 +688,7 @@ actor GuidedInstallRunner {
         // One scanner for both pipes: gh prints the code and the URL on separate lines.
         let scanner = DeviceCodeScanner()
 
-        // Detached (and streamLines nonisolated) so both pipes drain while this
-        // actor blocks in waitUntilExit() — otherwise a full pipe deadlocks.
+        // Both pipes drain on their own threads, so a full one can never stall the CLI.
         let stdoutTask = Task.detached {
             await self.streamLines(from: stdoutPipe.fileHandleForReading) { line in
                 continuation.yield(.stdout(line))
@@ -826,26 +825,53 @@ actor GuidedInstallRunner {
     /// so a newline-only reader never saw it and the browser never opened.
     ///
     /// With `keepingLines`, also returns every line, for failure classification.
+    ///
+    /// **Why `read(2)` on a dispatch thread, not `FileHandle.bytes`:** on a pipe,
+    /// `bytes` held data back until its buffer filled or the process exited — in a
+    /// test, a line written right away arrived only at exit in 19 of 20 runs. That
+    /// hid gemini's "[Y/n]" question and device codes, which only matter while the
+    /// CLI is still waiting. `read(2)` returns whatever has arrived. The blocking
+    /// read runs on a dispatch thread so it never occupies a Swift concurrency thread.
     @discardableResult
     nonisolated private func streamLines(
         from handle: FileHandle,
         keepingLines: Bool = false,
-        handler: @Sendable (String) -> Void
+        handler: @escaping @Sendable (String) -> Void
     ) async -> [String] {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: Self.readLines(
+                    from: handle.fileDescriptor, keepingLines: keepingLines, handler: handler))
+            }
+        }
+    }
+
+    /// Blocking: reads `descriptor` until end-of-file, delivering lines as they form.
+    private static func readLines(
+        from descriptor: Int32,
+        keepingLines: Bool,
+        handler: (String) -> Void
+    ) -> [String] {
         var splitter = OutputLineSplitter()
         var kept: [String] = []
         func deliver(_ line: String) {
             handler(line)
             if keepingLines { kept.append(line) }
         }
-        do {
-            for try await byte in handle.bytes {
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = chunk.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
+            if count < 0, errno == EINTR { continue }
+            if count < 0 {
+                log.error("[GuidedInstallRunner] output read failed: errno \(errno)")
+                break
+            }
+            if count == 0 { break }
+            for byte in chunk[..<count] {
                 if let line = splitter.append(byte) { deliver(line) }
             }
-            if let rest = splitter.finish() { deliver(rest) }
-        } catch {
-            Self.log.error("[GuidedInstallRunner] output stream ended with error: \(error.localizedDescription)")
         }
+        if let rest = splitter.finish() { deliver(rest) }
         return kept
     }
 

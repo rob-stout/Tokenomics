@@ -67,6 +67,23 @@ final class GuidedInstallRunnerTests: XCTestCase {
         XCTAssertEqual(lines.first, "Opening authentication page in your browser. Do you want to continue? [Y/n]:")
         XCTAssertEqual(lines.last, "got y")
     }
+    /// A device code is only useful while the CLI is waiting for it to be used, so
+    /// lines must arrive as they're written, repeatedly, not once at exit.
+    func testOutputArrivesWhileTheCommandIsStillRunning() async throws {
+        for _ in 0..<10 {
+            let runner = GuidedInstallRunner()
+            let handle = try await runner.runCommand(
+                executable: URL(fileURLWithPath: "/bin/sh"), args: ["-c", "echo code; sleep 30"])
+            let started = Date()
+            for await event in handle.events {
+                if case .stdout("code") = event {
+                    XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+                    await runner.cancel()
+                }
+            }
+            XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        }
+    }
 }
 
 final class OutputLineSplitterTests: XCTestCase {
@@ -197,6 +214,25 @@ final class GuidedInstallCancelTests: XCTestCase {
 
         guard case .completed = all.last else { return XCTFail("expected .completed, got \(all)") }
         XCTAssertTrue(all.contains { if case .log("install gh") = $0 { return true }; return false })
+    }
+
+    /// Output must arrive while the install runs, not when it ends. `FileHandle.bytes`
+    /// held pipe output until exit in most runs, so this used to take 30 seconds.
+    func testInstallOutputArrivesBeforeTheProcessEnds() async throws {
+        let runner = GuidedInstallRunner()
+        let brew = try stubInstaller("echo first; sleep 30")
+        let events = try await runner.installViaHomebrew(brewPath: brew, formula: "x")
+
+        let started = Date()
+        var sawFirst = false
+        for await event in events {
+            if case .log("first") = event {
+                sawFirst = true
+                await runner.cancel()
+            }
+        }
+        XCTAssertTrue(sawFirst)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
     func testNpmNetworkFailuresGetPlainWords() {
