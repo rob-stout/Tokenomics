@@ -42,15 +42,20 @@ struct UninstallService: Sendable {
     /// Order matters: stop our own child processes first (a half-finished npm
     /// install would otherwise keep writing into `~/.tokenomics-cli` after it's
     /// removed), then clean up external state so it's all gone even if the final
-    /// bundle move fails.
+    /// bundle move fails. The cleanup runs off the main thread: deleting the
+    /// private CLI copies (thousands of files) or waiting on a Keychain prompt
+    /// would otherwise freeze the window.
     @MainActor
     func uninstall() async -> Bool {
-        Self.stopChildProcesses()
-        Self.unregisterLoginItem()
-        removeBrowserManifests()
-        Self.removeKeychainItems()
-        removeSupportFiles()
-        removePreferences()
+        let service = self
+        await Task.detached(priority: .userInitiated) {
+            Self.stopChildProcesses()
+            Self.unregisterLoginItem()
+            service.removeBrowserManifests()
+            Self.removeKeychainItems()
+            service.removeSupportFiles()
+            service.removePreferences()
+        }.value
         return await Self.trashBundle()
     }
 

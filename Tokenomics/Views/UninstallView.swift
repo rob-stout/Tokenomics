@@ -94,13 +94,30 @@ struct UninstallView: View {
                 } trailing: {
                     // No default (Return) shortcut: a destructive action should
                     // never be one keystroke away.
-                    Button("Uninstall", action: onUninstall)
-                        .buttonStyle(.tokenPrimary)
+                    Button(action: onUninstall) {
+                        uninstallLabel
+                    }
+                    .buttonStyle(.tokenPrimary)
                 }
                 .disabled(phase == .working)
                 .padding(.top, Tokens.Spacing.s6)
             }
             .windowBody()
+    }
+
+    /// Removing the private CLI copies (thousands of files) or waiting on a
+    /// Keychain prompt can take a few seconds, so the button says it's working.
+    /// Spinner in the button's own text color, like the API-key step's Save.
+    @ViewBuilder
+    private var uninstallLabel: some View {
+        if phase == .working {
+            HStack(spacing: Tokens.Spacing.s2) {
+                CircularSpinner(size: 14, color: scheme == .dark ? Tokens.Color.ink900 : .white)
+                Text("Uninstalling…")
+            }
+        } else {
+            Text("Uninstall")
+        }
     }
 
     // MARK: - Done
