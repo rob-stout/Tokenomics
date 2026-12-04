@@ -146,7 +146,10 @@ struct UninstallView: View {
                 .font(Tokens.Typography.Onboarding.small)
                 .foregroundStyle(Tokens.Color.textSubtle(scheme))
                 .multilineTextAlignment(.center)
-                .padding(.top, Tokens.Spacing.s3)
+                // Onboarding's 12pt sits below an "I'm all set" ghost button, so its
+                // footnote lands ~59pt under the primary. With no ghost button here,
+                // mirror the 36pt above so Done sits evenly between text and note.
+                .padding(.top, Tokens.Spacing.s7 - 12)
         }
         .padding(.horizontal, 40)
         .frame(maxWidth: .infinity)
