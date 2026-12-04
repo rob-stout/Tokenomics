@@ -14,6 +14,10 @@ import os
 ///   - Confirm-prompt interception: Gemini prints "Do you want to continue? [Y/n]:" before
 ///     opening the browser. We park in `.awaitingUserConfirm` so the user's click in
 ///     Tokenomics' UI — not an auto-answered terminal prompt — is what grants consent.
+///     "Reopen browser" relaunches gemini and answers that same question for the user,
+///     since they already gave that consent.
+///   - Until gemini asks (or prints Google's sign-in link) the step is `.startingSignIn`;
+///     if gemini exits before a sign-in is saved, the step becomes a failure.
 ///
 /// Policy note: Tokenomics runs `gemini` as a subprocess (the official CLI auth flow) and
 /// reads the local `oauth_creds.json` it produces. No Google backend calls are made directly.
@@ -24,13 +28,19 @@ actor GeminiConnector: ProviderConnector {
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "GeminiConnector")
     private static let npmPackage = "@google/gemini-cli"
 
-    private let provider: GeminiProvider
-    private let runner: GuidedInstallRunner
+    private let provider: any UsageProvider
+    private let runner: any ConnectorCommandRunning
+    private let system: ConnectorSystem
+    /// Writes the auth method gemini needs into `~/.gemini/settings.json`. Injected
+    /// so tests never write to the real home folder.
+    private let prepareSignIn: @Sendable () -> Void
 
     // MARK: - Internal state machine
 
     private enum ActivePhase {
         case none
+        /// User tapped "Already have it? Skip"; looking for the tool through their login shell.
+        case lookingForSkippedTool
         /// Waiting for user to confirm before installing a prerequisite or the CLI itself.
         case confirmingInstall(PrerequisiteKind)
         /// Installing a prerequisite (Homebrew, Node.js).
@@ -39,14 +49,33 @@ actor GeminiConnector: ProviderConnector {
         case installingInTerminal(name: String)
         /// Installing the primary Gemini CLI.
         case installingCLI(progress: Double?)
-        /// `gemini` subprocess is running; waiting for the [Y/n] confirm prompt.
+        /// `gemini` is starting; it hasn't asked to open the browser yet.
+        case startingSignIn
+        /// `gemini` is asking whether to open the browser; waiting for the user's click.
         case awaitingUserConfirm(message: String)
-        /// User confirmed; waiting for OAuth browser flow to complete.
+        /// The browser has been opened; waiting for the OAuth flow to complete.
         case awaitingOAuth(code: String?)
     }
 
     private enum PrerequisiteKind {
         case homebrew, node, geminiCLI
+
+        var displayName: String {
+            switch self {
+            case .homebrew: return "Homebrew"
+            case .node: return "Node.js"
+            case .geminiCLI: return "Gemini CLI"
+            }
+        }
+
+        /// The command the rest of the flow needs from this prerequisite.
+        var commandName: String {
+            switch self {
+            case .homebrew: return "brew"
+            case .node: return "npm"
+            case .geminiCLI: return "gemini"
+            }
+        }
     }
 
     private var activePhase: ActivePhase = .none
@@ -66,9 +95,19 @@ actor GeminiConnector: ProviderConnector {
     /// exits or is cancelled.
     private var pendingStdinWrite: (@Sendable (String) -> Void)?
 
-    /// Bumped on every `launchLogin()`. A relaunch stops the previous `gemini`, and
-    /// that process's late "exited" event must not clear the new one's stdin writer.
+    /// Bumped on every `launchLogin()` and on cancel. A relaunch stops the previous
+    /// `gemini`, and that process's late events must not touch the new one's state.
     private var launchGeneration = 0
+
+    /// Bumped on cancel / retry. An install still finishing in the background checks
+    /// it so a cancelled install can't come back later as an error screen.
+    private var flowGeneration = 0
+
+    /// Where the user's login shell found a tool after they tapped "Skip this step".
+    /// Used ahead of the fixed locations so the rest of the flow uses their copy.
+    private var foundBrew: URL?
+    private var foundNpm: URL?
+    private var foundCLI: URL?
 
     /// Substring Gemini prints in its TTY-interactive confirm prompt.
     private static let geminiConfirmPromptMarker = "Do you want to continue?"
@@ -80,9 +119,16 @@ actor GeminiConnector: ProviderConnector {
 
     // MARK: - Init
 
-    init(provider: GeminiProvider = GeminiProvider()) {
+    init(
+        provider: any UsageProvider = GeminiProvider(),
+        runner: any ConnectorCommandRunning = GuidedInstallRunner(),
+        system: ConnectorSystem = .live,
+        prepareSignIn: @escaping @Sendable () -> Void = { GeminiConnector.ensureGeminiAuthSettings() }
+    ) {
         self.provider = provider
-        self.runner = GuidedInstallRunner()
+        self.runner = runner
+        self.system = system
+        self.prepareSignIn = prepareSignIn
     }
 
     // MARK: - ProviderConnector
@@ -91,6 +137,8 @@ actor GeminiConnector: ProviderConnector {
         if let failure = failedState { return .failed(failure) }
 
         switch activePhase {
+        case .lookingForSkippedTool:
+            return .detecting
         case .confirmingInstall(let kind):
             return confirmStep(for: kind)
         case .installingDependency(let name, let progress):
@@ -99,34 +147,25 @@ actor GeminiConnector: ProviderConnector {
             return .installingInTerminal(name: name)
         case .installingCLI(let progress):
             return .installing(progress: progress)
-        case .awaitingUserConfirm(let message):
-            return .awaitingUserConfirm(message: message)
-        case .awaitingOAuth(let code):
+        case .startingSignIn, .awaitingUserConfirm, .awaitingOAuth:
             // Peek at the provider — oauth_creds.json may have just appeared.
-            let state = await provider.checkConnection()
-            if case .connected(let plan) = state {
-                activePhase = .none
-                // The sign-in ran the full interactive `gemini`, which otherwise keeps
-                // running (and working in the background) until Tokenomics quits.
-                await runner.cancel()
-                pendingStdinWrite = nil
-                return .connected(plan: plan)
-            }
-            return .awaitingOAuth(code: code)
+            if let finished = await finishedSignInStep() { return finished }
+            return signInStep()
         case .none:
             break
         }
 
-        let state = await provider.checkConnection()
+        let state = requiringBinary(await provider.checkConnection())
+        // Reentrancy: a tap may have moved the phase while we awaited.
+        guard case .none = activePhase, failedState == nil else { return await currentStep() }
         switch state {
         case .connected(let plan):
             return .connected(plan: plan)
         case .notInstalled:
             // Land on the prereq checklist, not the misleading "Sign in with
             // Google" CTA. Kick off the chain async — by the next 1.5s poll
-            // tick activePhase will be `.confirmingInstall(.homebrew)` (or
-            // whichever prereq is missing first) and the .confirmingInstall
-            // case at the top of this function will return the right step.
+            // tick activePhase will be `.confirmingInstall(...)` for whichever
+            // prereq is missing first, and the case at the top returns that step.
             if !didStartDetection {
                 didStartDetection = true
                 Task { await self.startPrerequisiteChain() }
@@ -157,8 +196,9 @@ actor GeminiConnector: ProviderConnector {
             pendingStdinWrite?("y\n")
             return
         case .awaitingOAuth:
-            // User tapped "Reopen browser" — re-launch the CLI.
-            await launchLogin()
+            // "Reopen browser": the user already agreed to open it, so the relaunched
+            // gemini's "open your browser?" question is answered for them.
+            await launchLogin(answeringBrowserPrompt: true)
             return
         case .none:
             break
@@ -166,7 +206,8 @@ actor GeminiConnector: ProviderConnector {
             return
         }
 
-        let state = await provider.checkConnection()
+        let state = requiringBinary(await provider.checkConnection())
+        guard case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -180,18 +221,12 @@ actor GeminiConnector: ProviderConnector {
     }
 
     func cancel() async {
-        await runner.cancel()
-        activePhase = .none
-        failedState = nil
-        pendingStdinWrite = nil
-        didStartDetection = false
+        await reset()
     }
 
     func clearFailure() async {
-        failedState = nil
-        activePhase = .none
-        // Re-arm so retry replays the detect → install intro.
-        didStartDetection = false
+        // Retry starts over, so anything still running from the failed attempt stops too.
+        await reset()
     }
 
     func clearInstallCache() async {
@@ -210,37 +245,101 @@ actor GeminiConnector: ProviderConnector {
         }
     }
 
+    /// "Already have X? Skip this step": look where the user's Terminal would. If
+    /// X turns up, carry on with it; if not, say so instead of showing the same
+    /// install screen again.
     func skipInstall() async {
+        guard case .confirmingInstall(let kind) = activePhase else { return }
+        failedState = nil
+        activePhase = .lookingForSkippedTool
+        let generation = flowGeneration
+        let found = await locate(kind)
+        guard generation == flowGeneration, case .lookingForSkippedTool = activePhase else { return }
+        guard let found else {
+            Self.log.info("Skipped \(kind.displayName) but it couldn't be found")
+            activePhase = .none
+            failedState = .prerequisiteNotFound(kind.displayName)
+            return
+        }
+        switch kind {
+        case .homebrew: foundBrew = found
+        case .node: foundNpm = found
+        case .geminiCLI: foundCLI = found
+        }
+        activePhase = .none
+        await startPrerequisiteChain()
+    }
+
+    // MARK: - Reset
+
+    private func reset() async {
+        // Bump first: the runner cancel below suspends, and events arriving meanwhile
+        // must already see themselves as stale.
+        flowGeneration += 1
+        launchGeneration += 1
         activePhase = .none
         failedState = nil
-        await startPrerequisiteChain()
+        pendingStdinWrite = nil
+        didStartDetection = false
+        await runner.cancel()
     }
 
     // MARK: - Prerequisite chain
 
+    /// Asks only for what's missing: an existing Gemini CLI goes straight to sign-in,
+    /// and an existing Node.js doesn't need Homebrew.
     private func startPrerequisiteChain() async {
-        if SystemPrerequisiteDetector.homebrewPath() == nil {
-            activePhase = .confirmingInstall(.homebrew)
+        if geminiURL() != nil {
+            await launchLogin()
             return
         }
-        if SystemPrerequisiteDetector.nodePath() == nil {
-            activePhase = .confirmingInstall(.node)
-            return
-        }
-        if geminiBinaryURL() == nil {
+        if npmURL() != nil {
             activePhase = .confirmingInstall(.geminiCLI)
             return
         }
-        await launchLogin()
+        if brewURL() != nil {
+            activePhase = .confirmingInstall(.node)
+            return
+        }
+        activePhase = .confirmingInstall(.homebrew)
+    }
+
+    private func brewURL() -> URL? { foundBrew ?? system.homebrewPath() }
+    private func npmURL() -> URL? { foundNpm ?? system.npmPath() }
+    private func geminiURL() -> URL? { foundCLI ?? system.cliPath("gemini") }
+
+    private func locate(_ kind: PrerequisiteKind) async -> URL? {
+        let fixed: URL?
+        switch kind {
+        case .homebrew: fixed = system.homebrewPath()
+        case .node: fixed = system.npmPath()
+        case .geminiCLI: fixed = system.cliPath("gemini")
+        }
+        if let fixed { return fixed }
+        return await system.findInLoginShell(kind.commandName)
+    }
+
+    /// The provider counts some leftovers as "installed"; signing in needs the
+    /// program itself, so without it we route to the install chain instead of a
+    /// "Sign in" button that can't work.
+    private func requiringBinary(_ state: ProviderConnectionState) -> ProviderConnectionState {
+        switch state {
+        case .installedNoAuth, .authExpired, .needsKeychainAccess:
+            return geminiURL() != nil ? state : .notInstalled
+        default:
+            return state
+        }
     }
 
     // MARK: - Install steps
 
     private func installHomebrew() async {
+        let generation = flowGeneration
         activePhase = .installingInTerminal(name: "Homebrew")
         do {
             let events = try await runner.installHomebrew()
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress:
                     break
@@ -255,9 +354,12 @@ actor GeminiConnector: ProviderConnector {
                     Self.log.error("Homebrew install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyHomebrewFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Homebrew install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
@@ -265,16 +367,18 @@ actor GeminiConnector: ProviderConnector {
     }
 
     private func installNode() async {
-        guard let brewPath = SystemPrerequisiteDetector.homebrewPath() else {
+        guard let brewPath = brewURL() else {
             Self.log.error("brew not found — cannot install Node.js")
             activePhase = .none
             failedState = .missingPrerequisite("Homebrew")
             return
         }
+        let generation = flowGeneration
         activePhase = .installingDependency(name: "Node.js", progress: nil)
         do {
             let events = try await runner.installViaHomebrew(brewPath: brewPath, formula: "node", isCask: false)
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress(let p):
                     activePhase = .installingDependency(name: "Node.js", progress: p)
@@ -289,9 +393,12 @@ actor GeminiConnector: ProviderConnector {
                     Self.log.error("Node.js install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyBrewFormulaFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Node.js install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
@@ -299,16 +406,18 @@ actor GeminiConnector: ProviderConnector {
     }
 
     private func installCLI() async {
-        guard let npmPath = SystemPrerequisiteDetector.npmPath() else {
+        guard let npmPath = npmURL() else {
             Self.log.error("npm not found — cannot install Gemini CLI")
             activePhase = .none
             failedState = .missingPrerequisite("Node.js")
             return
         }
+        let generation = flowGeneration
         activePhase = .installingCLI(progress: nil)
         do {
             let events = try await runner.installNpmPackage(npmPath: npmPath, package: Self.npmPackage)
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress(let p):
                     activePhase = .installingCLI(progress: p)
@@ -316,19 +425,36 @@ actor GeminiConnector: ProviderConnector {
                     Self.log.debug("[npm] \(line)")
                 case .completed:
                     Self.log.info("Gemini CLI installed successfully")
+                    guard geminiURL() != nil else {
+                        activePhase = .none
+                        failedState = .missingPrerequisite("Gemini CLI")
+                        return
+                    }
                     await launchLogin()
                     return
                 case .failed(let reason):
                     Self.log.error("Gemini CLI install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyNpmFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Gemini CLI install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
         }
+    }
+
+    /// An install stream that stops without saying how it went would otherwise
+    /// leave the progress screen up until the stuck timer fires.
+    private func endedWithoutResult(_ generation: Int) {
+        guard generation == flowGeneration else { return }
+        Self.log.error("Install stream ended without a result")
+        activePhase = .none
+        failedState = .cliInstallFailed("")
     }
 
     // MARK: - Failure classification
@@ -382,73 +508,135 @@ actor GeminiConnector: ProviderConnector {
 
     // MARK: - Login pipeline
 
-    /// Resolves the gemini binary — checks system paths then the Tokenomics per-user npm prefix.
-    private func geminiBinaryURL() -> URL? {
-        let systemPaths = [
-            "/opt/homebrew/bin/gemini",
-            "/usr/local/bin/gemini",
-            "\(NSHomeDirectory())/.local/bin/gemini",
-        ]
-        let fm = FileManager.default
-        for path in systemPaths where fm.isExecutableFile(atPath: path) {
-            return URL(fileURLWithPath: path)
+    /// What to show while `gemini` is running, for the current phase.
+    private func signInStep() -> ConnectorStep {
+        switch activePhase {
+        case .awaitingUserConfirm(let message): return .awaitingUserConfirm(message: message)
+        case .awaitingOAuth(let code): return .awaitingOAuth(code: code)
+        default: return .startingSignIn
         }
-        return SystemPrerequisiteDetector.tokenomicsNpmBinPath("gemini")
     }
 
-    private func launchLogin() async {
-        guard let binary = geminiBinaryURL() else {
+    /// Non-nil once the sign-in has an outcome the user should see: connected, or a
+    /// Google account Gemini CLI no longer accepts (otherwise the screen would keep
+    /// waiting for a connection that can't happen).
+    private func finishedSignInStep() async -> ConnectorStep? {
+        let state = await provider.checkConnection()
+        switch state {
+        case .connected(let plan):
+            await stopLogin()
+            return .connected(plan: plan)
+        case .unavailable(let reason):
+            await stopLogin()
+            failedState = .unknown(reason)
+            return .failed(.unknown(reason))
+        default:
+            return nil
+        }
+    }
+
+    /// The sign-in ran the full interactive `gemini`, which otherwise keeps running
+    /// (and working in the background) until Tokenomics quits.
+    private func stopLogin() async {
+        launchGeneration += 1
+        activePhase = .none
+        pendingStdinWrite = nil
+        await runner.cancel()
+    }
+
+    /// Starts `gemini`, which begins Google's sign-in when it has no saved login.
+    ///
+    /// - Parameter answeringBrowserPrompt: True for "Reopen browser": the user has
+    ///   already said yes to opening the browser, so gemini's question is answered
+    ///   for them instead of being asked again.
+    private func launchLogin(answeringBrowserPrompt: Bool = false) async {
+        guard let binary = geminiURL() else {
             Self.log.error("gemini binary not found — cannot launch login")
             activePhase = .none
+            failedState = .prerequisiteNotFound("Gemini CLI")
             return
         }
 
         // "Reopen browser" relaunches: stop the previous gemini first so copies don't pile up.
-        await runner.cancel()
         launchGeneration += 1
         let generation = launchGeneration
+        pendingStdinWrite = nil
+        activePhase = .startingSignIn
+        await runner.cancel()
+        guard generation == launchGeneration else { return }
 
         // ~/.gemini/settings.json must declare an auth method or the CLI exits immediately.
-        ensureGeminiAuthSettings()
-
-        // Start in awaitingOAuth — we'll park in awaitingUserConfirm when we see
-        // gemini's [Y/n] prompt so the user explicitly approves opening their browser.
-        activePhase = .awaitingOAuth(code: nil)
+        prepareSignIn()
 
         do {
             let handle = try await runner.runCommand(executable: binary, args: [])
+            guard generation == launchGeneration else { return }
             pendingStdinWrite = handle.writeStdin
 
             for await event in handle.events {
+                guard generation == launchGeneration else { return }
                 switch event {
                 case .stdout(let line):
                     Self.log.debug("[gemini stdout] \(line)")
                     if line.contains(Self.geminiConfirmPromptMarker) {
-                        if case .awaitingUserConfirm = activePhase { break }
-                        activePhase = .awaitingUserConfirm(message: Self.confirmDisplayMessage)
+                        handleBrowserPrompt(answering: answeringBrowserPrompt, write: handle.writeStdin)
                     }
                 case .stderr(let line):
                     Self.log.debug("[gemini stderr] \(line)")
-                case .deviceCode:
-                    // Not expected for gemini — it opens the browser itself.
-                    break
+                case .deviceCode(let url, _):
+                    // gemini printed Google's sign-in link, which it opens itself:
+                    // the browser is on its way, so stop saying "Starting sign-in".
+                    // (Other links it prints, like help pages, don't count.)
+                    if url.host == "accounts.google.com", case .startingSignIn = activePhase {
+                        activePhase = .awaitingOAuth(code: nil)
+                    }
                 case .exited(let code):
                     Self.log.info("gemini exited with code \(code)")
-                    if generation == launchGeneration { pendingStdinWrite = nil }
-                    // Don't clear phase — let the polling loop detect oauth_creds.json.
+                    await handleLoginExit(generation: generation)
                 }
             }
         } catch {
+            guard generation == launchGeneration else { return }
             Self.log.error("gemini login error: \(error.localizedDescription)")
             activePhase = .none
             pendingStdinWrite = nil
+            failedState = .oauthFailed("Tokenomics couldn't start Gemini CLI. Try again.")
+        }
+    }
+
+    private func handleBrowserPrompt(answering: Bool, write: @Sendable (String) -> Void) {
+        if answering {
+            activePhase = .awaitingOAuth(code: nil)
+            write("y\n")
+        } else if case .startingSignIn = activePhase {
+            activePhase = .awaitingUserConfirm(message: Self.confirmDisplayMessage)
+        }
+    }
+
+    /// gemini keeps running after a successful sign-in, so an exit while we're
+    /// still waiting means the sign-in can't finish (no Node.js, a non-interactive
+    /// session, a Google error). Say so rather than waiting on a dead process.
+    private func handleLoginExit(generation: Int) async {
+        pendingStdinWrite = nil
+        let state = await provider.checkConnection()
+        guard generation == launchGeneration else { return }
+        switch state {
+        case .connected:
+            // The next poll reports it.
+            return
+        case .unavailable(let reason):
+            activePhase = .none
+            failedState = .unknown(reason)
+        default:
+            activePhase = .none
+            failedState = .oauthFailed("Gemini CLI stopped before sign-in finished.")
         }
     }
 
     /// Writes the minimum settings.json needed for `gemini` to attempt OAuth
     /// when launched without a TTY. Preserves any existing keys the user may
     /// already have set; only adds `security.auth.selectedType` if absent.
-    private func ensureGeminiAuthSettings() {
+    nonisolated static func ensureGeminiAuthSettings() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let dir = home.appendingPathComponent(".gemini")
         let file = dir.appendingPathComponent("settings.json")
