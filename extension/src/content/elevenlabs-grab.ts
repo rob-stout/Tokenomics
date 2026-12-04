@@ -141,4 +141,8 @@ try {
 // Initial grab + periodic refresh to catch token renewals.
 void grabAndSend();
 const timerId = window.setInterval(() => void grabAndSend(), POLL_INTERVAL_MS);
-window.addEventListener('pagehide', () => window.clearInterval(timerId), { once: true });
+// Only a page that is really going away stops the timer; one put in the
+// back/forward cache (persisted) keeps it, and it resumes on return.
+window.addEventListener('pagehide', (event: PageTransitionEvent) => {
+  if (!event.persisted) window.clearInterval(timerId);
+});

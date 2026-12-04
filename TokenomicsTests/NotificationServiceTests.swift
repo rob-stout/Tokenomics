@@ -1,22 +1,44 @@
 import XCTest
+import UserNotifications
 @testable import Tokenomics
+
+// MARK: - Fake center
+
+/// Records what the service would post, and reports permission as granted, so
+/// tests can count alerts without any real banner appearing.
+final class FakeNotificationCenter: NotificationCenterProtocol, @unchecked Sendable {
+    private let lock = NSLock()
+    private var added: [(identifier: String, title: String)] = []
+
+    var identifiers: [String] { lock.withLock { added.map(\.identifier) } }
+    var titles: [String] { lock.withLock { added.map(\.title) } }
+
+    func add(_ request: UNNotificationRequest) async throws {
+        let entry = (request.identifier, request.content.title)
+        lock.withLock { added.append(entry) }
+    }
+
+    func authorizationStatus() async -> UNAuthorizationStatus { .authorized }
+
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { true }
+}
 
 // MARK: - NotificationService Hysteresis Tests
 //
-// NotificationService is @MainActor — tests call evaluate() via MainActor.run.
-// We stub ProviderConnectionState as .connected so the guard doesn't short-circuit.
-// UserNotifications is NOT actually sent (the service guards on permission which
-// won't be granted in the test process sandbox).
+// Every service that could fire gets a FakeNotificationCenter, so the tests
+// count real `add` calls and never post a banner from the test host.
 
 @MainActor
 final class NotificationServiceTests: XCTestCase {
 
     // Tests write alert settings; put the real app's back afterwards.
     private var preserved: PreservedDefaults?
+    private var center = FakeNotificationCenter()
 
     override func setUp() async throws {
         try await super.setUp()
         preserved = PreservedDefaults(keys: PreservedDefaults.notificationKeys)
+        center = FakeNotificationCenter()
     }
 
     override func tearDown() async throws {
@@ -27,7 +49,11 @@ final class NotificationServiceTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private func makeSnapshot(utilization: Double, longWindow: Double? = nil) -> ProviderUsageSnapshot {
+    private func makeSnapshot(
+        utilization: Double,
+        longWindow: Double? = nil,
+        resetsAt: Date = Date().addingTimeInterval(3600)
+    ) -> ProviderUsageSnapshot {
         let longUsage: WindowUsage? = longWindow.map {
             WindowUsage(
                 label: "7-Day Window",
@@ -40,7 +66,7 @@ final class NotificationServiceTests: XCTestCase {
             shortWindow: WindowUsage(
                 label: "5-Hour Window",
                 utilization: utilization,
-                resetsAt: Date().addingTimeInterval(3600),
+                resetsAt: resetsAt,
                 windowDuration: 5 * 3600
             ),
             longWindow: longUsage,
@@ -55,160 +81,148 @@ final class NotificationServiceTests: XCTestCase {
         SettingsService.setNotificationConfig(config, for: .claude)
     }
 
+    private func makeService() -> NotificationService {
+        NotificationService(notificationCenter: center)
+    }
+
+    /// Evaluates each value in turn, then waits for the deliveries to land.
+    private func run(
+        _ service: NotificationService,
+        _ values: [Double],
+        provider: ProviderId = .claude,
+        resetsAt: Date = Date().addingTimeInterval(3600),
+        connection: ProviderConnectionState = .connected(plan: "Pro")
+    ) async {
+        for value in values {
+            service.evaluate(providerId: provider,
+                             snapshot: makeSnapshot(utilization: value, resetsAt: resetsAt),
+                             connection: connection)
+        }
+        await service.waitForDeliveries()
+    }
+
     // MARK: - Hysteresis: idle → alerted
 
-    /// At exactly the threshold, a notification fires and state moves to alerted.
-    func testHysteresis_atThreshold_transitions_idleToAlerted() {
+    /// At exactly the threshold one alert fires; staying above doesn't fire again.
+    func testHysteresis_atThreshold_transitions_idleToAlerted() async {
         writeNotificationConfig(threshold: 80)
         SettingsService.alertWindow = .short
-
-        let service = NotificationService()
-        // First evaluate at exactly 80% — should move to alerted
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 80),
-            connection: .connected(plan: "Pro")
-        )
-        // Second evaluate at 80% — must NOT fire again (still alerted)
-        // We can't directly inspect alertStates (private), so we verify indirectly:
-        // if hysteresis is broken, the evaluate call would attempt another notification.
-        // The test passes as long as the service doesn't crash or throw.
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 85),
-            connection: .connected(plan: "Pro")
-        )
-        // Passes if no crash — state machine integrity is a no-throw guarantee.
+        await run(makeService(), [80, 85])
+        XCTAssertEqual(center.identifiers, ["claude_short_alert"])
+        XCTAssertEqual(center.titles, ["Claude 5-Hour Window at 80%"])
     }
 
-    /// Below threshold → no transition (stays idle).
-    func testHysteresis_belowThreshold_staysIdle() {
+    /// Below threshold → nothing; the next crossing fires.
+    func testHysteresis_belowThreshold_staysIdle() async {
         writeNotificationConfig(threshold: 80)
         SettingsService.alertWindow = .short
-
-        let service = NotificationService()
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 79.9),
-            connection: .connected(plan: "Pro")
-        )
-        // Still idle. A subsequent evaluate at 90% SHOULD fire.
-        // Since we can't observe alertStates directly, this verifies no crash below threshold.
+        let service = makeService()
+        await run(service, [79.9])
+        XCTAssertTrue(center.identifiers.isEmpty)
+        await run(service, [90])
+        XCTAssertEqual(center.identifiers.count, 1)
     }
 
-    /// After alerted: must NOT re-arm until utilization drops 10% below threshold.
-    /// Threshold=80 → hysteresis floor=70. At 71%, still alerted. At 69%, re-armed.
-    func testHysteresis_noRearmAboveFloor() {
+    /// Threshold 80 → floor 70. Dropping to 71 doesn't re-arm, so 85 stays quiet.
+    func testHysteresis_noRearmAboveFloor() async {
         writeNotificationConfig(threshold: 80)
         SettingsService.alertWindow = .short
-
-        let service = NotificationService()
-
-        // Trigger alert
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 80),
-            connection: .connected(plan: "Pro")
-        )
-        // Drop to 71% — above hysteresis floor (70%), should stay alerted
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 71),
-            connection: .connected(plan: "Pro")
-        )
-        // Rise back to 85% — if incorrectly re-armed, this would fire a second notification.
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 85),
-            connection: .connected(plan: "Pro")
-        )
-        // Correct behavior: no second notification. No crash = pass.
+        await run(makeService(), [80, 71, 85])
+        XCTAssertEqual(center.identifiers.count, 1)
     }
 
-    /// Drop below hysteresis floor (threshold - 10%) → re-arms, allowing next alert.
-    func testHysteresis_belowFloor_rearmsForNextCrossing() {
+    /// Dropping below the floor re-arms, so the next crossing fires again.
+    func testHysteresis_belowFloor_rearmsForNextCrossing() async {
         writeNotificationConfig(threshold: 80)
         SettingsService.alertWindow = .short
+        await run(makeService(), [80, 69, 80])
+        XCTAssertEqual(center.identifiers.count, 2)
+    }
 
-        let service = NotificationService()
-
-        // Fire alert at 80%
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 80),
-            connection: .connected(plan: "Pro")
-        )
-        // Drop to 69% — below floor of 70%, re-arms
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 69),
-            connection: .connected(plan: "Pro")
-        )
-        // Climb back to 80% — should fire again because we re-armed
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 80),
-            connection: .connected(plan: "Pro")
-        )
-        // No crash = state machine completed the full idle→alerted→idle→alerted cycle.
+    /// Already warned, then hitting 100% says so once.
+    func testHysteresis_alertedThenLimit_firesLimitOnce() async {
+        writeNotificationConfig(threshold: 80)
+        SettingsService.alertWindow = .short
+        await run(makeService(), [80, 100, 100])
+        XCTAssertEqual(center.titles, ["Claude 5-Hour Window at 80%", "Claude 5-Hour Window at 100%"])
     }
 
     // MARK: - Disabled provider config
 
-    func testHysteresis_disabledConfig_noTransitions() {
+    func testHysteresis_disabledConfig_noTransitions() async {
         writeNotificationConfig(threshold: 80, isEnabled: false)
         SettingsService.alertWindow = .short
-
-        let service = NotificationService()
-        // Should be a no-op — disabled config short-circuits evaluate
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 95),
-            connection: .connected(plan: "Pro")
-        )
-        // No crash = pass
+        await run(makeService(), [95])
+        XCTAssertTrue(center.identifiers.isEmpty)
     }
 
     // MARK: - Disconnected provider
 
-    func testEvaluate_disconnectedProvider_isNoOp() {
+    func testEvaluate_disconnectedProvider_isNoOp() async {
         writeNotificationConfig(threshold: 80)
-        let service = NotificationService()
-        // authExpired is not isConnected — evaluate must bail early
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 100),
-            connection: .authExpired
-        )
-        // No crash = pass
+        await run(makeService(), [100], connection: .authExpired)
+        XCTAssertTrue(center.identifiers.isEmpty)
     }
 
     // MARK: - Per-provider isolation
 
-    /// Hysteresis state for one provider must not bleed into another provider's state.
-    func testHysteresis_perProviderIsolation() {
+    /// One provider's alert doesn't suppress another's.
+    func testHysteresis_perProviderIsolation() async {
         writeNotificationConfig(threshold: 80)
         SettingsService.setNotificationConfig(
             SettingsService.NotificationConfig(isEnabled: true, threshold: 80),
             for: .codex
         )
         SettingsService.alertWindow = .short
+        let service = makeService()
+        await run(service, [80])
+        await run(service, [80], provider: .codex)
+        XCTAssertEqual(center.identifiers, ["claude_short_alert", "codex_short_alert"])
+    }
 
-        let service = NotificationService()
+    // MARK: - Relaunch (B4)
 
-        // Alert on Claude
-        service.evaluate(
-            providerId: .claude,
-            snapshot: makeSnapshot(utilization: 80),
-            connection: .connected(plan: "Pro")
-        )
-        // Codex is still in idle state — should fire independently
-        service.evaluate(
-            providerId: .codex,
-            snapshot: makeSnapshot(utilization: 80),
-            connection: .connected(plan: "Free")
-        )
-        // No crash = providers tracked independently
+    /// A relaunch (new service) while usage stays above the threshold doesn't repeat the alert.
+    func testAlert_notRepeatedAfterRelaunch() async {
+        writeNotificationConfig(threshold: 80)
+        SettingsService.alertWindow = .short
+        let resetsAt = Date().addingTimeInterval(3600)
+        await run(makeService(), [85], resetsAt: resetsAt)
+        await run(makeService(), [85], resetsAt: resetsAt)
+        XCTAssertEqual(center.identifiers.count, 1)
+    }
+
+    /// The window reset while the app was quit and usage is above the threshold
+    /// in the new window: that's a new alert.
+    func testAlert_firesAgainInNewWindowAfterRelaunch() async {
+        writeNotificationConfig(threshold: 80)
+        SettingsService.alertWindow = .short
+        await run(makeService(), [85], resetsAt: Date().addingTimeInterval(-60))
+        await run(makeService(), [85], resetsAt: Date().addingTimeInterval(5 * 3600))
+        XCTAssertEqual(center.identifiers.count, 2)
+    }
+
+    /// A source that keeps reporting a reset time already in the past (no new
+    /// window yet) must not re-fire on every poll.
+    func testAlert_pastResetTimeRepeated_doesNotRefire() async {
+        writeNotificationConfig(threshold: 80)
+        SettingsService.alertWindow = .short
+        let past = Date().addingTimeInterval(-60)
+        let service = makeService()
+        await run(service, [85, 85], resetsAt: past)
+        await run(makeService(), [85], resetsAt: past)
+        XCTAssertEqual(center.identifiers.count, 1)
+    }
+
+    /// A rolling window whose reset time creeps forward each poll is the same window.
+    func testAlert_rollingResetTime_doesNotRefire() async {
+        writeNotificationConfig(threshold: 80)
+        SettingsService.alertWindow = .short
+        let service = makeService()
+        await run(service, [85], resetsAt: Date().addingTimeInterval(3600))
+        await run(service, [86], resetsAt: Date().addingTimeInterval(3660))
+        await run(makeService(), [87], resetsAt: Date().addingTimeInterval(3720))
+        XCTAssertEqual(center.identifiers.count, 1)
     }
 
     // MARK: - Reset celebration
@@ -305,6 +319,29 @@ final class NotificationServiceTests: XCTestCase {
         })
         XCTAssertEqual(four.title,
                        "\(ProviderId.claude.poolLabel), \(ProviderId.codex.poolLabel) + 2 more are ready again")
+    }
+
+    /// B9: with this provider's alerts switched off, a reset after exhaustion
+    /// queues no celebration screen and posts no banner.
+    func testCelebration_skippedWhenAlertsOff() async {
+        AppDefaults.store.removeObject(forKey: "exhaustedWindows")
+        AppDefaults.store.removeObject(forKey: NotificationService.pendingCelebrationKey)
+        writeNotificationConfig(threshold: 90, isEnabled: false)
+        let service = makeService()
+        await run(service, [95, 10])
+        XCTAssertNil(service.consumePendingCelebration())
+        XCTAssertTrue(center.identifiers.isEmpty)
+    }
+
+    /// With alerts on, the reset posts the "ready again" banner too.
+    func testCelebration_postsResetBannerWhenAlertsOn() async {
+        AppDefaults.store.removeObject(forKey: "exhaustedWindows")
+        writeNotificationConfig(threshold: 90)
+        SettingsService.alertWindow = .short
+        let service = makeService()
+        await run(service, [95, 10])
+        XCTAssertNotNil(service.consumePendingCelebration())
+        XCTAssertEqual(center.identifiers, ["claude_short_alert", "claude_reset"])
     }
 
     // MARK: - Alert body

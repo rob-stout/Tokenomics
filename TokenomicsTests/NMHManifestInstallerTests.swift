@@ -212,3 +212,61 @@ enum NMHManifestInstallerTestShim {
         return (try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])) ?? Data()
     }
 }
+
+// MARK: - Extra Chromium channels (C7)
+
+final class NMHChannelManifestTests: XCTestCase {
+
+    private var tempAppSupport: URL!
+
+    override func setUp() {
+        super.setUp()
+        tempAppSupport = FileManager.default.temporaryDirectory
+            .appendingPathComponent("NMHChannelTests-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: tempAppSupport, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: tempAppSupport)
+        super.tearDown()
+    }
+
+    func testChannelPaths() {
+        let paths = NMHManifestInstaller.channelManifestURLs(appSupportURL: tempAppSupport)
+            .map { $0.url.path.replacingOccurrences(of: tempAppSupport.path + "/", with: "") }
+        let host = NMHManifestInstaller.manifestFileName
+        for expected in ["Chromium", "Google/Chrome Dev", "Microsoft Edge Beta", "Microsoft Edge Dev",
+                         "Microsoft Edge Canary", "BraveSoftware/Brave-Browser-Beta",
+                         "BraveSoftware/Brave-Browser-Nightly", "Arc/User Data"] {
+            XCTAssertTrue(paths.contains("\(expected)/NativeMessagingHosts/\(host)"), expected)
+        }
+    }
+
+    /// Channels are written only for browsers that are installed; no folder is
+    /// created for the rest. The main eight keep being pre-created as before.
+    func testChannelManifestWrittenOnlyWhenBrowserInstalled() throws {
+        let chromium = tempAppSupport.appendingPathComponent("Chromium")
+        try FileManager.default.createDirectory(at: chromium, withIntermediateDirectories: true)
+
+        let result = NMHManifestInstaller.install(appSupportURL: tempAppSupport, bridgePath: "/Applications/Tokenomics.app/Contents/Helpers/TokenomicsBridge")
+
+        XCTAssertEqual(result.written, 9, "8 main browsers + Chromium")
+        XCTAssertEqual(result.skipped, 7, "The other channels aren't installed")
+        XCTAssertEqual(result.failed, 0)
+        XCTAssertTrue(FileManager.default.fileExists(
+            atPath: chromium.appendingPathComponent("NativeMessagingHosts/\(NMHManifestInstaller.manifestFileName)").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempAppSupport.appendingPathComponent("Microsoft Edge Beta").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: tempAppSupport.appendingPathComponent("Arc/User Data").path))
+    }
+
+    func testRemoveAllAlsoRemovesChannelManifests() throws {
+        let chromium = tempAppSupport.appendingPathComponent("Chromium")
+        try FileManager.default.createDirectory(at: chromium, withIntermediateDirectories: true)
+        _ = NMHManifestInstaller.install(appSupportURL: tempAppSupport, bridgePath: "/x/TokenomicsBridge")
+
+        NMHManifestInstaller.removeAll(appSupportURL: tempAppSupport)
+
+        XCTAssertFalse(FileManager.default.fileExists(
+            atPath: chromium.appendingPathComponent("NativeMessagingHosts/\(NMHManifestInstaller.manifestFileName)").path))
+    }
+}

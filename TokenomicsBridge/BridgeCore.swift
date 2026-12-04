@@ -13,6 +13,24 @@ struct ExtSideState: Codable, Sendable {
     var providerVisibility: [String: ProviderVisibilitySetting]
     /// Tab order from the extension; newest `lastChangedAt` wins.
     var providerOrder: ProviderOrderSetting? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case updatedAt, snapshots, providerVisibility, providerOrder
+    }
+}
+
+extension ExtSideState {
+    /// Snapshots are decoded one by one. The Safari handler (App Store app) and the
+    /// menu-bar app ship on separate schedules but read each other's files, so one
+    /// snapshot one side can't read must not hide every other pool.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        snapshots = try container.decode([String: LossyElement<BridgeSnapshot>].self, forKey: .snapshots)
+            .compactMapValues(\.value)
+        providerVisibility = try container.decode([String: ProviderVisibilitySetting].self, forKey: .providerVisibility)
+        providerOrder = try container.decodeIfPresent(ProviderOrderSetting.self, forKey: .providerOrder)
+    }
 }
 
 /// State written by the Mac app and read by the bridge to compose responses.
@@ -29,6 +47,42 @@ struct MacSideState: Codable, Sendable {
     var pendingCommands: [BridgeCommand]
     /// The Mac's tab order. Optional: files written by older builds lack it.
     var providerOrder: ProviderOrderSetting? = nil
+    /// Rewritten about once a minute while the menu-bar app runs (`updatedAt` only moves
+    /// when data changes), so a host can tell a running app from a file left behind by
+    /// one that quit or was deleted. Optional: files written by older builds lack it.
+    var heartbeatAt: Date? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case updatedAt, macAppVersion, nativeSnapshots, providerVisibility, pendingCommands, providerOrder, heartbeatAt
+    }
+}
+
+extension MacSideState {
+    /// Native snapshots are decoded one by one, for the same cross-version reason as
+    /// `ExtSideState`.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        updatedAt = try container.decode(Date.self, forKey: .updatedAt)
+        macAppVersion = try container.decode(String.self, forKey: .macAppVersion)
+        nativeSnapshots = try container.decode([String: LossyElement<BridgeSnapshot>].self, forKey: .nativeSnapshots)
+            .compactMapValues(\.value)
+        providerVisibility = try container.decode([String: ProviderVisibilitySetting].self, forKey: .providerVisibility)
+        pendingCommands = try container.decode([BridgeCommand].self, forKey: .pendingCommands)
+        providerOrder = try container.decodeIfPresent(ProviderOrderSetting.self, forKey: .providerOrder)
+        heartbeatAt = try container.decodeIfPresent(Date.self, forKey: .heartbeatAt)
+    }
+
+    /// How old the heartbeat may get before the menu-bar app counts as not running.
+    /// Five beats of slack, because a menu-bar agent's timers can be stretched by
+    /// App Nap and a false "not running" would hide live Mac numbers.
+    static let heartbeatStaleAfter: TimeInterval = 5 * 60
+
+    /// Whether the menu-bar app that writes this file is running. Nil when the file
+    /// predates heartbeats, so a newer reader can't tell.
+    func isMacAppRunning(at now: Date) -> Bool? {
+        guard let heartbeatAt else { return nil }
+        return now.timeIntervalSince(heartbeatAt) < Self.heartbeatStaleAfter
+    }
 }
 
 // MARK: - BridgeFraming
@@ -115,11 +169,14 @@ enum BridgeMerger {
         request: BridgeRequest,
         now: Date = Date()
     ) -> ExtSideState {
-        var snapshots = existing?.snapshots ?? [:]
+        // "Stop reading and delete my data" in the extension: forget what this source
+        // bridged, and ignore any reading that rode along on the same message.
+        let clearing = request.wantsWebSnapshotsCleared
+        var snapshots = clearing ? [:] : (existing?.snapshots ?? [:])
         var providerVisibility = existing?.providerVisibility ?? [:]
 
         // Merge snapshots: later capturedAt wins per provider key.
-        for incoming in request.snapshots {
+        for incoming in clearing ? [] : request.snapshots {
             let key = incoming.provider
             if let current = snapshots[key] {
                 if incoming.capturedAt > current.capturedAt {
@@ -198,7 +255,11 @@ enum BridgeResponseComposer {
         macAppVersion: String,
         now: Date = Date()
     ) -> BridgeResponse {
-        let nativeSnapshots = macSide.map { Array($0.nativeSnapshots.values) } ?? []
+        // No mac-side.json means no menu-bar app has ever run on this account.
+        let macAppRunning: Bool? = macSide.map { $0.isMacAppRunning(at: now) } ?? false
+        // A quit (or deleted) Mac app leaves its last numbers on disk. Serving them would
+        // show frozen native usage as current, so send none until it's back.
+        let nativeSnapshots = macAppRunning == false ? [] : (macSide.map { Array($0.nativeSnapshots.values) } ?? [])
         // Only recent commands: undated ones (older apps) and stale ones are never re-sent.
         let commands = (macSide?.pendingCommands ?? []).filter { $0.isCurrent(at: now) }
         let mergedVisibility = mergeVisibility(
@@ -218,7 +279,8 @@ enum BridgeResponseComposer {
             nativeSnapshots: nativeSnapshots,
             settings: settings,
             commands: commands,
-            error: nil
+            error: nil,
+            macAppRunning: macAppRunning
         )
     }
 
@@ -240,6 +302,52 @@ enum BridgeResponseComposer {
             }
         }
         return merged
+    }
+}
+
+// MARK: - BridgeRequestDecoder
+
+/// Turns a raw request into a `BridgeRequest`, shared by the Chromium host and the
+/// Safari handler so both accept and reject exactly the same messages.
+enum BridgeRequestDecoder {
+
+    /// The request schema this build was written against.
+    static let supportedSchemaVersion = 1
+
+    enum Failure: Error, Equatable {
+        /// A newer extension sent something this Mac app can't read.
+        case unsupportedSchema(Int)
+        case undecodable(String)
+
+        /// The `error` text sent back in the `ok:false` reply.
+        var message: String {
+            switch self {
+            case .unsupportedSchema(let version):
+                return "unsupported schemaVersion \(version): this Tokenomics understands up to \(BridgeRequestDecoder.supportedSchemaVersion), update the Mac app"
+            case .undecodable(let detail):
+                return "decode failed: \(detail)"
+            }
+        }
+    }
+
+    /// Decodes first and judges the version second. Extensions auto-update within hours
+    /// while the Mac app updates when its user says so, so a newer `schemaVersion` whose
+    /// message still decodes (new fields are optional and ignored here) is accepted.
+    /// Only a newer message that doesn't decode is refused, with a reason that says so.
+    static func decode(_ data: Data) -> Result<BridgeRequest, Failure> {
+        do {
+            return .success(try JSONDecoder.bridge.decode(BridgeRequest.self, from: data))
+        } catch {
+            if let version = (try? JSONDecoder().decode(SchemaVersionProbe.self, from: data))?.schemaVersion,
+               version > supportedSchemaVersion {
+                return .failure(.unsupportedSchema(version))
+            }
+            return .failure(.undecodable("\(error)"))
+        }
+    }
+
+    private struct SchemaVersionProbe: Decodable {
+        let schemaVersion: Int
     }
 }
 

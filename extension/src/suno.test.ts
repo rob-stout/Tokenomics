@@ -183,3 +183,15 @@ test('live 2026-11-30, Free: monthly_usage stays 0 but credits left drop 100 →
   assert.equal(snap.shortWindow.utilization, 10);
   assert.equal(snap.shortWindow.sublabelOverride, '90 credits left');
 });
+
+// ── X3-1: billing without credit numbers is dropped, never 0% ──
+
+import { hasBillingNumbers } from './suno';
+
+test('X3-1: billing with no credit numbers is not a reading', () => {
+  assert.equal(hasBillingNumbers(pickBilling({})), false);
+  assert.equal(hasBillingNumbers(pickBilling({ error: 'renamed', is_active: true })), false);
+  assert.equal(hasBillingNumbers(pickBilling({ total_credits_left: 90 })), true);
+  assert.equal(hasBillingNumbers(pickBilling({ monthly_limit: 2500 })), true);
+  assert.equal(hasBillingNumbers(pickBilling(REAL)), true);
+});

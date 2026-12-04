@@ -361,3 +361,16 @@ test('resolvePlanInfo: stale cache + failed lookup keeps the last known value', 
   const got = await resolvePlanInfo(stale, Date.now(), async () => null);
   assert.equal(got?.value.planLabel, 'SuperGrok');
 });
+
+// ── X3-1: a 200 without the quota is "couldn't read", never 0% ──
+
+test('X3-1: rate-limits 200 with {} or totalQueries 0 throws ShapeError', async () => {
+  for (const json of [{}, { windowSizeSeconds: 86400, remainingQueries: 0, totalQueries: 0 }, { error: 'renamed' }]) {
+    const stub = stubGrokFetch({ [SUBS]: { status: 401 }, [LIMITS]: { json } });
+    try {
+      await assert.rejects(fetchGrokUsage(null), (e: unknown) => e instanceof Error && e.name === 'ShapeError');
+    } finally {
+      stub.restore();
+    }
+  }
+});

@@ -31,7 +31,8 @@ export type ExtensionMessage =
   | { kind: 'SUNO_BILLING'; billing: SunoBilling };
 
 export type ExtensionResponse =
-  | { kind: 'REFRESH_COMPLETE' }
+  /** `failed`: providers whose read failed (error, unexpected answer, rate limit). */
+  | { kind: 'REFRESH_COMPLETE'; failed?: string[] }
   | { kind: 'REFRESH_FAILED'; error: string }
   | { kind: 'REFRESH_BACKOFF'; until: number }
   | { kind: 'API_KEY_RESULT'; ok: true }

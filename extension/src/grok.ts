@@ -23,6 +23,7 @@
  * resetsAt as now + windowSizeSeconds, which gives the UI a sensible countdown.
  */
 
+import { isRecord, ShapeError } from './shape-error';
 import { isFresh, type CachedValue, type ProviderUsageSnapshot, type WindowUsage } from './snapshot';
 
 const RATE_LIMITS_URL = 'https://grok.com/rest/rate-limits';
@@ -303,7 +304,10 @@ async function fetchRateLimits(): Promise<RateLimitsResponse> {
   if (res.status === 429) throw new RateLimitError();
   if (!res.ok) throw new Error(`grok rate-limits fetch failed: ${res.status}`);
 
-  return (await res.json()) as RateLimitsResponse;
+  const raw: unknown = await res.json();
+  // A quota of 0 queries is no reading at all; mapping it would show "0 of 0 left · 0%".
+  if (!isRecord(raw) || !(num(raw.totalQueries) > 0)) throw new ShapeError('grok', 'no totalQueries');
+  return raw as RateLimitsResponse;
 }
 
 // ── Public API ────────────────────────────────────────────────

@@ -9,6 +9,16 @@ enum LaunchAtLoginService {
         SMAppService.mainApp.status == .enabled
     }
 
+    /// Registered, but waiting for the user to allow it in System Settings →
+    /// General → Login Items (e.g. after they switched it off there).
+    static var needsApproval: Bool {
+        SMAppService.mainApp.status == .requiresApproval
+    }
+
+    static func openLoginItemsSettings() {
+        SMAppService.openSystemSettingsLoginItems()
+    }
+
     /// Registers or unregisters the app as a login item.
     /// Errors are non-fatal: if registration fails the toggle stays consistent
     /// because `isEnabled` re-reads the live SMAppService status.

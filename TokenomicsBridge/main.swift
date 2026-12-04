@@ -112,20 +112,25 @@ guard let bodyBytes = readBytes(declaredLength) else {
     exitWithError("unexpected EOF reading message body (expected \(declaredLength) bytes)", code: 1)
 }
 
-// Step 4 — Decode the request.
+// Step 4 — Decode the request (Step 5, the schema check, is part of decoding: a newer
+// schemaVersion is accepted when the message still decodes).
 let request: BridgeRequest
-do {
-    request = try JSONDecoder.bridge.decode(BridgeRequest.self, from: bodyBytes)
-} catch {
-    exitWithError("decode failed: \(error)", code: 1)
+switch BridgeRequestDecoder.decode(bodyBytes) {
+case .success(let decoded):
+    request = decoded
+case .failure(let failure):
+    exitWithError(failure.message, code: 1)
 }
 
 bridgeLog("request from extensionId=\(request.extensionId) schemaVersion=\(request.schemaVersion) snapshots=\(request.snapshots.count)")
-
-// Step 5 — Validate schema version.
-let supportedSchemaVersion = 1
-guard request.schemaVersion <= supportedSchemaVersion else {
-    exitWithError("unsupported schemaVersion \(request.schemaVersion)", code: 1)
+if request.schemaVersion > BridgeRequestDecoder.supportedSchemaVersion {
+    bridgeLog("WARNING: newer schemaVersion \(request.schemaVersion) accepted; fields this build doesn't know are ignored")
+}
+for dropped in request.droppedSnapshots {
+    bridgeLog("WARNING: dropped a snapshot that couldn't be decoded: \(dropped)")
+}
+if request.wantsWebSnapshotsCleared {
+    bridgeLog("extension asked to clear its web snapshots")
 }
 
 // Step 6 — Resolve the shared bridge directory.

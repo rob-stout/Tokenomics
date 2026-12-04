@@ -33,8 +33,8 @@ final class PreservedDefaults {
     }
 
     /// Keys notification tests write: per-provider alert config, which window
-    /// alerts, and the reset-celebration bookkeeping.
+    /// alerts, the reset-celebration bookkeeping and the persisted alert states.
     static let notificationKeys: [String] =
         ProviderId.allCases.map { "notificationConfig_\($0.rawValue)" }
-        + ["alertWindow", "exhaustedWindows", "pendingResetCelebrations"]
+        + ["alertWindow", "exhaustedWindows", "pendingResetCelebrations", "notificationAlertStates"]
 }

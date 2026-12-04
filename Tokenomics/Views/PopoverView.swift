@@ -7,6 +7,9 @@ struct PopoverView: View {
     var updaterService: UpdaterService
 
     @State private var launchAtLogin = LaunchAtLoginService.isEnabled
+    /// Set while the toggle is moved to match the system, so that move isn't
+    /// taken as the user asking to register or unregister.
+    @State private var isSyncingLaunchAtLogin = false
     @State private var groupByCompany = FeatureFlags.brandAggregation
     @State private var isRequestingKeychainAccess = false
     /// Set only after an attempt in this view session fails, so the note never
@@ -92,7 +95,10 @@ struct PopoverView: View {
         .background {
             // Hidden buttons to register keyboard shortcuts within the popover
             VStack {
-                Button("") { viewModel.refresh() }
+                Button("") {
+                    // Unlike the footer button, ⌘R repeats when held; throttle it.
+                    if RefreshThrottle.accept() { viewModel.refresh() }
+                }
                     .keyboardShortcut("r", modifiers: .command)
                 Button("") { NSApplication.shared.terminate(nil) }
                     .keyboardShortcut("q", modifiers: .command)
@@ -137,6 +143,11 @@ struct PopoverView: View {
                 guard resetCelebration == celebration else { return }
                 withAnimation(.easeOut(duration: 0.6)) { resetCelebration = nil }
             }
+        }
+        // Keep the tab highlight on a brand that still exists after visibility changes.
+        .onChange(of: viewModel.enabledBrands) { _, enabled in
+            guard let selectedBrand, !enabled.contains(selectedBrand) else { return }
+            self.selectedBrand = enabled.first
         }
         // Reset to home view when popover closes
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
@@ -185,7 +196,10 @@ struct PopoverView: View {
         SyncFooterView(
             lastSynced: viewModel.lastSynced,
             isLoading: viewModel.isLoading,
-            onRefresh: { viewModel.refresh() },
+            onRefresh: {
+                RefreshThrottle.noteRefresh()
+                viewModel.refresh()
+            },
             onSettings: { viewModel.showSettings = true },
             showDisplayMode: viewModel.installedProviders.count > 1,
             updateAvailable: updaterService.updateAvailable,
@@ -225,7 +239,7 @@ struct PopoverView: View {
         if showsLoginInsteadOfContent {
             LoginView(viewModel: viewModel)
         } else {
-            let activeBrand = selectedBrand ?? brands.first
+            let activeBrand = Self.activeBrand(selected: selectedBrand, enabled: brands)
             if let brand = activeBrand {
                 brandBody(for: brand)
                     // Key on the brand so SwiftUI resets animation state on tab switch
@@ -240,6 +254,25 @@ struct PopoverView: View {
                 LoginView(viewModel: viewModel)
             }
         }
+    }
+
+    /// Moves the Launch at Login toggle to the system's state without that
+    /// move registering or unregistering anything. Before, writing `false`
+    /// back after a register that needed approval re-fired the toggle's
+    /// onChange and unregistered the app.
+    private func syncLaunchAtLoginToggle() {
+        let actual = LaunchAtLoginService.isEnabled
+        guard actual != launchAtLogin else { return }
+        isSyncingLaunchAtLogin = true
+        launchAtLogin = actual
+    }
+
+    /// The brand whose body shows. A selection that's no longer enabled (its
+    /// tools were just hidden) falls back to the first brand rather than
+    /// showing "Connect a provider" with no tab highlighted.
+    static func activeBrand(selected: BrandId?, enabled: [BrandId]) -> BrandId? {
+        if let selected, enabled.contains(selected) { return selected }
+        return enabled.first
     }
 
     /// Stacked pool sections for the given brand.
@@ -360,7 +393,7 @@ struct PopoverView: View {
     /// plan picker the badge opens (nil = non-tappable).
     private var activePlanLabel: (label: String, tapProvider: ProviderId?)? {
         if FeatureFlags.brandAggregation {
-            let brand = selectedBrand ?? viewModel.enabledBrands.first
+            let brand = Self.activeBrand(selected: selectedBrand, enabled: viewModel.enabledBrands)
             guard let brand else { return nil }
             let pairs = viewModel.poolPairs(for: brand)
             // Multi-pool: pills live inline in the per-pool section headers.
@@ -912,7 +945,9 @@ struct PopoverView: View {
                         .labelsHidden()
                         .onChange(of: groupByCompany) { _, newValue in
                             FeatureFlags.brandAggregation = newValue
-                            viewModel.refresh() // redraw tabs, menu bar and widgets in the new layout
+                            // The popover redraws from this state change; widgets need
+                            // the new layout written. Nothing needs fetching.
+                            viewModel.groupingDidChange()
                         }
                 }
 
@@ -924,8 +959,17 @@ struct PopoverView: View {
                         .controlSize(.mini)
                         .labelsHidden()
                         .onChange(of: launchAtLogin) { _, newValue in
+                            if isSyncingLaunchAtLogin {
+                                isSyncingLaunchAtLogin = false
+                                return
+                            }
                             LaunchAtLoginService.setEnabled(newValue)
-                            launchAtLogin = LaunchAtLoginService.isEnabled
+                            // macOS can hold a login item until it's approved in
+                            // System Settings; take the user there.
+                            if newValue, LaunchAtLoginService.needsApproval {
+                                LaunchAtLoginService.openLoginItemsSettings()
+                            }
+                            syncLaunchAtLoginToggle()
                         }
                 }
 
@@ -1089,6 +1133,9 @@ struct PopoverView: View {
             // persists in UserDefaults regardless of whether the section is
             // shown on the next open.
             betaFeaturesVisible = NSEvent.modifierFlags.contains(.option)
+            // The popover lives for the whole session; the setting may have
+            // changed in System Settings since it was built.
+            syncLaunchAtLoginToggle()
             brandAggregationFlag = FeatureFlags.brandAggregation
         }
     }

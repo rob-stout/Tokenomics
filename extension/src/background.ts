@@ -1,5 +1,6 @@
 import browser from 'webextension-polyfill';
 import {
+  AuthError as ChatGPTAuthError,
   deriveSnapshot,
   detectChatGPTPlan,
   fetchExactChatGPTReading,
@@ -15,12 +16,13 @@ import { AuthError as UdioAuthError, fetchUdioUsage, type MonthlyPool, RateLimit
 import { AuthError as PxAuthError, fetchPerplexityUsage, RateLimitError as PxRateLimitError, type PerplexityPlan } from './perplexity';
 import { AuthError as LeoAuthError, fetchLeonardoSessionCredentials, fetchLeonardoUsage, fetchLeonardoUsageWithApiKey, RateLimitError as LeoRateLimitError } from './leonardo';
 import { applyRenewal, trackRenewal } from './renewal';
+import { skipForBackoff, type PollTrigger } from './poll-gate';
 
 // Daily free top-ups that must not be mistaken for the monthly refill (see renewal.ts).
 const SUNO_DAILY_CREDITS = 50;
 const LEONARDO_DAILY_TOKENS = 150;
 
-import { mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
+import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import type { ProviderUsageSnapshot } from './snapshot';
 import { sendBridgeBatch, scheduleBridgeSend, registerRefreshWebProvidersHandler } from './bridge';
@@ -42,6 +44,9 @@ import {
   setChatGPTPlanAuto,
   setChatGPTPlanOverride,
   setChatGPTSnapshot,
+  setChatGPTAuth,
+  getSignedOutProviders,
+  AUTH_STORAGE_KEYS,
   setClaudeAuth,
   setClaudeSnapshot,
   setGeminiConsumerSnapshot,
@@ -55,6 +60,8 @@ import {
   setElevenLabsSnapshot,
   getElevenLabsFirebaseToken,
   setElevenLabsFirebaseToken,
+  clearElevenLabsFirebaseToken,
+  clearLeonardoCredentials,
   getGrokBackoff,
   getGrokSnapshot,
   setGrokAuth,
@@ -88,8 +95,12 @@ import {
   setUdioSnapshot,
   setLeonardoCredentials,
   hasConsent,
+  setProviderData,
 } from './storage';
+import { isConsentGranted } from './consent-state';
 import type { ProviderId } from './types';
+import type { ProviderVisibilitySetting } from './bridge-types';
+import { pickBadgeValue } from './badge';
 
 const CLAUDE_ALARM = 'claude-poll';
 const MIDJOURNEY_ALARM = 'midjourney-poll';
@@ -175,12 +186,32 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
   else if (alarm.name === UDIO_ALARM) void pollUdio('alarm');
   else if (alarm.name === PLAN_REDETECT_ALARM) void redetectChatGPTPlan('alarm');
   else if (alarm.name === CHATGPT_ALARM) void recomputeChatGPTSnapshot();
-  else if (alarm.name === BRIDGE_HEARTBEAT_ALARM) void sendBridgeBatch('heartbeat').catch(() => undefined);
+  else if (alarm.name === BRIDGE_HEARTBEAT_ALARM) {
+    void sendBridgeBatch('heartbeat').catch(() => undefined);
+    // A window can reset with no new reading (Gemini/Suno read only while their
+    // tab is open); re-evaluating each minute drops it from the badge.
+    void updateBadge();
+  }
 });
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if ('pinnedProvider' in changes) void updateBadge();
+  // "Stop reading and delete my data" clears storage: drop the badge and tell the
+  // Mac to forget what this browser bridged (older Mac apps ignore the request).
+  if ('consent' in changes && !isConsentGranted(changes['consent']?.newValue)) {
+    void clearBadge();
+    void sendBridgeBatch('revoke').catch(() => undefined);
+    return;
+  }
+  // Visibility also arrives from the Mac through the bridge; a sign-in state
+  // flip changes what the badge may count.
+  if (
+    'pinnedProvider' in changes ||
+    'providerVisibility' in changes ||
+    AUTH_STORAGE_KEYS.some((key) => key in changes)
+  ) {
+    void updateBadge();
+  }
   if ('chatgptPlanOverride' in changes || 'chatgptPlanAuto' in changes) {
     void recomputeChatGPTSnapshot();
   }
@@ -221,6 +252,10 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'SUNO_BILLING') {
       // Billing numbers were fetched inside the suno.com page (no token reaches
       // us). The API sends no reset date, so learn it from the refill.
+      if (!hasSunoBillingNumbers(msg.billing)) {
+        console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
+        return { kind: 'ACK' };
+      }
       const now = Date.now();
       const poll = sunoRenewalPoll(msg.billing, now);
       let snapshot = mapSunoSnapshot(msg.billing, now);
@@ -238,14 +273,14 @@ browser.runtime.onMessage.addListener(
 
     if (msg.kind === 'SITE_ACTIVITY') {
       // The content script already waited (5 s / 30 s / 90 s after the send), so
-      // refresh now. 'manual' skips backoff like the refresh button does.
+      // refresh now — unless the site is rate-limiting us ('activity' respects backoff).
       const refresh: Record<string, () => Promise<unknown>> = {
         chatgpt: () => recomputeChatGPTSnapshot(),
-        claude: () => pollClaude('manual'),
-        grok: () => pollGrok('manual'),
-        perplexity: () => pollPerplexity('manual'),
-        midjourney: () => pollMidjourney('manual'),
-        udio: () => pollUdio('manual'),
+        claude: () => pollClaude('activity'),
+        grok: () => pollGrok('activity'),
+        perplexity: () => pollPerplexity('activity'),
+        midjourney: () => pollMidjourney('activity'),
+        udio: () => pollUdio('activity'),
       };
       void refresh[msg.provider]?.().catch(() => undefined);
       return { kind: 'ACK' };
@@ -320,24 +355,27 @@ browser.runtime.onMessage.addListener(
         // All seven pollable web providers are backed off — surface the soonest expiry.
         return { kind: 'REFRESH_BACKOFF', until: Math.min(...activeBackoffs) };
       }
-      try {
-        await Promise.all([
-          pollClaude('manual'),
-          pollMidjourney('manual'),
-          pollElevenLabs('manual'),
-          pollGrok('manual'),
-          pollPerplexity('manual'),
-          pollLeonardo('manual'),
-          pollUdio('manual'),
-          redetectChatGPTPlan('manual'),
-        ]);
-        await recomputeChatGPTSnapshot();
-        // geminiConsumer is content-script-driven — no manual re-fetch here.
-        // leonardo re-fetches from cached creds (skips silently if none yet).
-        return { kind: 'REFRESH_COMPLETE' };
-      } catch (err) {
-        return { kind: 'REFRESH_FAILED', error: String(err) };
-      }
+      // allSettled: one failing reader must not end the refresh (and stop the
+      // spinner) while the others are still running, and the popup needs to
+      // know which ones failed.
+      const readers: [ProviderId, () => Promise<void>][] = [
+        ['claude', () => pollClaude('manual')],
+        ['midjourney', () => pollMidjourney('manual')],
+        ['elevenlabs', () => pollElevenLabs('manual')],
+        ['grok', () => pollGrok('manual')],
+        ['perplexity', () => pollPerplexity('manual')],
+        ['leonardo', () => pollLeonardo('manual')],
+        ['udio', () => pollUdio('manual')],
+        ['chatgpt', async () => {
+          await redetectChatGPTPlan('manual');
+          await recomputeChatGPTSnapshot();
+        }],
+      ];
+      const results = await Promise.allSettled(readers.map(([, read]) => read()));
+      const failed = readers.filter((_, i) => results[i]?.status === 'rejected').map(([id]) => id);
+      // geminiConsumer and suno are content-script-driven — no manual re-fetch here.
+      // leonardo re-fetches from cached creds (skips silently if none yet).
+      return { kind: 'REFRESH_COMPLETE', ...(failed.length > 0 ? { failed } : {}) };
     }
 
     return undefined;
@@ -361,10 +399,13 @@ async function scheduleAlarms(): Promise<void> {
 
 // ── Claude poll ─────────────────────────────────────────────
 
-export async function pollClaude(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollClaude(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping claude ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping claude ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -403,10 +444,13 @@ function nextBackoff(prev: { nextDelayMs: number } | null) {
 
 // ── Midjourney poll ─────────────────────────────────────────
 
-export async function pollMidjourney(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollMidjourney(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getMidjourneyBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping midjourney ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping midjourney ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -445,10 +489,13 @@ export async function pollMidjourney(trigger: 'install' | 'alarm' | 'manual'): P
  * poll is skipped (the content script will deliver one when the user visits
  * elevenlabs.io).
  */
-export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollElevenLabs(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getElevenLabsBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping elevenlabs ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping elevenlabs ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -472,6 +519,10 @@ export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): P
     console.log(`[tokenomics] elevenlabs poll ok (${trigger})`, snapshot);
   } catch (err) {
     if (err instanceof ELAuthError) {
+      // The captured site token lives ~1 h; once refused it never works again.
+      // Drop it (the next elevenlabs.io visit captures a fresh one) instead of
+      // re-sending it every 10 minutes. A pasted API key is the user's to remove.
+      if (!apiKey) await clearElevenLabsFirebaseToken();
       await setElevenLabsAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] elevenlabs not signed in');
@@ -489,10 +540,13 @@ export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): P
 
 // ── Grok poll ───────────────────────────────────────────────
 
-export async function pollGrok(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollGrok(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getGrokBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping grok ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping grok ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -524,10 +578,13 @@ export async function pollGrok(trigger: 'install' | 'alarm' | 'manual'): Promise
 
 // ── Perplexity poll ─────────────────────────────────────────
 
-export async function pollPerplexity(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollPerplexity(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getPerplexityBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping perplexity ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping perplexity ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
@@ -564,17 +621,20 @@ export async function pollPerplexity(trigger: 'install' | 'alarm' | 'manual'): P
 
 // ── Udio poll ───────────────────────────────────────────────
 
-export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollUdio(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getUdioBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping udio ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping udio ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
   try {
     const stored = await browser.storage.local.get('udioPool');
     const { snapshot, pool } = await fetchUdioUsage((stored.udioPool as MonthlyPool | undefined) ?? null);
-    await browser.storage.local.set({ udioPool: pool });
+    await setProviderData({ udioPool: pool });
     await setUdioSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setUdioAuth('authenticated');
@@ -607,17 +667,22 @@ export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise
  * delivers it via LEONARDO_TOKEN message. If no credentials are cached yet,
  * the poll is skipped.
  */
-export async function pollLeonardo(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+export async function pollLeonardo(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getLeonardoBackoff();
-  if (existing && Date.now() < existing.until && trigger !== 'manual') {
-    console.log(`[tokenomics] skipping leonardo ${trigger} poll, backoff until`, new Date(existing.until));
+  if (skipForBackoff(trigger, existing, Date.now())) {
+    console.log(`[tokenomics] skipping leonardo ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return;
   }
 
   const apiKey = await getApiKey('leonardo');
   // Session endpoint first (fresh token, works without visiting the page);
   // credentials captured by the content script are the fallback.
-  const creds = apiKey ? null : (await fetchLeonardoSessionCredentials()) ?? (await getLeonardoCredentials());
+  const sessionCreds = apiKey ? null : await fetchLeonardoSessionCredentials();
+  const capturedCreds = apiKey || sessionCreds ? null : await getLeonardoCredentials();
+  const creds = sessionCreds ?? capturedCreds;
   if (!apiKey && !creds) {
     console.log('[tokenomics] leonardo: not signed in or no credentials yet, skipping poll');
     return;
@@ -639,6 +704,8 @@ export async function pollLeonardo(trigger: 'install' | 'alarm' | 'manual'): Pro
     console.log(`[tokenomics] leonardo poll ok (${trigger})`, snapshot);
   } catch (err) {
     if (err instanceof LeoAuthError) {
+      // Refused captured credentials never recover; drop them rather than retry forever.
+      if (capturedCreds) await clearLeonardoCredentials();
       await setLeonardoAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] leonardo not signed in');
@@ -696,13 +763,27 @@ async function recordChatGPTMessage(model: string | null, ts: number): Promise<v
 }
 
 export async function recomputeChatGPTSnapshot(): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   // Exact first: chat limits (conversation/init) + Codex allowance (/wham/usage)
   // via the web session token.
   const stored = await browser.storage.local.get('chatgptCaps');
   const prior = (stored.chatgptCaps as ChatGPTCaps | undefined) ?? {};
-  const exactReading = await fetchExactChatGPTReading(prior);
+  let exactReading: Awaited<ReturnType<typeof fetchExactChatGPTReading>>;
+  try {
+    exactReading = await fetchExactChatGPTReading(prior);
+  } catch (err) {
+    if (!(err instanceof ChatGPTAuthError)) throw err;
+    // Signed out: no estimate either (it would count against a plan we can't see).
+    await setChatGPTAuth('unauthenticated');
+    await updateBadge();
+    console.log('[tokenomics] chatgpt not signed in');
+    return;
+  }
   if (exactReading) {
-    await browser.storage.local.set({ chatgptCaps: exactReading.caps });
+    await setChatGPTAuth('authenticated');
+    await setProviderData({ chatgptCaps: exactReading.caps });
     const exact = exactReading.snapshot;
     await setChatGPTSnapshot(exact);
     scheduleBridgeSend('snapshot');
@@ -731,7 +812,10 @@ export async function recomputeChatGPTSnapshot(): Promise<void> {
   await updateBadge();
 }
 
-async function redetectChatGPTPlan(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+async function redetectChatGPTPlan(trigger: PollTrigger): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   try {
     const plan = await detectChatGPTPlan();
     await setChatGPTPlanAuto(plan);
@@ -745,6 +829,10 @@ async function redetectChatGPTPlan(trigger: 'install' | 'alarm' | 'manual'): Pro
 // ── Toolbar badge ───────────────────────────────────────────
 
 async function updateBadge(): Promise<void> {
+  if (!(await hasConsent())) {
+    await clearBadge();
+    return;
+  }
   const [pinned, claude, chatgpt, midjourney, geminiConsumer, elevenlabs, grok, perplexity, leonardo, suno, udio] =
     await Promise.all([
       getPinnedProvider(),
@@ -771,13 +859,12 @@ async function updateBadge(): Promise<void> {
   if (suno) live.suno = suno;
   if (udio) live.udio = udio;
 
-  let value: number | null = null;
-  if (pinned && live[pinned]) {
-    value = Math.round(live[pinned]!.shortWindow.utilization);
-  } else if (!pinned) {
-    const utils = Object.values(live).map((s) => Math.round(s!.shortWindow.utilization));
-    if (utils.length > 0) value = Math.max(...utils);
-  }
+  const [signedOut, visibilityResult] = await Promise.all([
+    getSignedOutProviders(),
+    browser.storage.local.get('providerVisibility'),
+  ]);
+  const visibility = (visibilityResult['providerVisibility'] as Record<string, ProviderVisibilitySetting> | undefined) ?? {};
+  const value = pickBadgeValue({ pinned, snapshots: live, visibility, signedOut, now: Date.now() });
 
   if (value === null) {
     await clearBadge();

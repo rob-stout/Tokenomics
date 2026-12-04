@@ -29,7 +29,9 @@ import {
   type ProviderOrderSetting,
   type ProviderVisibilitySetting,
 } from './bridge-types';
+import { CONSENT_KEY, isConsentGranted } from './consent-state';
 import { adoptIncomingOrder } from './provider-order';
+import { toWireDate } from './wire-date';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 
 // Storage keys for provider snapshots — must stay in sync with storage.ts KEYS.
@@ -84,9 +86,16 @@ export interface BridgeState {
   lastMacAppVersion: string | null;
   /** Ring buffer, capped at BRIDGE_STATUS_CAP entries. */
   status: BridgeStatusEntry[];
+  /**
+   * The Mac host answered but refused the exchange (`ok:false`): reachable but not
+   * syncing, which the popup must not show as "connected". Cleared on success.
+   * Optional: states stored by older builds don't have it.
+   */
+  lastHostError?: { at: number; message: string } | null;
 }
 
-export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping';
+/** `revoke`: consent was just withdrawn — tell the Mac to forget this browser's readings. */
+export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping' | 'revoke';
 
 // ── Internal state ───────────────────────────────────────────────
 
@@ -94,6 +103,9 @@ const BRIDGE_STATUS_CAP = 50;
 
 /** In-flight promise for the current sendNativeMessage call. */
 let inFlightPromise: Promise<BridgeResponse | null> | null = null;
+/** One follow-up send for callers that arrived while a send was in flight. */
+let followUpPromise: Promise<BridgeResponse | null> | null = null;
+let followUpReason: BridgeSendReason = 'snapshot';
 
 /** Debounce timer handle for scheduleBridgeSend. */
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -116,58 +128,78 @@ function storageSet(items: Record<string, unknown>): Promise<void> {
 // ── Wire translation ─────────────────────────────────────────────
 
 /**
- * Converts a WindowUsage (utilization 0-100) to a BridgeWindow (utilization 0-1).
+ * Converts a WindowUsage (utilization 0-100) to a BridgeWindow (utilization 0-1),
+ * or null when it holds a value the Mac can't decode. The Mac's window fields are
+ * required (resetsAt a Date, the numbers Doubles), and NaN/Infinity serialise as
+ * JSON null, so one bad window would otherwise make it reject the WHOLE batch.
  */
-function toBridgeWindow(w: WindowUsage): BridgeWindow {
+function toBridgeWindow(w: WindowUsage): BridgeWindow | null {
+  const resetsAt = toWireDate(w.resetsAt);
+  if (resetsAt === null) return null;
+  if (typeof w.label !== 'string') return null;
+  if (!Number.isFinite(w.utilization) || !Number.isFinite(w.windowDurationSec)) return null;
   return {
     label: w.label,
     utilization: w.utilization / 100,
-    resetsAt: w.resetsAt,
+    resetsAt,
     windowDurationSec: w.windowDurationSec,
-    ...(w.sublabelOverride !== undefined ? { sublabelOverride: w.sublabelOverride } : {}),
+    ...(typeof w.sublabelOverride === 'string' ? { sublabelOverride: w.sublabelOverride } : {}),
     ...(w.showsResetWithOverride ? { showsResetWithOverride: true } : {}),
   };
 }
 
-/**
- * Converts a ProviderUsageSnapshot (capturedAt as ms epoch, utilization 0-100)
- * to a BridgeSnapshot (capturedAt as ISO 8601, utilization 0-1).
- */
-/**
- * Must be a real, non-empty ISO string: the Mac's resetsAt is a non-optional
- * Date, so a null/empty value would make it reject the WHOLE batch.
- */
-function hasValidReset(w: WindowUsage): boolean {
-  const r: unknown = w.resetsAt;
-  return typeof r === 'string' && r !== '' && !Number.isNaN(new Date(r).getTime());
+function isFiniteOrNull(n: unknown): n is number | null {
+  return n === null || (typeof n === 'number' && Number.isFinite(n));
 }
 
 /**
- * The Mac decodes resetsAt as a Date, so one empty or bad date (Gemini sends ''
- * when it can't parse the reset) would make it reject the WHOLE message and
- * drop every provider. Send what's valid: a bad long window becomes null; a
- * snapshot whose main window has no valid reset is left out. Exported for tests.
+ * Converts a ProviderUsageSnapshot (capturedAt as ms epoch, utilization 0-100)
+ * to a BridgeSnapshot (whole-second ISO dates, utilization 0-1).
+ *
+ * Sends what's valid: a bad long window becomes null, bad extra bars and credits
+ * are left out, and a snapshot whose main window (or capture time) is unusable is
+ * left out entirely. Exported for tests.
  */
 export function toBridgeSnapshotSafe(snap: ProviderUsageSnapshot): BridgeSnapshot | null {
-  if (!hasValidReset(snap.shortWindow)) return null;
-  const longWindow = snap.longWindow && hasValidReset(snap.longWindow) ? snap.longWindow : null;
-  const wire = toBridgeSnapshot({ ...snap, longWindow });
-  const extraWindows = (snap.extras?.scopedWeekly ?? []).filter(hasValidReset).map(toBridgeWindow);
+  const shortWindow = toBridgeWindow(snap.shortWindow);
+  const capturedAt = toWireDate(snap.capturedAt);
+  if (shortWindow === null || capturedAt === null) return null;
+  const wire: BridgeSnapshot = {
+    provider: snap.provider,
+    capturedAt,
+    ...(typeof snap.estimated === 'boolean' ? { estimated: snap.estimated } : {}),
+    shortWindow,
+    longWindow: snap.longWindow ? toBridgeWindow(snap.longWindow) : null,
+    planLabel: typeof snap.planLabel === 'string' ? snap.planLabel : '',
+  };
+  const extraWindows = (snap.extras?.scopedWeekly ?? [])
+    .map(toBridgeWindow)
+    .filter((w): w is BridgeWindow => w !== null);
   if (extraWindows.length > 0) wire.extraWindows = extraWindows;
   const c = snap.extras?.usageCredits;
-  if (c) wire.credits = { used: c.used, limit: c.limit, currency: c.currency };
+  if (c && typeof c.used === 'number' && Number.isFinite(c.used) && isFiniteOrNull(c.limit) && typeof c.currency === 'string') {
+    wire.credits = { used: c.used, limit: c.limit, currency: c.currency };
+  }
   return wire;
 }
 
-function toBridgeSnapshot(snap: ProviderUsageSnapshot): BridgeSnapshot {
-  return {
-    provider: snap.provider,
-    capturedAt: new Date(snap.capturedAt).toISOString(),
-    ...(snap.estimated !== undefined ? { estimated: snap.estimated } : {}),
-    shortWindow: toBridgeWindow(snap.shortWindow),
-    longWindow: snap.longWindow ? toBridgeWindow(snap.longWindow) : null,
-    planLabel: snap.planLabel,
-  };
+/** Visibility stamps in whole seconds; an entry with no usable stamp stays local. */
+function toWireVisibility(
+  map: Record<string, ProviderVisibilitySetting>,
+): Record<string, ProviderVisibilitySetting> {
+  const out: Record<string, ProviderVisibilitySetting> = {};
+  for (const [id, setting] of Object.entries(map)) {
+    const lastChangedAt = toWireDate(setting?.lastChangedAt);
+    if (lastChangedAt === null || typeof setting.enabled !== 'boolean') continue;
+    out[id] = { enabled: setting.enabled, lastChangedAt };
+  }
+  return out;
+}
+
+function toWireOrder(order: ProviderOrderSetting | undefined): ProviderOrderSetting | undefined {
+  if (!order || !Array.isArray(order.order)) return undefined;
+  const lastChangedAt = toWireDate(order.lastChangedAt);
+  return lastChangedAt === null ? undefined : { order: order.order, lastChangedAt };
 }
 
 // ── Bridge status helpers ────────────────────────────────────────
@@ -195,9 +227,16 @@ async function saveBridgeState(state: BridgeState): Promise<void> {
 
 // ── Merge helpers ────────────────────────────────────────────────
 
+/** Instant of an ISO stamp; unparseable counts as oldest. */
+function stampMs(iso: string | undefined): number {
+  const ms = typeof iso === 'string' ? Date.parse(iso) : NaN;
+  return Number.isNaN(ms) ? -Infinity : ms;
+}
+
 /**
  * Merges two providerVisibility maps. Per provider, the entry with the later
- * lastChangedAt wins. Returns a new merged map.
+ * lastChangedAt wins; on a tie the local one stays. Stamps are compared as
+ * instants, not strings: "…05Z" sorts after "…05.900Z" as text.
  */
 function mergeVisibility(
   local: Record<string, ProviderVisibilitySetting>,
@@ -206,7 +245,7 @@ function mergeVisibility(
   const merged: Record<string, ProviderVisibilitySetting> = { ...local };
   for (const [id, incomingSetting] of Object.entries(incoming)) {
     const localSetting = merged[id];
-    if (!localSetting || incomingSetting.lastChangedAt > localSetting.lastChangedAt) {
+    if (!localSetting || stampMs(incomingSetting.lastChangedAt) > stampMs(localSetting.lastChangedAt)) {
       merged[id] = incomingSetting;
     }
   }
@@ -224,7 +263,7 @@ function mergeNativeSnapshots(
   const merged: Record<string, BridgeSnapshot> = { ...existing };
   for (const snap of incoming) {
     const current = merged[snap.provider];
-    if (!current || snap.capturedAt > current.capturedAt) {
+    if (!current || stampMs(snap.capturedAt) > stampMs(current.capturedAt)) {
       merged[snap.provider] = snap;
     }
   }
@@ -233,7 +272,63 @@ function mergeNativeSnapshots(
 
 // ── Core send ────────────────────────────────────────────────────
 
-async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null> {
+function isOkResponse(raw: unknown): raw is BridgeResponse {
+  return typeof raw === 'object' && raw !== null && (raw as { ok?: unknown }).ok === true;
+}
+
+/**
+ * Never claim a newer schema than the Mac last said it speaks: the host rejects a
+ * request whose schemaVersion is above its own outright, and extensions update
+ * long before Mac apps do. This only works while new request fields stay
+ * optional, so a version bump must be additive (older hosts ignore unknown keys).
+ */
+function requestSchemaVersion(state: BridgeState): number {
+  const mac = state.lastBridgeSchemaVersion;
+  return typeof mac === 'number' && mac >= 1 ? Math.min(BRIDGE_SCHEMA_VERSION, mac) : BRIDGE_SCHEMA_VERSION;
+}
+
+async function hasStoredConsent(): Promise<boolean> {
+  return isConsentGranted((await storageGet([CONSENT_KEY]))[CONSENT_KEY]);
+}
+
+/**
+ * Sends one request. `lastError` is only readable inside the callback, so its
+ * message is captured there for the caller's status entry.
+ */
+function sendNative(request: BridgeRequest): Promise<{ response: unknown; error: string | null }> {
+  return new Promise((resolve) => {
+    chrome.runtime.sendNativeMessage(BRIDGE_HOST_NAME, request, (raw: unknown) => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        resolve({ response: null, error: lastError.message ?? 'unknown error' });
+        return;
+      }
+      resolve({ response: raw, error: null });
+    });
+  });
+}
+
+/**
+ * Before consent (or after "Stop reading and delete my data") the bridge only
+ * says the extension exists: no snapshots, no settings, and nothing from the
+ * reply is stored — the Mac's native readings are user data too. A `revoke`
+ * send also asks the Mac to drop what this browser bridged earlier.
+ */
+async function sendWithoutConsent(reason: BridgeSendReason): Promise<BridgeResponse | null> {
+  const request: BridgeRequest = {
+    schemaVersion: BRIDGE_SCHEMA_VERSION,
+    envelopeSentAt: toWireDate(Date.now()) ?? '',
+    extensionId: chrome.runtime.id,
+    snapshots: [],
+    ...(reason === 'revoke' ? { clearWebSnapshots: true } : {}),
+  };
+  const { response } = await sendNative(request);
+  return isOkResponse(response) ? response : null;
+}
+
+async function doSend(reason: BridgeSendReason): Promise<BridgeResponse | null> {
+  if (!(await hasStoredConsent())) return sendWithoutConsent(reason);
+
   // 1. Gather provider snapshots directly from chrome.storage.local (avoids
   //    pulling in webextension-polyfill — storage.ts owns those reads in prod,
   //    but bridge.ts must stay polyfill-free for test compatibility).
@@ -265,37 +360,47 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   await storageSet({ pendingRequestedActions: {} });
 
   // 3. Build the request envelope
+  const wireOrder = toWireOrder(providerOrder);
+  const priorState = await loadBridgeState();
   const request: BridgeRequest = {
-    schemaVersion: BRIDGE_SCHEMA_VERSION,
-    envelopeSentAt: new Date().toISOString(),
+    schemaVersion: requestSchemaVersion(priorState),
+    envelopeSentAt: toWireDate(Date.now()) ?? '',
     extensionId: chrome.runtime.id,
     snapshots,
-    settings: { providerVisibility, ...(providerOrder ? { providerOrder } : {}) },
+    settings: { providerVisibility: toWireVisibility(providerVisibility), ...(wireOrder ? { providerOrder: wireOrder } : {}) },
     requestedActions: Object.keys(requestedActions).length > 0 ? requestedActions : undefined,
   };
 
   // 4. Send over NMH (callback → promise)
-  const response = await new Promise<BridgeResponse | null>((resolve) => {
-    chrome.runtime.sendNativeMessage(BRIDGE_HOST_NAME, request, (raw: unknown) => {
-      if (chrome.runtime.lastError) {
-        resolve(null);
-        return;
-      }
-      resolve(raw as BridgeResponse);
-    });
-  });
+  const { response, error: nativeError } = await sendNative(request);
+
+  // Consent may have been withdrawn while the Mac was answering: store nothing.
+  if (!(await hasStoredConsent())) return null;
 
   // 5. Load current bridge state for mutation
   const state = await loadBridgeState();
 
-  if (response === null) {
+  if (nativeError !== null) {
     // Error path — append status entry
-    const errMsg = 'sendNativeMessage failed: ' + (chrome.runtime.lastError?.message ?? 'unknown error');
+    const errMsg = 'sendNativeMessage failed: ' + nativeError;
     state.status = appendStatus(state.status, 'error', errMsg);
     // Only blank lastSuccessAt when the host is entirely absent
-    if (chrome.runtime.lastError?.message?.includes('host not found')) {
+    if (nativeError.includes('host not found')) {
       state.lastSuccessAt = null;
     }
+    await saveBridgeState(state);
+    return null;
+  }
+
+  // The host answers every failure (undecodable request, unsupported schema,
+  // oversized message, no bridge folder) with a well-formed `ok:false` frame.
+  if (!isOkResponse(response)) {
+    const raw = response as Partial<BridgeResponse> | undefined;
+    const message = typeof raw?.error === 'string' && raw.error !== '' ? raw.error : 'unknown error';
+    state.status = appendStatus(state.status, 'error', `Mac bridge error: ${message}`);
+    state.lastHostError = { at: Date.now(), message };
+    // The error frame still says which schema the host speaks; the next request uses it.
+    if (typeof raw?.bridgeSchemaVersion === 'number') state.lastBridgeSchemaVersion = raw.bridgeSchemaVersion;
     await saveBridgeState(state);
     return null;
   }
@@ -305,9 +410,14 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   const mergedNative = mergeNativeSnapshots(existingNativeSnapshots, response.nativeSnapshots ?? []);
   await storageSet({ nativeSnapshots: mergedNative });
 
-  // Merge providerVisibility
+  // Merge providerVisibility into what's stored NOW: a toggle saved while this
+  // round trip was in flight must not be overwritten by the copy sent with it.
   const responseVisibility = response.settings?.providerVisibility ?? {};
-  const mergedVisibility = mergeVisibility(providerVisibility, responseVisibility);
+  const latestVisibility =
+    ((await storageGet(['providerVisibility']))['providerVisibility'] as
+      | Record<string, ProviderVisibilitySetting>
+      | undefined) ?? {};
+  const mergedVisibility = mergeVisibility(latestVisibility, responseVisibility);
   await storageSet({ providerVisibility: mergedVisibility });
 
   // Adopt the Mac's order if newer. Re-read storage first: the options page may have
@@ -341,6 +451,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
 
   // Update state on success
   state.lastSuccessAt = Date.now();
+  state.lastHostError = null;
   state.lastBridgeSchemaVersion = response.bridgeSchemaVersion ?? null;
   state.lastMacAppVersion = response.macAppVersion ?? null;
   state.status = appendStatus(state.status, 'ok', `Bridge ok — Mac app ${response.macAppVersion}`);
@@ -352,17 +463,29 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
 // ── Public API ───────────────────────────────────────────────────
 
 /**
- * Force-flush whatever local state is pending. If a call is already in flight,
- * all concurrent callers await that same underlying promise (single-flight).
+ * Force-flush whatever local state is pending. Single-flight: a call made while a
+ * send is in flight can't join it, because that send already read storage and
+ * would miss the change the caller is flushing. All such callers share ONE
+ * follow-up send that starts when the current one ends.
  */
 export function sendBridgeBatch(reason: BridgeSendReason): Promise<BridgeResponse | null> {
-  if (inFlightPromise !== null) {
+  if (inFlightPromise === null) {
+    inFlightPromise = doSend(reason).finally(() => {
+      inFlightPromise = null;
+    });
     return inFlightPromise;
   }
-  inFlightPromise = doSend(reason).finally(() => {
-    inFlightPromise = null;
-  });
-  return inFlightPromise;
+  // A pending revoke must not be replaced by a routine reason before it goes out.
+  if (followUpPromise === null || followUpReason !== 'revoke') followUpReason = reason;
+  if (followUpPromise === null) {
+    followUpPromise = inFlightPromise
+      .catch(() => null)
+      .then(() => {
+        followUpPromise = null;
+        return sendBridgeBatch(followUpReason);
+      });
+  }
+  return followUpPromise;
 }
 
 /**

@@ -1,8 +1,6 @@
 import type { BridgeState } from '../../bridge';
 import { TRYTOKENOMICS_URL } from '../../urls';
-
-/** Five minutes in milliseconds — beyond this threshold the connection is stale. */
-const STALE_THRESHOLD_MS = 5 * 60 * 1000;
+import { bridgeBannerKind } from '../popup-logic';
 
 interface Props {
   bridgeState: BridgeState | null;
@@ -14,17 +12,15 @@ interface Props {
  * - No bridge data yet or stale (>5min): a neutral note pointing to the Mac
  *   app. Not a warning — the extension works on its own. Shown only once
  *   storage has been loaded (bridgeState !== null).
+ * - The Mac app answered but refused the sync: a caution saying so.
  * - Recent success: "Mac app connected" in a subtle footer chip.
  * - Recent success but with error entries: small warning indicator instead.
  */
 export function BridgeBanner({ bridgeState }: Props) {
-  if (!bridgeState) return null;
+  const kind = bridgeBannerKind(bridgeState, Date.now());
+  if (kind === null) return null;
 
-  const { lastSuccessAt, status } = bridgeState;
-  const now = Date.now();
-  const isConnected = lastSuccessAt !== null && now - lastSuccessAt < STALE_THRESHOLD_MS;
-
-  if (!isConnected) {
+  if (kind === 'note') {
     return (
       <div class="bridge-banner bridge-banner--note" role="status" aria-live="polite">
         <span class="bridge-banner__text">
@@ -43,10 +39,17 @@ export function BridgeBanner({ bridgeState }: Props) {
     );
   }
 
-  // Check if there are recent errors even though we have a connection.
-  const recentErrors = status.slice(-5).some((e) => e.level === 'error');
+  if (kind === 'hostError') {
+    return (
+      <div class="bridge-banner bridge-banner--caution" role="status">
+        <span class="bridge-banner__text">
+          Can’t sync with the Mac app. Updating Tokenomics on your Mac may fix it.
+        </span>
+      </div>
+    );
+  }
 
-  if (recentErrors) {
+  if (kind === 'unstable') {
     return (
       <div class="bridge-banner bridge-banner--caution" role="status">
         <span class="bridge-banner__text">Mac app connection unstable</span>

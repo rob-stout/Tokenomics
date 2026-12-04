@@ -14,6 +14,7 @@
 
 import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
+import { CONSENT_KEY, isConsentGranted } from '../consent-state';
 import { hasConsent } from '../storage';
 
 const TAG = '__tokenomics_chatgpt_msg__';
@@ -93,4 +94,17 @@ window.addEventListener('message', async (event: MessageEvent) => {
   });
 });
 
-injectMainWorldPatch();
+// The patch reads the page's own requests, so it goes in only once the user has
+// agreed (now, or later while this tab is open).
+let injected = false;
+function injectOnce(): void {
+  if (injected) return;
+  injected = true;
+  injectMainWorldPatch();
+}
+void hasConsent().then((ok) => {
+  if (ok) injectOnce();
+});
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && isConsentGranted(changes[CONSENT_KEY]?.newValue)) injectOnce();
+});

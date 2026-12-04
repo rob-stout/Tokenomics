@@ -7,6 +7,7 @@ import type { ExtensionMessage, ExtensionResponse } from '../messages';
 import {
   computePace,
   formatTimeUntilReset,
+  hasWindowReset,
   type ProviderUsageSnapshot,
   type UsageCredits,
   type WindowUsage,
@@ -24,6 +25,8 @@ import {
   getUdioSnapshot,
   getPinnedProvider,
   getSelectedTab,
+  getSignedOutProviders,
+  AUTH_STORAGE_KEYS,
   grantConsent,
   hasConsent,
   setPinnedProvider,
@@ -31,7 +34,11 @@ import {
 } from '../storage';
 import { useTextLabels } from '../label-mode';
 import { applyIncomingOrder, effectiveOrder, groupByBrand, stampUserOrder } from '../provider-order';
-import { type ProviderId } from '../types';
+import { isProviderId, PROVIDER_META, type ProviderId } from '../types';
+
+function displayNameOf(id: string): string {
+  return isProviderId(id) ? PROVIDER_META[id].displayName : id;
+}
 import { BridgeBanner } from './components/BridgeBanner';
 import { ConsentScreen } from './components/ConsentScreen';
 import { EmptyState } from './components/EmptyState';
@@ -46,6 +53,7 @@ import {
   bridgeWindowToWindowUsage,
   COMPANY_GROUPS,
   memberHasNothingCurrent,
+  refreshNotice,
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
@@ -86,39 +94,34 @@ async function loadBridgeState(): Promise<BridgeState | null> {
 
 // ── Snapshot rendering ────────────────────────────────────────────
 
+/**
+ * Bar values for a window. Once its reset has passed, the stored fill belongs to
+ * the old window (some readers only refresh while their site's tab is open), so
+ * show it empty and "Resetting now" until a new reading arrives.
+ */
+function barProps(w: WindowUsage) {
+  if (hasWindowReset(w)) {
+    return { label: w.label, utilization: 0, pace: 0, sublabel: 'Resetting now' };
+  }
+  return { label: w.label, utilization: w.utilization, pace: computePace(w), sublabel: formatTimeUntilReset(w) };
+}
+
 function renderUsageBars(snapshot: ProviderUsageSnapshot) {
   const short = snapshot.shortWindow;
   const long = snapshot.longWindow;
   return (
     <div class="usage-stack">
-      <UsageBar
-        label={short.label}
-        utilization={short.utilization}
-        pace={computePace(short)}
-        sublabel={formatTimeUntilReset(short)}
-      />
+      <UsageBar {...barProps(short)} />
       {long ? (
         <>
           <div class="usage-stack__divider" />
-          <UsageBar
-            isLong
-            label={long.label}
-            utilization={long.utilization}
-            pace={computePace(long)}
-            sublabel={formatTimeUntilReset(long)}
-          />
+          <UsageBar isLong {...barProps(long)} />
         </>
       ) : null}
       {(snapshot.extras.scopedWeekly ?? []).map((w) => (
         <>
           <div class="usage-stack__divider" />
-          <UsageBar
-            isLong
-            label={w.label}
-            utilization={w.utilization}
-            pace={computePace(w)}
-            sublabel={formatTimeUntilReset(w)}
-          />
+          <UsageBar isLong {...barProps(w)} />
         </>
       ))}
       {snapshot.extras.usageCredits ? (
@@ -153,22 +156,11 @@ function renderNativeBars(snap: BridgeSnapshot, showFooter = true) {
     : null;
   return (
     <div class="usage-stack">
-      <UsageBar
-        label={short.label}
-        utilization={short.utilization}
-        pace={computePace(short)}
-        sublabel={formatTimeUntilReset(short)}
-      />
+      <UsageBar {...barProps(short)} />
       {long ? (
         <>
           <div class="usage-stack__divider" />
-          <UsageBar
-            isLong
-            label={long.label}
-            utilization={long.utilization}
-            pace={computePace(long)}
-            sublabel={formatTimeUntilReset(long)}
-          />
+          <UsageBar isLong {...barProps(long)} />
         </>
       ) : null}
       {showFooter ? <NativeFooter /> : null}
@@ -188,6 +180,7 @@ function UsageApp() {
   const [visibility, setVisibility] = useState<Record<string, ProviderVisibilitySetting>>({});
   const [tabOrder, setTabOrder] = useState<string[] | undefined>(undefined);
   const [bridgeState, setBridgeState] = useState<BridgeState | null>(null);
+  const [signedOut, setSignedOut] = useState<ReadonlySet<ProviderId>>(new Set());
   const [groupByCompany, setGroupByCompanyState] = useState<boolean>(true);
 
   useEffect(() => {
@@ -201,6 +194,12 @@ function UsageApp() {
     return () => browser.storage.onChanged.removeListener(handler);
   }, []);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (refreshNote === null) return;
+    const id = setTimeout(() => setRefreshNote(null), 8000);
+    return () => clearTimeout(id);
+  }, [refreshNote]);
   const textLabels = useTextLabels();
 
   // ── Initial load from storage ──────────────────────────────────
@@ -240,6 +239,7 @@ function UsageApp() {
       setTabOrder((r['providerOrder'] as ProviderOrderSetting | undefined)?.order);
     });
     void loadBridgeState().then(setBridgeState);
+    void getSignedOutProviders().then(setSignedOut);
     // Pull the Mac's latest (order, visibility, readings) as the popup opens; the
     // storage listeners below update the view when it lands.
     const sync: ExtensionMessage = { kind: 'SYNC_NOW' };
@@ -305,6 +305,9 @@ function UsageApp() {
       if ('providerOrder' in changes) {
         setTabOrder((changes['providerOrder']?.newValue as ProviderOrderSetting | undefined)?.order);
       }
+      if (AUTH_STORAGE_KEYS.some((key) => key in changes)) {
+        void getSignedOutProviders().then(setSignedOut);
+      }
       if ('bridgeState' in changes) {
         const next = changes['bridgeState']?.newValue as BridgeState | undefined;
         if (next) setBridgeState(next);
@@ -321,6 +324,7 @@ function UsageApp() {
     webSnapshots,
     nativeSnapshots,
     order: tabOrder,
+    signedOut,
   });
 
   // Group by company (on by default, like the Mac app): a company's Mac-only pool
@@ -387,6 +391,7 @@ function UsageApp() {
   // ── Refresh handler ────────────────────────────────────────────
   const handleRefresh = async () => {
     setIsRefreshing(true);
+    setRefreshNote(null);
     try {
       const message: ExtensionMessage = { kind: 'REFRESH_REQUESTED' };
       const response = (await browser.runtime.sendMessage(message)) as
@@ -394,11 +399,11 @@ function UsageApp() {
         | undefined;
       if (response?.kind === 'REFRESH_FAILED') {
         console.warn('[tokenomics] refresh failed:', response.error);
-      } else if (response?.kind === 'REFRESH_BACKOFF') {
-        console.warn('[tokenomics] refresh skipped, rate limited until', new Date(response.until));
       }
+      setRefreshNote(refreshNotice(response, displayNameOf));
     } catch (err) {
       console.warn('[tokenomics] refresh dispatch failed', err);
+      setRefreshNote(refreshNotice(undefined, displayNameOf));
     } finally {
       setIsRefreshing(false);
     }
@@ -471,6 +476,7 @@ function UsageApp() {
       <EmptyState
         provider={safeSelected}
         isNativeSource={currentEntry.source === 'native'}
+        signedOut={currentEntry.signedOut}
       />
     );
   }
@@ -493,6 +499,7 @@ function UsageApp() {
 
       <SyncFooter
         lastSynced={lastSynced}
+        notice={refreshNote}
         isLoading={isRefreshing}
         onRefresh={handleRefresh}
         onSettings={handleSettings}
