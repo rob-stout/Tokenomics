@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 
@@ -92,6 +93,11 @@ actor GuidedInstallRunner {
     /// The currently-running process, if any. Stored so `cancel()` can terminate it.
     private var runningProcess: Process?
 
+    /// Processes stopped by `cancel()`. An install that ends because the user
+    /// cancelled finishes its stream quietly instead of reporting `.failed`, which
+    /// connectors would show as an error screen.
+    private var cancelledProcesses: Set<ObjectIdentifier> = []
+
     // MARK: - Cancel
 
     /// Terminates the running process, if any. Safe to call multiple times.
@@ -100,8 +106,31 @@ actor GuidedInstallRunner {
         terminalWaitTask = nil
         guard let process = runningProcess, process.isRunning else { return }
         Self.log.info("[GuidedInstallRunner] Cancelling process \(process.processIdentifier)")
-        process.terminate()
+        cancelledProcesses.insert(ObjectIdentifier(process))
+        Self.terminateProcessGroup(of: process)
         runningProcess = nil
+    }
+
+    /// Whether `cancel()` stopped `process`; forgets it either way.
+    private func wasCancelled(_ process: Process) -> Bool {
+        cancelledProcesses.remove(ObjectIdentifier(process)) != nil
+    }
+
+    /// Stops `process` and everything it started.
+    ///
+    /// **Why the group:** installs are trees — `bash` running `curl | bash`, npm's
+    /// node running install scripts, brew running curl. `terminate()` only reaches
+    /// the top one; the children kept running (still downloading) and kept the
+    /// output pipes open, so the cancelled install's stream didn't end until they
+    /// did. `Process` starts each child as its own process-group leader, so
+    /// signalling the group reaches the whole tree and nothing of the app's.
+    private static func terminateProcessGroup(of process: Process) {
+        let pid = process.processIdentifier
+        if pid > 0, getpgid(pid) == pid {
+            kill(-pid, SIGTERM)
+        } else {
+            process.terminate()
+        }
     }
 
     // MARK: - Generic command runner
@@ -129,6 +158,11 @@ actor GuidedInstallRunner {
 
         let stdinPipe = Pipe()
         let stdinHandle = stdinPipe.fileHandleForWriting
+        // Writing to a pipe whose reader is gone raises SIGPIPE, which kills the
+        // whole app — not an error `try?` can catch. It happens whenever an answer
+        // ("y") races the CLI exiting or being cancelled. With this flag the write
+        // fails with EPIPE instead, which the `try?` below absorbs.
+        _ = fcntl(stdinHandle.fileDescriptor, F_SETNOSIGPIPE, 1)
 
         let stream = AsyncStream<RunEvent> { [weak self] continuation in
             guard let self else {
@@ -217,68 +251,15 @@ actor GuidedInstallRunner {
         extraEnv: [String: String],
         continuation: AsyncStream<InstallEvent>.Continuation
     ) async throws {
-        let process = Process()
-        self.runningProcess = process
-
-        process.executableURL = npmPath
-        process.arguments = [
-            "install",
-            "--global",
-            "--no-fund",
-            "--no-audit",
-            package
-        ]
-        process.environment = buildEnvironment(extra: extraEnv)
-        process.currentDirectoryURL = Self.preparedWorkingDirectory()
-        process.standardInput = Pipe()  // stdin closed — npm should not prompt
-
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-
-        continuation.yield(.progress(nil))   // indeterminate — npm has no machine-readable progress
-
-        try process.run()
-        Self.log.info("[GuidedInstallRunner] npm install \(package) started (pid=\(process.processIdentifier))")
-
-        // Detached so stderr drains while this actor blocks reading stdout below.
-        // An actor-inherited Task couldn't start until the actor suspends, so a
-        // chatty install that filled the ~64KB stderr pipe would deadlock.
-        let stderrTask = Task.detached { () -> [String] in
-            let data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            guard let text = String(data: data, encoding: .utf8) else { return [] }
-            let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
-            for line in lines { continuation.yield(.log("[npm stderr] \(line)")) }
-            return lines
-        }
-
-        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        if let text = String(data: stdoutData, encoding: .utf8) {
-            for line in text.components(separatedBy: .newlines) where !line.isEmpty {
-                continuation.yield(.log(line))
-            }
-        }
-
-        process.waitUntilExit()
-        let stderrLines = await stderrTask.value
-        self.runningProcess = nil
-
-        let exitCode = process.terminationStatus
-        if exitCode == 0 {
-            Self.log.info("[GuidedInstallRunner] npm install \(package) succeeded")
-            continuation.yield(.completed)
-        } else {
-            let lastStderr = stderrLines.last ?? "npm exited with code \(exitCode)"
-            Self.log.error("[GuidedInstallRunner] npm install \(package) failed (exit=\(exitCode)): \(lastStderr)")
-            // Surface EACCES as a typed failure token so connectors can classify it.
-            if let eacces = extractEACCESPath(from: stderrLines) {
-                continuation.yield(.failed("EACCES:\(eacces)"))
-            } else {
-                continuation.yield(.failed(lastStderr))
-            }
-        }
-        continuation.finish()
+        // stdin is closed and npm has no machine-readable progress, so the shared
+        // install runner (indeterminate progress, exit → completed/failed) fits as is.
+        try await runInstallProcess(
+            executable: npmPath,
+            args: ["install", "--global", "--no-fund", "--no-audit", package],
+            label: "npm install \(package)",
+            extraEnv: extraEnv,
+            continuation: continuation
+        )
     }
 
     // MARK: - Homebrew formula/cask install
@@ -416,11 +397,15 @@ actor GuidedInstallRunner {
     }
 
     /// Runs an install command as a hidden subprocess and maps its exit to
-    /// `.completed` / `.failed`. Shared by brew and the Claude native installer.
+    /// `.completed` / `.failed`. Shared by npm, brew and the Claude native installer.
+    ///
+    /// If `cancel()` stopped it, the stream just finishes: the user asked for that,
+    /// and `.failed` would put an error screen in front of them.
     private func runInstallProcess(
         executable: URL,
         args: [String],
         label: String,
+        extraEnv: [String: String]? = nil,
         continuation: AsyncStream<InstallEvent>.Continuation
     ) async throws {
         let process = Process()
@@ -428,57 +413,105 @@ actor GuidedInstallRunner {
 
         process.executableURL = executable
         process.arguments = args
-        process.environment = buildEnvironment(extra: nil)
+        process.environment = Self.environment(for: .install, executable: executable, extra: extraEnv)
         process.currentDirectoryURL = Self.preparedWorkingDirectory()
-        process.standardInput = Pipe()
+        process.standardInput = Pipe()  // closed: nobody can answer an install's questions
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
 
+        // Same reason as `runProcess`: waiting with `waitUntilExit()` held the actor
+        // for the whole install, so `cancel()` queued behind it and Cancel did nothing.
+        let exitSignal = Self.exitSignal(for: process)
+
         continuation.yield(.progress(nil))
 
         try process.run()
         Self.log.info("[GuidedInstallRunner] \(label) started (pid=\(process.processIdentifier))")
 
-        // Detached so stderr drains while this actor blocks reading stdout below.
-        // An actor-inherited Task couldn't start until the actor suspends, so a
-        // chatty install that filled the ~64KB stderr pipe would deadlock.
-        let stderrTask = Task.detached { () -> [String] in
-            let data = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-            guard let text = String(data: data, encoding: .utf8) else { return [] }
-            let lines = text.components(separatedBy: .newlines).filter { !$0.isEmpty }
-            for line in lines { continuation.yield(.log("[stderr] \(line)")) }
-            return lines
-        }
-
-        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        if let text = String(data: stdoutData, encoding: .utf8) {
-            for line in text.components(separatedBy: .newlines) where !line.isEmpty {
+        let stdoutTask = Task.detached {
+            await self.streamLines(from: stdoutPipe.fileHandleForReading) { line in
                 continuation.yield(.log(line))
             }
         }
+        let stderrTask = Task.detached {
+            await self.streamLines(from: stderrPipe.fileHandleForReading, keepingLines: true) { line in
+                continuation.yield(.log("[stderr] \(line)"))
+            }
+        }
 
-        process.waitUntilExit()
+        for await _ in exitSignal {}
+        if self.runningProcess === process { self.runningProcess = nil }
+
+        // Not waiting for the output readers here: a child forked at the instant
+        // of the group signal can escape it and hold the pipes open until it ends.
+        if wasCancelled(process) {
+            Self.log.info("[GuidedInstallRunner] \(label) cancelled by the user")
+            continuation.finish()
+            return
+        }
+        _ = await stdoutTask.value
         let stderrLines = await stderrTask.value
-        self.runningProcess = nil
 
         let exitCode = process.terminationStatus
-        if exitCode == 0 {
+        if process.terminationReason == .exit, exitCode == 0 {
             Self.log.info("[GuidedInstallRunner] \(label) succeeded")
             continuation.yield(.completed)
         } else {
-            let lastStderr = stderrLines.last ?? "\(label) exited with code \(exitCode)"
-            Self.log.error("[GuidedInstallRunner] \(label) failed (exit=\(exitCode)): \(lastStderr)")
+            let reason = Self.failureReason(from: stderrLines)
+                ?? "The installer stopped unexpectedly (code \(exitCode))."
+            Self.log.error("[GuidedInstallRunner] \(label) failed (exit=\(exitCode)): \(stderrLines.last ?? "")")
             // Surface EACCES as a typed failure token so connectors can classify it.
             if let eacces = extractEACCESPath(from: stderrLines) {
                 continuation.yield(.failed("EACCES:\(eacces)"))
             } else {
-                continuation.yield(.failed(lastStderr))
+                continuation.yield(.failed(reason))
             }
         }
         continuation.finish()
+    }
+
+    /// A stream that ends when `process` exits. Set it up before `run()` so a
+    /// process that exits instantly can't be missed.
+    private static func exitSignal(
+        for process: Process,
+        onExit: @escaping @Sendable () -> Void = {}
+    ) -> AsyncStream<Void> {
+        let (signal, continuation) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in
+            onExit()
+            continuation.yield()
+            continuation.finish()
+        }
+        return signal
+    }
+
+    /// The stderr line worth showing when an install fails — connectors put it
+    /// after "Setup couldn't finish."
+    ///
+    /// npm always ends with "A complete log of this run can be found in: <path>",
+    /// which told the user nothing, and network failures end in proxy advice.
+    /// Network trouble gets plain words; otherwise the last meaningful line,
+    /// without npm's "npm error" prefix.
+    static func failureReason(from stderrLines: [String]) -> String? {
+        let networkCodes = ["ENOTFOUND", "ETIMEDOUT", "ECONNRESET", "ECONNREFUSED", "EAI_AGAIN", "ENETUNREACH"]
+        if stderrLines.contains(where: { line in
+            line.hasPrefix("npm error code ") && networkCodes.contains { line.hasSuffix($0) }
+        }) {
+            return "Couldn't download it. Check your internet connection and try again."
+        }
+
+        let meaningful = stderrLines.last { line in
+            let body = line.replacingOccurrences(of: "npm error", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            return !body.isEmpty && !line.contains("A complete log of this run can be found in")
+        }
+        guard let meaningful else { return nil }
+        return meaningful.hasPrefix("npm error ")
+            ? String(meaningful.dropFirst("npm error ".count))
+            : meaningful
     }
 
     // MARK: - Homebrew itself
@@ -595,16 +628,74 @@ actor GuidedInstallRunner {
     /// wants to control Terminal"). AppleScript blocks while that's up, so this
     /// runs on a global queue rather than tying up an actor.
     static func openInTerminal(_ command: String) async -> TerminalLaunchResult {
-        let workingDirectory = shellQuoted(preparedWorkingDirectory().path)
-        let escaped = "cd \(workingDirectory) && \(command)"
+        await openInTerminal(command) { await runTerminalScript($0) }
+    }
+
+    /// Launches in flight, by command. While the permission prompt is up nothing
+    /// visibly happens, so people tap again; each tap used to queue its own
+    /// `do script` and they got one Terminal window per tap once they allowed it.
+    private static let terminalLaunches =
+        OSAllocatedUnfairLock<[String: Task<TerminalLaunchResult, Never>]>(initialState: [:])
+
+    /// `openInTerminal` with the launch step injectable, so the in-flight guard
+    /// can be tested without opening Terminal. Calls with the same command while
+    /// one is in flight share its launch and its result.
+    static func openInTerminal(
+        _ command: String,
+        launch: @escaping @Sendable (String) async -> TerminalLaunchResult
+    ) async -> TerminalLaunchResult {
+        let task = terminalLaunches.withLock { launches in
+            if let inFlight = launches[command] { return inFlight }
+            // Created under the lock, so its own removal below can't run first.
+            let task = Task {
+                let result = await launch(command)
+                terminalLaunches.withLock { $0[command] = nil }
+                return result
+            }
+            launches[command] = task
+            return task
+        }
+        return await task.value
+    }
+
+    /// AppleScript that runs `command` (from the CLI workspace) in a Terminal window.
+    ///
+    /// **Why the "is running" branch:** when Terminal isn't open, the first Apple
+    /// event launches it, it opens its usual startup window, and `do script` then
+    /// opens a second one — the user got a stray empty window. So when we're the
+    /// ones launching it, we wait (up to 3 s) for that startup window and run the
+    /// command there. If it doesn't appear or is somehow busy, we fall back to a new
+    /// window, which is the old behavior. When Terminal is already open, the user's
+    /// windows are left alone and the command gets a new one.
+    static func terminalScript(for command: String, workingDirectory: String) -> String {
+        let escaped = "cd \(shellQuoted(workingDirectory)) && \(command)"
             .replacingOccurrences(of: "\\", with: "\\\\")
             .replacingOccurrences(of: "\"", with: "\\\"")
-        let source = """
+        return """
+        set theCommand to "\(escaped)"
+        set wasRunning to application "Terminal" is running
         tell application "Terminal"
-            do script "\(escaped)"
+            if wasRunning then
+                do script theCommand
+            else
+                activate
+                repeat 30 times
+                    if (count of windows) > 0 then exit repeat
+                    delay 0.1
+                end repeat
+                if (count of windows) > 0 and not (busy of selected tab of window 1) then
+                    do script theCommand in window 1
+                else
+                    do script theCommand
+                end if
+            end if
             activate
         end tell
         """
+    }
+
+    private static func runTerminalScript(_ command: String) async -> TerminalLaunchResult {
+        let source = terminalScript(for: command, workingDirectory: preparedWorkingDirectory().path)
         return await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 var error: NSDictionary?
@@ -631,6 +722,54 @@ actor GuidedInstallRunner {
         "'" + string.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    // MARK: - Quit cleanup
+
+    /// Identifies one started process in the quit registry.
+    private struct ProcessGroupID: Hashable, Sendable {
+        let id = UUID()
+    }
+
+    private struct QuitRegistry {
+        var groups: [ProcessGroupID: pid_t] = [:]
+        var observerInstalled = false
+    }
+
+    private static let quitRegistry = OSAllocatedUnfairLock(initialState: QuitRegistry())
+
+    /// Sign-in CLIs we start are stopped when Tokenomics quits.
+    ///
+    /// **Why:** they don't end with us. gemini relaunches itself as a child node
+    /// and waits for the browser sign-in with a local web server open, so after a
+    /// quit mid-sign-in it kept running, orphaned, for as long as its own timeout.
+    /// Only sign-in CLIs are tracked: an install that's already underway is left
+    /// to finish rather than cut off halfway.
+    private static func stopOnQuit(remember group: ProcessGroupID, pid: pid_t) {
+        let installObserver = quitRegistry.withLock { registry -> Bool in
+            registry.groups[group] = pid
+            defer { registry.observerInstalled = true }
+            return !registry.observerInstalled
+        }
+        guard installObserver else { return }
+        // The token is never removed: the observer lives as long as the app.
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { _ in
+            stopTrackedProcessesForQuit()
+        }
+    }
+
+    private static func stopOnQuit(forget group: ProcessGroupID) {
+        quitRegistry.withLock { _ = $0.groups.removeValue(forKey: group) }
+    }
+
+    /// Signals every tracked sign-in CLI and its children. Runs at quit.
+    static func stopTrackedProcessesForQuit() {
+        let pids = quitRegistry.withLock { Array($0.groups.values) }
+        for pid in pids where pid > 0 && getpgid(pid) == pid {
+            kill(-pid, SIGTERM)
+        }
+    }
+
     // MARK: - Private process runner
 
     private func runProcess(
@@ -645,7 +784,7 @@ actor GuidedInstallRunner {
 
         process.executableURL = executable
         process.arguments = args
-        process.environment = buildEnvironment(extra: extraEnv)
+        process.environment = Self.environment(for: .interactive, executable: executable, extra: extraEnv)
         process.currentDirectoryURL = Self.preparedWorkingDirectory()
         process.standardInput = stdinPipe
 
@@ -657,20 +796,20 @@ actor GuidedInstallRunner {
         // Wait for exit without blocking the actor. `waitUntilExit()` would hold the
         // actor for the process's whole life, so `cancel()` couldn't run until a
         // long-lived CLI (the interactive `gemini`) exited on its own — i.e. never.
-        let (exitSignal, exitContinuation) = AsyncStream<Void>.makeStream()
-        process.terminationHandler = { _ in
-            exitContinuation.yield()
-            exitContinuation.finish()
-        }
+        // Forgotten the moment it exits, so quitting can never signal a reused pid.
+        let processGroup = ProcessGroupID()
+        let exitSignal = Self.exitSignal(for: process) { Self.stopOnQuit(forget: processGroup) }
 
         try process.run()
+        Self.stopOnQuit(remember: processGroup, pid: process.processIdentifier)
+        // An instant exit may have run the forget above before this remember.
+        if !process.isRunning { Self.stopOnQuit(forget: processGroup) }
         Self.log.info("[GuidedInstallRunner] \(executable.lastPathComponent) \(args.joined(separator: " ")) (pid=\(process.processIdentifier))")
 
         // One scanner for both pipes: gh prints the code and the URL on separate lines.
         let scanner = DeviceCodeScanner()
 
-        // Detached (and streamLines nonisolated) so both pipes drain while this
-        // actor blocks in waitUntilExit() — otherwise a full pipe deadlocks.
+        // Both pipes drain on their own threads, so a full one can never stall the CLI.
         let stdoutTask = Task.detached {
             await self.streamLines(from: stdoutPipe.fileHandleForReading) { line in
                 continuation.yield(.stdout(line))
@@ -690,8 +829,11 @@ actor GuidedInstallRunner {
         }
 
         for await _ in exitSignal {}
-        _ = await stdoutTask.result
-        _ = await stderrTask.result
+        // After a cancel, don't wait for output a stray child might keep open.
+        if !wasCancelled(process) {
+            _ = await stdoutTask.result
+            _ = await stderrTask.result
+        }
         // A relaunch may already have replaced this with a newer process; keep that one.
         if self.runningProcess === process { self.runningProcess = nil }
 
@@ -703,35 +845,94 @@ actor GuidedInstallRunner {
 
     // MARK: - Environment helpers
 
-    /// Builds the base subprocess environment, optionally merging caller-supplied extras.
+    /// What a subprocess is for, which decides whether it may ask the user anything.
+    enum ProcessKind: Sendable {
+        /// npm / brew / the Claude installer: stdin is closed, nobody can answer.
+        case install
+        /// A sign-in CLI (`gemini`, `codex login`, `gh auth login`) we answer for the user.
+        case interactive
+    }
+
+    /// Builds the subprocess environment, optionally merging caller-supplied extras.
     ///
     /// Key variables:
-    /// - PATH: inherits current PATH, prepending our per-user bin dir so that
-    ///   binaries we installed are immediately visible without re-sourcing.
+    /// - PATH: see `searchPath`. The app's own PATH is too thin when it's opened from Finder.
     /// - HOME: inherits the actual user home so CLIs write auth files to the right place.
-    /// - TERM/CI: suppress interactive color/progress output.
-    private func buildEnvironment(extra: [String: String]?) -> [String: String] {
-        let currentPath = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/local/bin"
-        let ourBinPath = GuidedInstallRunner.npmBinDir.path
-
+    /// - TERM: `dumb` suppresses color and cursor-drawing output we'd have to parse around.
+    /// - CI: installs only. Their stdin is a closed pipe, so `CI=true` keeps npm and brew
+    ///   from waiting on prompts and drawing spinners — the behavior installs were
+    ///   verified with. Sign-in CLIs must NOT get it: gemini reads `CI=true` as "no human
+    ///   here" and exits with "Manual authorization is required but the current session
+    ///   is non-interactive" instead of asking "Do you want to continue? [Y/n]".
+    static func environment(
+        for kind: ProcessKind,
+        executable: URL?,
+        extra: [String: String]?,
+        inherited: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
         var env: [String: String] = [
-            "PATH": "\(ourBinPath):\(currentPath)",
+            "PATH": searchPath(executable: executable, inherited: inherited["PATH"]),
             "HOME": NSHomeDirectory(),
             "TERM": "dumb",
-            "CI": "true",
         ]
-
-        if let lang = ProcessInfo.processInfo.environment["LANG"] {
+        if kind == .install {
+            env["CI"] = "true"
+        }
+        if let lang = inherited["LANG"] {
             env["LANG"] = lang
         }
-
         if let extra {
-            for (key, value) in extra {
-                env[key] = value
-            }
+            env.merge(extra) { _, new in new }
         }
-
         return env
+    }
+
+    /// The PATH every subprocess gets, using what's installed on this Mac.
+    static func searchPath(executable: URL?, inherited: String?) -> String {
+        let toolDirectories = [
+            SystemPrerequisiteDetector.nodePath(),
+            SystemPrerequisiteDetector.npmPath(),
+            SystemPrerequisiteDetector.homebrewPath(),
+        ].compactMap { $0?.deletingLastPathComponent().path }
+
+        return searchPath(
+            executableDirectory: executable?.deletingLastPathComponent().path,
+            toolDirectories: toolDirectories,
+            home: NSHomeDirectory(),
+            inherited: inherited
+        )
+    }
+
+    /// Builds PATH from its parts, de-duplicated, first occurrence wins.
+    ///
+    /// **Why not just the app's PATH:** opened from Finder, an app inherits
+    /// `/usr/bin:/bin:/usr/sbin:/sbin`. npm and every npm-installed CLI start with
+    /// `#!/usr/bin/env node`, so without node's folder on PATH they die with
+    /// "env: node: No such file or directory".
+    ///
+    /// Order matters for which `node` wins: our own bin first (CLIs we installed),
+    /// then the folder of the program being run (an nvm `npm` must use the nvm `node`
+    /// sitting next to it), then the node/npm/brew folders the detector found, the
+    /// usual install locations, the system folders, and finally whatever the app
+    /// inherited (more when launched from a shell).
+    static func searchPath(
+        executableDirectory: String?,
+        toolDirectories: [String],
+        home: String,
+        inherited: String?
+    ) -> String {
+        let candidates: [String] =
+            [npmBinDir.path]
+            + [executableDirectory].compactMap { $0 }
+            + toolDirectories
+            + ["/opt/homebrew/bin", "/usr/local/bin", "\(home)/.local/bin"]
+            + ["/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+            + (inherited?.split(separator: ":").map(String.init) ?? [])
+
+        var seen = Set<String>()
+        return candidates
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+            .joined(separator: ":")
     }
 
     // MARK: - Line streaming
@@ -743,19 +944,56 @@ actor GuidedInstallRunner {
     /// A question the CLI is waiting on is delivered too, even without a line
     /// break: gemini prints "Do you want to continue? [Y/n]: " and blocks on stdin,
     /// so a newline-only reader never saw it and the browser never opened.
+    ///
+    /// With `keepingLines`, also returns every line, for failure classification.
+    ///
+    /// **Why `read(2)` on a dispatch thread, not `FileHandle.bytes`:** on a pipe,
+    /// `bytes` held data back until its buffer filled or the process exited — in a
+    /// test, a line written right away arrived only at exit in 19 of 20 runs. That
+    /// hid gemini's "[Y/n]" question and device codes, which only matter while the
+    /// CLI is still waiting. `read(2)` returns whatever has arrived. The blocking
+    /// read runs on a dispatch thread so it never occupies a Swift concurrency thread.
+    @discardableResult
     nonisolated private func streamLines(
         from handle: FileHandle,
-        handler: @Sendable (String) -> Void
-    ) async {
-        var splitter = OutputLineSplitter()
-        do {
-            for try await byte in handle.bytes {
-                if let line = splitter.append(byte) { handler(line) }
+        keepingLines: Bool = false,
+        handler: @escaping @Sendable (String) -> Void
+    ) async -> [String] {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                continuation.resume(returning: Self.readLines(
+                    from: handle.fileDescriptor, keepingLines: keepingLines, handler: handler))
             }
-            if let rest = splitter.finish() { handler(rest) }
-        } catch {
-            Self.log.error("[GuidedInstallRunner] output stream ended with error: \(error.localizedDescription)")
         }
+    }
+
+    /// Blocking: reads `descriptor` until end-of-file, delivering lines as they form.
+    private static func readLines(
+        from descriptor: Int32,
+        keepingLines: Bool,
+        handler: (String) -> Void
+    ) -> [String] {
+        var splitter = OutputLineSplitter()
+        var kept: [String] = []
+        func deliver(_ line: String) {
+            handler(line)
+            if keepingLines { kept.append(line) }
+        }
+        var chunk = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let count = chunk.withUnsafeMutableBytes { read(descriptor, $0.baseAddress, $0.count) }
+            if count < 0, errno == EINTR { continue }
+            if count < 0 {
+                log.error("[GuidedInstallRunner] output read failed: errno \(errno)")
+                break
+            }
+            if count == 0 { break }
+            for byte in chunk[..<count] {
+                if let line = splitter.append(byte) { deliver(line) }
+            }
+        }
+        if let rest = splitter.finish() { deliver(rest) }
+        return kept
     }
 
     // MARK: - EACCES classification helper

@@ -149,33 +149,55 @@ enum SystemPrerequisiteDetector {
     ///
     /// Version managers supported:
     /// - **nvm**: `~/.nvm/versions/node/` contains one directory per installed
-    ///   version (e.g. `v22.0.0`). We enumerate and take the first that has the
-    ///   binary. (The active version would normally be on PATH, but here we just
-    ///   want to confirm Node is available somewhere.)
-    /// - **fnm**: `~/.fnm/aliases/default/bin/` points to the default version.
+    ///   version (e.g. `v22.0.0`). We take the newest that has the binary.
+    ///   Directory listings come back in no particular order, so without sorting
+    ///   an old Node (too old for the CLIs we install) could win at random.
+    /// - **fnm**: `aliases/default/bin/` points to the default version. Its folder
+    ///   is `~/Library/Application Support/fnm` on macOS by default,
+    ///   `~/.local/share/fnm` with XDG, or `~/.fnm` for older installs.
     /// - **Volta**: `~/.volta/bin/` is a flat bin directory.
     private static func versionManagerPaths(binary: String) -> [String] {
         let home = NSHomeDirectory()
         var paths: [String] = []
 
-        // nvm: enumerate ~/.nvm/versions/node/*/bin/<binary>
+        // nvm: ~/.nvm/versions/node/*/bin/<binary>, newest version first
         let nvmVersionsDir = URL(fileURLWithPath: "\(home)/.nvm/versions/node")
         if let entries = try? FileManager.default.contentsOfDirectory(
             at: nvmVersionsDir,
             includingPropertiesForKeys: [.isDirectoryKey],
             options: .skipsHiddenFiles
         ) {
-            for entry in entries {
+            let newestFirst = entries.sorted {
+                isNewerVersion($0.lastPathComponent, than: $1.lastPathComponent)
+            }
+            for entry in newestFirst {
                 paths.append(entry.appendingPathComponent("bin/\(binary)").path)
             }
         }
 
-        // fnm: ~/.fnm/aliases/default/bin/<binary>
-        paths.append("\(home)/.fnm/aliases/default/bin/\(binary)")
+        // fnm: <fnm dir>/aliases/default/bin/<binary>
+        for fnmDirectory in ["Library/Application Support/fnm", ".local/share/fnm", ".fnm"] {
+            paths.append("\(home)/\(fnmDirectory)/aliases/default/bin/\(binary)")
+        }
 
         // Volta: ~/.volta/bin/<binary>
         paths.append("\(home)/.volta/bin/\(binary)")
 
         return paths
+    }
+
+    /// Compares nvm folder names like `v22.11.0` numerically, so `v9` < `v18`.
+    /// Names that aren't versions sort last.
+    static func isNewerVersion(_ lhs: String, than rhs: String) -> Bool {
+        func parts(_ name: String) -> [Int]? {
+            let numbers = name.drop { $0 == "v" }.split(separator: ".").map { Int($0) }
+            guard !numbers.isEmpty, numbers.allSatisfy({ $0 != nil }) else { return nil }
+            return numbers.compactMap { $0 }
+        }
+        switch (parts(lhs), parts(rhs)) {
+        case let (left?, right?): return right.lexicographicallyPrecedes(left)
+        case (_?, nil): return true
+        default: return false
+        }
     }
 }
