@@ -90,7 +90,9 @@ struct SetupPlanStep: View {
 
     private func stepCard(_ step: SetupPlan.Step) -> some View {
         HStack(alignment: .top, spacing: Tokens.Spacing.s4) {
-            stepCheckbox(done: completedSteps.contains(step.number))
+            // No "active" state: the live work happens on the connector screen;
+            // this screen is just the path tracker.
+            StepCheck(done: completedSteps.contains(step.number))
 
             VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
                 HStack(alignment: .firstTextBaseline) {
@@ -133,29 +135,6 @@ struct SetupPlanStep: View {
                 .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
-    }
-
-    /// Empty circle while pending; accent fill + checkmark once the step is done.
-    /// (No "active" state — the live work happens on the connector screen; this
-    /// screen is just the path tracker.)
-    private func stepCheckbox(done: Bool) -> some View {
-        ZStack {
-            Circle()
-                .fill(done ? Tokens.Color.accent(scheme) : Color.clear)
-            Circle()
-                .strokeBorder(
-                    done ? Tokens.Color.accent(scheme) : Tokens.Color.borderStrong(scheme),
-                    lineWidth: 1.5
-                )
-            if done {
-                // On-accent foreground (ink900/white) — actionPrimary is the same cyan
-                // as the fill in dark mode and would be invisible.
-                Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(scheme == .dark ? Tokens.Color.ink900 : Color.white)
-            }
-        }
-        .frame(width: 24, height: 24)
     }
 }
 

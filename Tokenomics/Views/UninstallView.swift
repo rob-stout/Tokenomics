@@ -14,7 +14,8 @@ import SwiftUI
 struct UninstallView: View {
     enum Phase: Equatable {
         case confirming
-        case working
+        /// `checked` rows of "We'll remove", counted from the top, are done.
+        case working(checked: Int)
         /// `appTrashed` is false when macOS refused to move the app (e.g. it was
         /// run from a read-only disk image), so the person must drag it themselves.
         case done(appTrashed: Bool)
@@ -27,13 +28,18 @@ struct UninstallView: View {
 
     @Environment(\.colorScheme) private var scheme
 
+    /// Listed in the order of `UninstallService.Step`, which is the order the
+    /// rows check off.
     private static let removed: [Row] = [
         Row(title: "Tokenomics and its settings",
-            detail: "The app, its widgets and your preferences"),
+            detail: "The app, its widgets and your preferences",
+            step: .appAndSettings),
         Row(title: "Browser extension connection",
-            detail: "The extension itself stays in your browser until you remove it there"),
+            detail: "The extension itself stays in your browser until you remove it there",
+            step: .browserConnection),
         Row(title: "API keys saved in Tokenomics",
-            detail: "Only the copies Tokenomics kept. Your accounts aren't affected"),
+            detail: "Only the copies Tokenomics kept. Your accounts aren't affected",
+            step: .apiKeys),
     ]
 
     private static let kept: [Row] = [
@@ -69,6 +75,11 @@ struct UninstallView: View {
         return false
     }
 
+    private var isWorking: Bool {
+        if case .working = phase { return true }
+        return false
+    }
+
     private var confirmation: some View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
@@ -99,7 +110,7 @@ struct UninstallView: View {
                     }
                     .buttonStyle(.tokenPrimary)
                 }
-                .disabled(phase == .working)
+                .disabled(isWorking)
                 .padding(.top, Tokens.Spacing.s6)
             }
             .windowBody()
@@ -110,7 +121,7 @@ struct UninstallView: View {
     /// Spinner in the button's own text color, like the API-key step's Save.
     @ViewBuilder
     private var uninstallLabel: some View {
-        if phase == .working {
+        if isWorking {
             HStack(spacing: Tokens.Spacing.s2) {
                 CircularSpinner(size: 14, color: scheme == .dark ? Tokens.Color.ink900 : .white)
                 Text("Uninstalling…")
@@ -150,7 +161,16 @@ struct UninstallView: View {
     private struct Row: Identifiable {
         let title: String
         let detail: String
+        /// The removal this row stands for; nil for rows that stay.
+        var step: UninstallService.Step?
         var id: String { title }
+    }
+
+    private func isChecked(_ row: Row) -> Bool {
+        guard case .working(let checked) = phase,
+              let step = row.step,
+              let index = UninstallService.Step.allCases.firstIndex(of: step) else { return false }
+        return index < checked
     }
 
     private enum Kind { case removed, kept }
@@ -172,7 +192,7 @@ struct UninstallView: View {
     /// guide v4 `.check-row` text and padding, without its icon slot:
     /// 12×16 padding · label 14/500 text · sublabel 12 text-muted.
     private func itemRow(_ row: Row) -> some View {
-        HStack(spacing: 0) {
+        CheckOffRow(isChecked: isChecked(row)) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.title)
                     .font(Tokens.Typography.Onboarding.body.weight(.medium))
@@ -182,7 +202,6 @@ struct UninstallView: View {
                     .foregroundStyle(Tokens.Color.textMuted(scheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
         }
         .padding(.vertical, Tokens.Spacing.s3)
         .padding(.horizontal, Tokens.Spacing.s4)
@@ -203,6 +222,68 @@ struct UninstallView: View {
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Tokens.Color.success(scheme))
         }
+    }
+}
+
+// MARK: - Check-off row
+
+/// A row that, once checked, slides its text right and then pops the shared
+/// step check (`StepCheck`, the setup plan's mark) into the room it opened. The check sits where the
+/// text starts, next to what it confirms, rather than off at the far edge.
+/// Unchecked rows keep the confirmation layout exactly, and
+/// the list's hairlines stay put since the section draws them, not the row.
+private struct CheckOffRow<Content: View>: View {
+    let isChecked: Bool
+    @ViewBuilder let content: Content
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Both start in their final state when the row is first drawn already
+    /// checked (a window reopened mid-run), so nothing replays.
+    @State private var textShifted: Bool
+    @State private var checkShown: Bool
+
+    /// Guide v4 `.check-row`: a 22pt icon column and a 14pt gap to the text
+    /// (written as the detect step writes it, so the two agree).
+    private static var checkSize: CGFloat { 22 }
+    private static var checkGap: CGFloat { Tokens.Spacing.s4 - 2 }
+    private static var textShift: CGFloat { checkSize + checkGap }
+
+    init(isChecked: Bool, @ViewBuilder content: () -> Content) {
+        self.isChecked = isChecked
+        self.content = content()
+        _textShifted = State(initialValue: isChecked)
+        _checkShown = State(initialValue: isChecked)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            content
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, textShifted ? Self.textShift : 0)
+        // Centred on the row, like `.check-row`'s `align-items: center`.
+        .overlay(alignment: .leading) {
+            if checkShown {
+                StepCheck(done: true, size: Self.checkSize)
+                    .successPop()
+                    .accessibilityLabel("Removed")
+            }
+        }
+        .task(id: isChecked) { await checkOff() }
+    }
+
+    /// Slide first, then the pop, so the check lands in space that's already
+    /// open. Slide (0.22 s) + pop (~0.45 s) fit inside the 0.8 s between checks.
+    private func checkOff() async {
+        guard isChecked, !checkShown else { return }
+        guard !reduceMotion else {
+            textShifted = true
+            checkShown = true
+            return
+        }
+        withAnimation(Tokens.Motion.ease) { textShifted = true }
+        try? await Task.sleep(for: .seconds(Tokens.Motion.standard))
+        checkShown = true
     }
 }
 
@@ -228,21 +309,48 @@ struct UninstallView: View {
         .preferredColorScheme(.dark)
 }
 
-/// Click Uninstall to see the real transition, including the check's pop (which
-/// only plays when the done state appears, so the static previews above can't
-/// show it). Nothing is removed; Done resets the preview.
+#Preview("Uninstalling (row 1 checked) — light") {
+    UninstallView(phase: .working(checked: 1), onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.light)
+}
+
+#Preview("Uninstalling (row 1 checked) — dark") {
+    UninstallView(phase: .working(checked: 1), onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.dark)
+}
+
+/// Click Uninstall to see the real sequence: the view model's own pacing over
+/// fake steps, the row checks popping in, then the done screen's pop. Nothing
+/// is removed; Done resets the preview.
 #Preview("Uninstall flow — click Uninstall") {
-    @Previewable @State var phase: UninstallView.Phase = .confirming
+    @Previewable @State var model = UninstallPreviewRun.makeModel()
     UninstallView(
-        phase: phase,
+        phase: model.phase,
         onCancel: {},
-        onUninstall: {
-            phase = .working
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                phase = .done(appTrashed: true)
-            }
-        },
-        onDone: { phase = .confirming }
+        onUninstall: { model.uninstall() },
+        onDone: { model = UninstallPreviewRun.makeModel() }
     )
     .preferredColorScheme(.dark)
+}
+
+/// Fake steps for the interactive preview, finishing in removal order like the
+/// real ones: the browser manifests and keys at once, the app's own files
+/// (which include the private CLI copies) after a couple of seconds.
+@MainActor
+private enum UninstallPreviewRun {
+    static func makeModel() -> UninstallViewModel {
+        UninstallViewModel(
+            run: { progress in
+                try? await Task.sleep(for: .milliseconds(100))
+                progress(.browserConnection)
+                progress(.apiKeys)
+                try? await Task.sleep(for: .seconds(2))
+                progress(.appAndSettings)
+                return true
+            },
+            quit: {},
+            showWindow: {},
+            pacing: .live
+        )
+    }
 }
