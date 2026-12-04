@@ -12,7 +12,7 @@ import SwiftUI
 ///     know you're done…" cue)
 ///   - Centered .terminal-mini illustration with "claude" heading + version row
 ///   - Centered caption "When your Terminal looks like this, you're signed in."
-///   - .polling pill — dashed border, surface-2 bg, accent spinner
+///   - .polling pill — dashed border, surface-hover bg, accent spinner
 ///   - WindowFooter: ← Back ghost-sm | "I'm signed in — check now" secondary
 struct AwaitExternalAuthView: View {
     /// Short headline.
@@ -207,7 +207,7 @@ struct AwaitExternalAuthView: View {
             + Text(" for authentication — make sure you're logged in to Claude Code.")
     }
 
-    /// Mockup .polling lines 989–998: dashed border-strong, surface-2 bg, r-sm,
+    /// Mockup .polling lines 989–998: dashed border-strong, surface-hover bg, r-sm,
     /// padding 14×16, accent spinner + 13px textMuted message.
     private var pollingPill: some View {
         HStack(alignment: .center, spacing: Tokens.Spacing.s2 + 2) { // 10pt
@@ -223,7 +223,7 @@ struct AwaitExternalAuthView: View {
         .padding(.horizontal, Tokens.Spacing.s4) // 16pt
         .padding(.vertical, Tokens.Spacing.s4 - 2) // 14pt
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.Radius.sm)
                 .stroke(

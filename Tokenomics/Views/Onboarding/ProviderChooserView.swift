@@ -284,7 +284,7 @@ struct ProviderChooserView: View {
     // MARK: - Legend
 
     /// "Quick = one sign-in, Guided = step-by-step" callout.
-    /// mockup .legend: surface-2 bg, border, sm radius, 12.5px, text-muted
+    /// mockup .legend: surface-hover bg, border, sm radius, 12.5px, text-muted
     private var legendHint: some View {
         Text("Some providers connect with one sign-in (**Quick**). Others take a few steps — we walk you through every one (**Guided**). A few steps, like installing Homebrew or signing in to Claude Code, open Terminal for you.")
             .font(Tokens.Typography.Onboarding.small)
@@ -293,7 +293,7 @@ struct ProviderChooserView: View {
             .padding(.horizontal, Tokens.Spacing.s4 - 2) // 14pt
             .padding(.vertical, Tokens.Spacing.s3)        // 12pt
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Tokens.Color.surface2(scheme))
+            .background(Tokens.Color.surfaceHover(scheme))
             .overlay(
                 RoundedRectangle(cornerRadius: Tokens.Radius.sm)
                     .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
@@ -367,10 +367,7 @@ private func chooserPreview() -> some View {
         onAllSet: {},
         onBack: {}
     )
-    // Chooser winbody inset — matches mockup .winbody padding: 32px 40px 28px
-    .padding(.top, Tokens.Spacing.s6)        // 32pt
-    .padding(.horizontal, 40)                // 40pt — mockup literal
-    .padding(.bottom, Tokens.Spacing.s5 + 4) // 28pt
+    .windowBody()
 }
 
 #Preview("Provider chooser — light") {

@@ -18,13 +18,13 @@ struct LoginView: View {
 
             Text("Track your AI usage limits.")
                 .scaledFont(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
 
             // Hard break keeps the two lines about the same length.
             Text("Connect a provider to start tracking.\nMost use an API key or CLI sign-in.")
                 .scaledFont(.caption)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Tokens.Popover.textSubtle)
                 .multilineTextAlignment(.center)
                 // The popover proposes a fixed width; without this the line truncates instead of wrapping.
                 .fixedSize(horizontal: false, vertical: true)
@@ -38,7 +38,7 @@ struct LoginView: View {
             if let setupURL = URL(string: "https://trytokenomics.com/setup") {
                 Link("View setup guide →", destination: setupURL)
                     .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
             }
         }
         .padding()

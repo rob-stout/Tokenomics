@@ -502,7 +502,7 @@ actor GeminiConnector: ProviderConnector {
                 title: "Install Node.js",
                 body: "Now we'll install Node.js using Homebrew. About 30 seconds, no extra permissions needed.",
                 commandPreview: "brew install node",
-                footnote: "Node.js goes where Homebrew keeps it. The command-line tools Tokenomics adds afterwards go into ~/.tokenomics-cli, separate from your global npm.",
+                footnote: "This is the official Node.js package, straight from Homebrew.",
                 skipLabel: "Already have Node.js? Skip this step"
             )
         case .geminiCLI:
@@ -510,7 +510,7 @@ actor GeminiConnector: ProviderConnector {
                 title: "Install Gemini CLI",
                 body: "Tokenomics will install Google's command-line Gemini tool. About 30 seconds.",
                 commandPreview: "npm install -g @google/gemini-cli",
-                footnote: "Installed to ~/.tokenomics-cli — keeps Tokenomics' tools out of your global npm.",
+                footnote: "This is Google's official Gemini CLI package, straight from npm.",
                 skipLabel: "Already have Gemini CLI? Skip this step"
             )
         }

@@ -810,7 +810,8 @@
 
   /* ---------- MENU-BAR POPOVER ---------- */
   .menubar-scene {
-    --mb-wall: linear-gradient(to bottom right, rgba(47,132,191,0.15), rgba(47,132,191,0.40));
+    /* Backdrop = the widget fade (same stops as .widget.light / .widget.dark). */
+    --mb-wall: linear-gradient(135deg, #F3EFE5 1.6%, #E6E0D4 84.5%);
     --mb-wall-ring: rgba(0,0,0,0.06);
     --mb-bar-bg: rgba(255,255,255,0.35);
     --mb-bar-edge: rgba(0,0,0,0.06);
@@ -839,10 +840,7 @@
     box-shadow: inset 0 0 0 1px var(--mb-wall-ring), 0 10px 40px -10px rgba(0,0,0,0.18);
   }
   [data-theme="dark"] .menubar-scene {
-    --mb-wall:
-      radial-gradient(120% 80% at 80% 0%, #2b2235 0%, transparent 55%),
-      radial-gradient(100% 100% at 20% 100%, #14182b 0%, transparent 60%),
-      linear-gradient(180deg, #1a1d2e 0%, #0e1120 100%);
+    --mb-wall: linear-gradient(135deg, #0E334D 10.3%, #051928 88.1%);
     --mb-wall-ring: rgba(255,255,255,0.05);
     --mb-bar-bg: rgba(255,255,255,0.06);
     --mb-bar-edge: rgba(255,255,255,0.05);
@@ -1559,6 +1557,39 @@
   .tagchip.comp  { background:color-mix(in srgb,var(--success) 16%,transparent); color:var(--success); }
   .tagchip.fix   { background:color-mix(in srgb,var(--warning) 18%,transparent); color:var(--warning); }
   .tagchip.q     { background:color-mix(in srgb,var(--danger) 16%,transparent); color:var(--danger); }
+
+
+  /* ===== §04 ICONOGRAPHY ===== */
+  .ic-prov { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:var(--s-3); }
+  .ic-prov .cell { border:1px solid var(--border); border-radius:var(--r-md); overflow:hidden; background:var(--surface); }
+  .ic-prov .sw { display:flex; }
+  .ic-prov .sw span { flex:1; display:flex; align-items:center; justify-content:center; height:56px; }
+  .ic-prov .sw img { width:24px; height:24px; }
+  .ic-prov .sw .b { background:#F3EFE5; }
+  .ic-prov .sw .d { background:linear-gradient(135deg, #F3EFE5 1.6%, #E6E0D4 84.5%); }
+  .ic-prov .sw .w { background:linear-gradient(135deg, #0E334D 10.3%, #051928 88.1%); }
+  .ic-prov .nm { padding:8px 10px; font-size:13px; font-weight:600; }
+  .ic-prov .nm small { display:block; font-weight:400; font-size:11px; color:var(--text-subtle); }
+  .ic-sym { display:grid; grid-template-columns:repeat(auto-fill,minmax(132px,1fr)); gap:var(--s-2); }
+  .ic-sym .cell { display:flex; flex-direction:column; align-items:center; gap:6px; padding:12px 6px 10px; border-radius:var(--r-sm); background:var(--surface); border:1px solid var(--border); text-align:center; }
+  .ic-sym img { width:32px; height:32px; }
+  .ic-sym .dark { display:none; }
+  [data-theme="dark"] .ic-sym .light { display:none; }
+  [data-theme="dark"] .ic-sym .dark { display:block; }
+  .ic-sym code { font-size:10.5px; word-break:break-all; background:none; padding:0; }
+  .ic-sym .where { font-size:10px; color:var(--text-subtle); line-height:1.3; }
+  .ic-custom img.tpl { filter:invert(1) brightness(0.25); }
+  [data-theme="dark"] .ic-custom img.tpl { filter:none; }
+  /* ===== §19 POPOVER SYSTEM — real renders of the app's SwiftUI views ===== */
+  /* PNGs come from TokenomicsTests/DocSnapshotTests (transparent, light + dark);
+     the glass .menubar-popover stands in for the system material. */
+  .ps-pop { width:100%; max-width:400px; padding:0; overflow:hidden; }
+  .ps-pop::before { display:none; }
+  .ps-pop img { display:block; width:100%; height:auto; }
+  .ps-pop .dark { display:none; }
+  [data-theme="dark"] .ps-pop .light { display:none; }
+  [data-theme="dark"] .ps-pop .dark { display:block; }
+  .ps-cap { font-size:var(--fs-micro); color:var(--text-subtle); margin:var(--s-2) 0 0; text-align:center; }
 </style>
 </head>
 <body>
@@ -1574,9 +1605,11 @@
         <a href="#foundations">Foundations</a>
         <a href="#color">Color</a>
         <a href="#type">Type</a>
+        <a href="#icons">Icons</a>
         <a href="#components">Components</a>
         <a href="#widgets">Widgets</a>
         <a href="#menubar-icon">App</a>
+        <a href="#popover-system">Popover</a>
         <a href="#proposals">Gaps</a>
       </div>
       <button class="theme-toggle" id="themeToggle" aria-label="Toggle theme">Dark</button>
@@ -1607,22 +1640,24 @@
         <li><a href="#foundations">01 · Foundations</a></li>
         <li><a href="#color">02 · Color</a></li>
         <li><a href="#type">03 · Typography</a></li>
-        <li><a href="#space">04 · Space &amp; Radius</a></li>
-        <li><a href="#shadow">05 · Shadow &amp; Motion</a></li>
-        <li><a href="#components">06 · Components</a></li>
-        <li><a href="#widgets">07 · Widget mockups</a></li>
-        <li><a href="#showcase">08 · Widget showcase</a></li>
-        <li><a href="#popover">09 · Menu-bar popover</a></li>
-        <li><a href="#pace-diagram">10 · Pace-dot diagram</a></li>
-        <li><a href="#install">11 · Install block</a></li>
-        <li><a href="#semantic">12 · Semantic colors</a></li>
-        <li><a href="#app-components">13 · App components</a></li>
-        <li><a href="#menubar-icon">14 · Menu-bar icon</a></li>
-        <li><a href="#brand-aggregation">15 · Brand aggregation</a></li>
-        <li><a href="#extension">16 · Browser extension</a></li>
-        <li><a href="#surface-matrix">17 · Cross-surface matrix</a></li>
-        <li><a href="#proposals">18 · Gaps &amp; proposals</a></li>
-        <li><a href="#tokens">19 · Token reference</a></li>
+        <li><a href="#icons">04 · Iconography</a></li>
+        <li><a href="#space">05 · Space &amp; Radius</a></li>
+        <li><a href="#shadow">06 · Shadow &amp; Motion</a></li>
+        <li><a href="#components">07 · Components</a></li>
+        <li><a href="#widgets">08 · Widget mockups</a></li>
+        <li><a href="#showcase">09 · Widget showcase</a></li>
+        <li><a href="#popover">10 · Menu-bar popover</a></li>
+        <li><a href="#pace-diagram">11 · Pace-dot diagram</a></li>
+        <li><a href="#install">12 · Install block</a></li>
+        <li><a href="#semantic">13 · Semantic colors</a></li>
+        <li><a href="#app-components">14 · App components</a></li>
+        <li><a href="#menubar-icon">15 · Menu-bar icon</a></li>
+        <li><a href="#brand-aggregation">16 · Brand aggregation</a></li>
+        <li><a href="#extension">17 · Browser extension</a></li>
+        <li><a href="#surface-matrix">18 · Cross-surface matrix</a></li>
+        <li><a href="#popover-system">19 · Popover system</a></li>
+        <li><a href="#proposals">20 · Gaps &amp; proposals</a></li>
+        <li><a href="#tokens">21 · Token reference</a></li>
       </ol>
     </aside>
 
@@ -1748,11 +1783,137 @@
       </div>
     </section>
 
+    <!-- ICONOGRAPHY · app addendum -->
+    <section id="icons">
+      <div class="section-header">
+        <div>
+          <span class="kicker">04 · Iconography</span>
+          <h2>Every icon, in one place <span class="app-tag">app addendum</span></h2>
+          <p>Three families: <strong>provider marks</strong> (the brand SVGs), <strong>SF Symbols</strong> (every UI glyph in the menu bar, popover, settings and onboarding) and a few <strong>custom template icons</strong>. Taken from the app on 2026-11-19: the marks are the app&rsquo;s own SVG files, and every SF Symbol was drawn by macOS at 22&nbsp;pt regular, so the glyphs here are exact.</p>
+        </div>
+      </div>
+
+      <h3>Provider marks</h3>
+      <p style="color:var(--text-muted); max-width:72ch;">14 marks × 3 variants, from <code>Resources/Provider Icons/SVG/&lt;name&gt;-&lt;variant&gt;.svg</code> (<code>Provider.iconBaseName</code>). <strong>black</strong> = light UI (popover tabs, onboarding), <strong>d.blue</strong> = light widgets, <strong>white</strong> = dark UI and dark widgets. Brands share marks: OpenAI&rsquo;s mark covers ChatGPT + Codex, and Gemini&rsquo;s covers both Gemini pools. Popover tabs show them at 12&nbsp;pt (0.9 selected / 0.5 idle). AI Connections uses a 16&nbsp;pt mark inside a 26&nbsp;pt tile.</p>
+      <div class="ic-prov">
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/Claude-black.svg" alt=""></span><span class="d"><img src="assets/icons/Claude-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/Claude-white.svg" alt=""></span></div><div class="nm">Claude<small>Claude · Claude Code</small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/Codex-black.svg" alt=""></span><span class="d"><img src="assets/icons/Codex-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/Codex-white.svg" alt=""></span></div><div class="nm">OpenAI<small>ChatGPT + Codex CLI</small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/Gemini-black.svg" alt=""></span><span class="d"><img src="assets/icons/Gemini-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/Gemini-white.svg" alt=""></span></div><div class="nm">Gemini<small>Gemini CLI + Gemini app</small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/Copilot-black.svg" alt=""></span><span class="d"><img src="assets/icons/Copilot-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/Copilot-white.svg" alt=""></span></div><div class="nm">GitHub Copilot<small><code>Copilot</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/Cursor-black.svg" alt=""></span><span class="d"><img src="assets/icons/Cursor-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/Cursor-white.svg" alt=""></span></div><div class="nm">Cursor<small><code>Cursor</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/grok-black.svg" alt=""></span><span class="d"><img src="assets/icons/grok-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/grok-white.svg" alt=""></span></div><div class="nm">Grok<small><code>grok</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/perplexity-black.svg" alt=""></span><span class="d"><img src="assets/icons/perplexity-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/perplexity-white.svg" alt=""></span></div><div class="nm">Perplexity<small><code>perplexity</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/midjourney-black.svg" alt=""></span><span class="d"><img src="assets/icons/midjourney-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/midjourney-white.svg" alt=""></span></div><div class="nm">Midjourney<small><code>midjourney</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/leonardo-black.svg" alt=""></span><span class="d"><img src="assets/icons/leonardo-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/leonardo-white.svg" alt=""></span></div><div class="nm">Leonardo<small><code>leonardo</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/stability-black.svg" alt=""></span><span class="d"><img src="assets/icons/stability-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/stability-white.svg" alt=""></span></div><div class="nm">Stable Diffusion<small>Stability AI</small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/runway-black.svg" alt=""></span><span class="d"><img src="assets/icons/runway-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/runway-white.svg" alt=""></span></div><div class="nm">Runway<small><code>runway</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/elevenlabs-black.svg" alt=""></span><span class="d"><img src="assets/icons/elevenlabs-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/elevenlabs-white.svg" alt=""></span></div><div class="nm">ElevenLabs<small><code>elevenlabs</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/suno-black.svg" alt=""></span><span class="d"><img src="assets/icons/suno-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/suno-white.svg" alt=""></span></div><div class="nm">Suno<small><code>suno</code></small></div></div>
+          <div class="cell"><div class="sw"><span class="b"><img src="assets/icons/udio-black.svg" alt=""></span><span class="d"><img src="assets/icons/udio-d.blue.svg" alt=""></span><span class="w"><img src="assets/icons/udio-white.svg" alt=""></span></div><div class="nm">Udio<small><code>udio</code></small></div></div>
+      </div>
+      <p class="ps-cap" style="text-align:left;">Swatches, left to right: light UI · light widget fade · dark widget fade.</p>
+
+      <h3 style="margin-top:var(--s-6);">SF Symbols <span style="font-family:var(--font-sans); font-size:var(--fs-small); color:var(--text-subtle); font-weight:400;">· 58 in use · grouped by where they appear</span></h3>
+      <p style="color:var(--text-muted); max-width:72ch;">Monochrome, in system text colors (§19 rule), sized by the surrounding text via <code>scaledFont</code> or a <code>13–16 × iconScale</code> frame. Exceptions: the menu-bar error triangle (red), warning states (orange), the Text Size checkmark (blue, see P-10). Vector SVGs exported from macOS: refresh with <code>swift scripts/export-symbol-svgs.swift</code>.</p>
+      <h4 style="margin:var(--s-5) 0 var(--s-2);">Menu bar &amp; Shortcuts</h4>
+      <div class="ic-sym">
+        <div class="cell"><img class="light" src="assets/symbols/exclamationmark.triangle-light.svg" alt=""><img class="dark" src="assets/symbols/exclamationmark.triangle-dark.svg" alt=""><code>exclamationmark.triangle</code><span class="where">Menu-bar error (red) · error states</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/gauge.with.dots.needle.33percent-light.svg" alt=""><img class="dark" src="assets/symbols/gauge.with.dots.needle.33percent-dark.svg" alt=""><code>gauge.with.dots.needle.33percent</code><span class="where">Shortcuts · usage intent</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/menubar.rectangle-light.svg" alt=""><img class="dark" src="assets/symbols/menubar.rectangle-dark.svg" alt=""><code>menubar.rectangle</code><span class="where">Shortcuts · menu-bar intent</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/arrow.clockwise-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.clockwise-dark.svg" alt=""><code>arrow.clockwise</code><span class="where">Refresh intent · footer refresh</span></div>
+      </div>
+      <h4 style="margin:var(--s-5) 0 var(--s-2);">Popover home</h4>
+      <div class="ic-sym">
+        <div class="cell"><img class="light" src="assets/symbols/square.and.arrow.up-light.svg" alt=""><img class="dark" src="assets/symbols/square.and.arrow.up-dark.svg" alt=""><code>square.and.arrow.up</code><span class="where">Header share</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/sparkle.magnifyingglass-light.svg" alt=""><img class="dark" src="assets/symbols/sparkle.magnifyingglass-dark.svg" alt=""><code>sparkle.magnifyingglass</code><span class="where">Detection nudge</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/xmark-light.svg" alt=""><img class="dark" src="assets/symbols/xmark-dark.svg" alt=""><code>xmark</code><span class="where">Nudge dismiss</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/circle.circle-light.svg" alt=""><img class="dark" src="assets/symbols/circle.circle-dark.svg" alt=""><code>circle.circle</code><span class="where">Footer · Smart mode</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/pin.fill-light.svg" alt=""><img class="dark" src="assets/symbols/pin.fill-dark.svg" alt=""><code>pin.fill</code><span class="where">Footer · pinned</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/pin-light.svg" alt=""><img class="dark" src="assets/symbols/pin-dark.svg" alt=""><code>pin</code><span class="where">Pin menu header</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/chevron.down-light.svg" alt=""><img class="dark" src="assets/symbols/chevron.down-dark.svg" alt=""><code>chevron.down</code><span class="where">Pin menu caret</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/gearshape-light.svg" alt=""><img class="dark" src="assets/symbols/gearshape-dark.svg" alt=""><code>gearshape</code><span class="where">Footer settings</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/questionmark.square-light.svg" alt=""><img class="dark" src="assets/symbols/questionmark.square-dark.svg" alt=""><code>questionmark.square</code><span class="where">Tab fallback icon</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/key.fill-light.svg" alt=""><img class="dark" src="assets/symbols/key.fill-dark.svg" alt=""><code>key.fill</code><span class="where">Allow Access state</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/link.badge.plus-light.svg" alt=""><img class="dark" src="assets/symbols/link.badge.plus-dark.svg" alt=""><code>link.badge.plus</code><span class="where">Not connected · launcher</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/chart.bar.doc.horizontal-light.svg" alt=""><img class="dark" src="assets/symbols/chart.bar.doc.horizontal-dark.svg" alt=""><code>chart.bar.doc.horizontal</code><span class="where">Coming soon · Gemini plan</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/sparkles-light.svg" alt=""><img class="dark" src="assets/symbols/sparkles-dark.svg" alt=""><code>sparkles</code><span class="where">Gemini app · AI badge</span></div>
+      </div>
+      <h4 style="margin:var(--s-5) 0 var(--s-2);">Settings</h4>
+      <div class="ic-sym">
+        <div class="cell"><img class="light" src="assets/symbols/chevron.left-light.svg" alt=""><img class="dark" src="assets/symbols/chevron.left-dark.svg" alt=""><code>chevron.left</code><span class="where">Back (every sub-screen)</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/chevron.right-light.svg" alt=""><img class="dark" src="assets/symbols/chevron.right-dark.svg" alt=""><code>chevron.right</code><span class="where">Row chevron</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/circle.grid.2x2-light.svg" alt=""><img class="dark" src="assets/symbols/circle.grid.2x2-dark.svg" alt=""><code>circle.grid.2x2</code><span class="where">AI Connections</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/plus.circle-light.svg" alt=""><img class="dark" src="assets/symbols/plus.circle-dark.svg" alt=""><code>plus.circle</code><span class="where">Setup providers</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/checkmark.square-light.svg" alt=""><img class="dark" src="assets/symbols/checkmark.square-dark.svg" alt=""><code>checkmark.square</code><span class="where">Launch at Login</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/bell-light.svg" alt=""><img class="dark" src="assets/symbols/bell-dark.svg" alt=""><code>bell</code><span class="where">Notifications</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/textformat.size-light.svg" alt=""><img class="dark" src="assets/symbols/textformat.size-dark.svg" alt=""><code>textformat.size</code><span class="where">Text Size</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/info.circle-light.svg" alt=""><img class="dark" src="assets/symbols/info.circle-dark.svg" alt=""><code>info.circle</code><span class="where">How It Works</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/star-light.svg" alt=""><img class="dark" src="assets/symbols/star-dark.svg" alt=""><code>star</code><span class="where">About</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/safari-light.svg" alt=""><img class="dark" src="assets/symbols/safari-dark.svg" alt=""><code>safari</code><span class="where">Tokenomics for Safari</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/ladybug-light.svg" alt=""><img class="dark" src="assets/symbols/ladybug-dark.svg" alt=""><code>ladybug</code><span class="where">Report bugs</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/arrow.triangle.2.circlepath-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.triangle.2.circlepath-dark.svg" alt=""><code>arrow.triangle.2.circlepath</code><span class="where">Check for updates</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/trash-light.svg" alt=""><img class="dark" src="assets/symbols/trash-dark.svg" alt=""><code>trash</code><span class="where">Uninstall</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/power-light.svg" alt=""><img class="dark" src="assets/symbols/power-dark.svg" alt=""><code>power</code><span class="where">Quit</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/rectangle.3.group-light.svg" alt=""><img class="dark" src="assets/symbols/rectangle.3.group-dark.svg" alt=""><code>rectangle.3.group</code><span class="where">Brand aggregation (beta)</span></div>
+      </div>
+      <h4 style="margin:var(--s-5) 0 var(--s-2);">Sub-screens</h4>
+      <div class="ic-sym">
+        <div class="cell"><img class="light" src="assets/symbols/terminal-light.svg" alt=""><img class="dark" src="assets/symbols/terminal-dark.svg" alt=""><code>terminal</code><span class="where">AI Connections · CLI sub-row</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/puzzlepiece.extension-light.svg" alt=""><img class="dark" src="assets/symbols/puzzlepiece.extension-dark.svg" alt=""><code>puzzlepiece.extension</code><span class="where">AI Connections · extension sub-row</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/bell.slash-light.svg" alt=""><img class="dark" src="assets/symbols/bell.slash-dark.svg" alt=""><code>bell.slash</code><span class="where">Notifications · denied</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/arrow.up.forward.square-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.up.forward.square-dark.svg" alt=""><code>arrow.up.forward.square</code><span class="where">Notifications · System Settings</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/minus-light.svg" alt=""><img class="dark" src="assets/symbols/minus-dark.svg" alt=""><code>minus</code><span class="where">Threshold stepper</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/plus-light.svg" alt=""><img class="dark" src="assets/symbols/plus-dark.svg" alt=""><code>plus</code><span class="where">Threshold stepper</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/checkmark-light.svg" alt=""><img class="dark" src="assets/symbols/checkmark-dark.svg" alt=""><code>checkmark</code><span class="where">Text Size · menus · onboarding</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/arrow.up.right-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.up.right-dark.svg" alt=""><code>arrow.up.right</code><span class="where">About · external link</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/person.circle-light.svg" alt=""><img class="dark" src="assets/symbols/person.circle-dark.svg" alt=""><code>person.circle</code><span class="where">About · portfolio</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/chevron.left.forwardslash.chevron.right-light.svg" alt=""><img class="dark" src="assets/symbols/chevron.left.forwardslash.chevron.right-dark.svg" alt=""><code>chevron.left.forwardslash.chevron.right</code><span class="where">About · GitHub</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/cup.and.saucer-light.svg" alt=""><img class="dark" src="assets/symbols/cup.and.saucer-dark.svg" alt=""><code>cup.and.saucer</code><span class="where">About · Buy Me a Coffee</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/lock.shield-light.svg" alt=""><img class="dark" src="assets/symbols/lock.shield-dark.svg" alt=""><code>lock.shield</code><span class="where">How It Works · privacy</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/percent-light.svg" alt=""><img class="dark" src="assets/symbols/percent-dark.svg" alt=""><code>percent</code><span class="where">How It Works · percentages</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/clock.arrow.circlepath-light.svg" alt=""><img class="dark" src="assets/symbols/clock.arrow.circlepath-dark.svg" alt=""><code>clock.arrow.circlepath</code><span class="where">How It Works · resets</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/dollarsign.circle-light.svg" alt=""><img class="dark" src="assets/symbols/dollarsign.circle-dark.svg" alt=""><code>dollarsign.circle</code><span class="where">How It Works · extra usage</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/command-light.svg" alt=""><img class="dark" src="assets/symbols/command-dark.svg" alt=""><code>command</code><span class="where">How It Works · shortcuts</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/square.grid.2x2-light.svg" alt=""><img class="dark" src="assets/symbols/square.grid.2x2-dark.svg" alt=""><code>square.grid.2x2</code><span class="where">How It Works · widgets</span></div>
+      </div>
+      <h4 style="margin:var(--s-5) 0 var(--s-2);">Onboarding</h4>
+      <div class="ic-sym">
+        <div class="cell"><img class="light" src="assets/symbols/arrow.left-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.left-dark.svg" alt=""><code>arrow.left</code><span class="where">Back</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/arrow.right-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.right-dark.svg" alt=""><code>arrow.right</code><span class="where">Continue</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/arrow.counterclockwise-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.counterclockwise-dark.svg" alt=""><code>arrow.counterclockwise</code><span class="where">Try again · debug reset</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/arrow.up.right.square-light.svg" alt=""><img class="dark" src="assets/symbols/arrow.up.right.square-dark.svg" alt=""><code>arrow.up.right.square</code><span class="where">Open external page</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/checkmark.circle.fill-light.svg" alt=""><img class="dark" src="assets/symbols/checkmark.circle.fill-dark.svg" alt=""><code>checkmark.circle.fill</code><span class="where">Connector · done</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/exclamationmark.triangle.fill-light.svg" alt=""><img class="dark" src="assets/symbols/exclamationmark.triangle.fill-dark.svg" alt=""><code>exclamationmark.triangle.fill</code><span class="where">Connector · error</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/exclamationmark-light.svg" alt=""><img class="dark" src="assets/symbols/exclamationmark-dark.svg" alt=""><code>exclamationmark</code><span class="where">Error mark</span></div>
+        <div class="cell"><img class="light" src="assets/symbols/doc.on.doc-light.svg" alt=""><img class="dark" src="assets/symbols/doc.on.doc-dark.svg" alt=""><code>doc.on.doc</code><span class="where">Copy command</span></div>
+      </div>
+      <h4 style="margin:var(--s-5) 0 var(--s-2);">Debug (beta/debug builds)</h4>
+      <div class="ic-sym">
+        <div class="cell"><img class="light" src="assets/symbols/theatermasks-light.svg" alt=""><img class="dark" src="assets/symbols/theatermasks-dark.svg" alt=""><code>theatermasks</code><span class="where">Demo mode</span></div>
+      </div>
+
+      <h3 style="margin-top:var(--s-6);">Custom template icons</h3>
+      <p style="color:var(--text-muted); max-width:72ch;">Drawn for the How It Works legend, where no SF Symbol fits. White strokes in a 200×200 viewBox, used as templates (tinted <code>.secondary</code>) at <code>14 × iconScale</code>. From <code>Resources/Settings Icons/</code>.</p>
+      <div class="ic-sym ic-custom">
+        <div class="cell"><img class="tpl" src="assets/icons/custom/Outer Ring.svg" alt="" style="width:28px;height:28px;"><code>Outer Ring</code><span class="where">How It Works · outer ring</span></div>
+        <div class="cell"><img class="tpl" src="assets/icons/custom/Inner Ring.svg" alt="" style="width:28px;height:28px;"><code>Inner Ring</code><span class="where">How It Works · inner ring</span></div>
+        <div class="cell"><img class="tpl" src="assets/icons/custom/Pace Dots.svg" alt="" style="width:28px;height:28px;"><code>Pace Dots</code><span class="where">How It Works · pace dots</span></div>
+        <div class="cell"><img class="tpl" src="assets/icons/custom/Usage Bars.svg" alt="" style="width:28px;height:28px;"><code>Usage Bars</code><span class="where">How It Works · usage bars</span></div>
+        <div class="cell"><img class="tpl" src="assets/icons/custom/Plan Badge.svg" alt="" style="width:28px;height:28px;"><code>Plan Badge</code><span class="where">How It Works · plan badge</span></div>
+      </div>
+
+      <h3 style="margin-top:var(--s-6);">Brand marks</h3>
+      <div class="grid cols-2" style="gap:var(--s-5);">
+        <div class="card" style="display:flex; align-items:center; gap:var(--s-4);"><img src="assets/icons/custom/Tokenomics-logo-appicon.svg" alt="" style="width:72px;height:72px;"><div><strong>App icon</strong><p style="margin:4px 0 0; font-size:var(--fs-small); color:var(--text-muted);"><code>Logo/Tokenomics-logo-appicon.svg</code> → <code>AppIcon.appiconset</code>. Also appears in About (48 × iconScale, r10).</p></div></div>
+        <div class="card" style="display:flex; align-items:center; gap:var(--s-4);"><img src="assets/Tokenomics-logo.svg" alt="" style="width:56px;height:56px;"><div><strong>Logomark</strong><p style="margin:4px 0 0; font-size:var(--fs-small); color:var(--text-muted);">The menu-bar glyph is <em>not</em> an asset: its two rings are drawn at runtime (§15). <code>MenuBarIcon.imageset</code> is in the catalog but nothing uses it, so it&rsquo;s a candidate for removal.</p></div></div>
+      </div>
+    </section>
+
     <!-- SPACE & RADIUS -->
     <section id="space">
       <div class="section-header">
         <div>
-          <span class="kicker">04 · Space &amp; Radius</span>
+          <span class="kicker">05 · Space &amp; Radius</span>
           <h2>Rhythm</h2>
           <p>An 8pt base scale. Widgets use 16px outer padding and 14px vertical gaps — the system keeps the rest of the site on the same grid.</p>
         </div>
@@ -1805,7 +1966,7 @@
     <section id="shadow">
       <div class="section-header">
         <div>
-          <span class="kicker">05 · Shadow &amp; Motion</span>
+          <span class="kicker">06 · Shadow &amp; Motion</span>
           <h2>Soft physics</h2>
           <p>Three elevation tiers. Default animation is 220ms with a gentle ease-out. Widgets lift slightly on hover to hint interactivity.</p>
         </div>
@@ -1850,7 +2011,7 @@
     <section id="components">
       <div class="section-header">
         <div>
-          <span class="kicker">06 · Components</span>
+          <span class="kicker">07 · Components</span>
           <h2>Building blocks</h2>
         </div>
       </div>
@@ -2139,7 +2300,7 @@
     <section id="widgets">
       <div class="section-header">
         <div>
-          <span class="kicker">07 · Widget mockups</span>
+          <span class="kicker">08 · Widget mockups</span>
           <h2>The product, on the page</h2>
           <p>These are HTML/CSS reproductions of the Figma widgets (node 421:440) — used on marketing pages so the app and site feel continuous. Colors come straight from the palette above.</p>
         </div>
@@ -2456,7 +2617,7 @@
     <section id="showcase">
       <div class="section-header">
         <div>
-          <span class="kicker">08 · Widget showcase</span>
+          <span class="kicker">09 · Widget showcase</span>
           <h2>Desktop frame <span class="v2-tag">new in v2</span></h2>
           <p>The marketing-page presentation of the widgets: a dark gradient platter with subtle radial glow that holds all three sizes in a fixed mosaic. Dimensions follow the WidgetKit proportional rule — <strong>2 × small + gap = medium width</strong> and <strong>2 × medium height + gap = large height</strong>, with medium and large sharing the same width. With <code>small = 200</code> and <code>gap = 32</code>: medium <strong>432×200</strong> and large <strong>432×432</strong>. Total mosaic width <strong>1128px</strong>; height <strong>432px</strong>. The frame scrolls horizontally on narrow viewports rather than scaling (inner content is fixed-pixel and would break).</p>
         </div>
@@ -2574,7 +2735,7 @@
     <section id="popover">
       <div class="section-header">
         <div>
-          <span class="kicker">09 · Menu-bar popover</span>
+          <span class="kicker">10 · Menu-bar popover</span>
           <h2>The popover that drops from the menu bar <span class="v2-tag">new in v2</span></h2>
           <p>The actual popover users see when they click the menu-bar item. <strong>Glass surface</strong> (translucent fill + 24px backdrop-blur), 16px radius, 420px max width. The active provider tab expands into a pill with icon + name; inactive tabs are icon-only. Bars are 6px (not 4px like widgets — this is a fuller-resolution surface). The whole component sits on a wallpaper-tinted "scene" so the marketing page can show it in context.</p>
         </div>
@@ -2685,7 +2846,7 @@
     <section id="pace-diagram">
       <div class="section-header">
         <div>
-          <span class="kicker">10 · Pace-dot diagram</span>
+          <span class="kicker">11 · Pace-dot diagram</span>
           <h2>The annotated dual-ring <span class="v2-tag">new in v2</span></h2>
           <p>Marketing-page-only component used to teach the pace-dot concept. Same ring math as the small widget (outer:inner ratio 0.305:0.23) but scaled up ~3× — outer r=100, inner r=75, stroke 20 — so callout lines and labels can sit cleanly outside the rings. Pace dots are sized to match the thicker stroke (r=9 outer, r=8 inner).</p>
         </div>
@@ -2742,7 +2903,7 @@
     <section id="install">
       <div class="section-header">
         <div>
-          <span class="kicker">11 · Install block</span>
+          <span class="kicker">12 · Install block</span>
           <h2>Two paths, one decision <span class="v2-tag">replaces v1</span></h2>
           <p><strong>This replaces the underlined-tab install block from v1.</strong> The real component is a two-column layout: a <strong>segmented pill control</strong> on the left (Download / Homebrew, with the active tab elevated on a white pill via shadow-sm) and a panel on the right that swaps between a visual drag-to-install flow and a <code>$ brew install</code> row with a labeled <strong>Copy</strong> button. The segmented pill matches macOS Settings panes; the drag-flow visual mirrors the DMG mount window users see after downloading.</p>
         </div>
@@ -2802,7 +2963,7 @@
     <section id="semantic">
       <div class="section-header">
         <div>
-          <span class="kicker">12 · Semantic colors</span>
+          <span class="kicker">13 · Semantic colors</span>
           <h2>Success, warning, danger <span class="v3-tag">new in v3</span></h2>
           <p>Status colors lifted from the in-app onboarding flow (<code>guided-onboarding-mockup.html</code>). The blue accent stays for ambient/informational use; these three carry meaning. Each pair is tuned for cream surfaces (light) and ink-blue surfaces (dark) — the dark variants are softer to keep the cream-style calmness even on a deep background.</p>
         </div>
@@ -2883,7 +3044,7 @@
     <section id="app-components">
       <div class="section-header">
         <div>
-          <span class="kicker">13 · App components</span>
+          <span class="kicker">14 · App components</span>
           <h2>Onboarding &amp; in-app patterns <span class="v3-tag">new in v3</span></h2>
           <p>These components live inside the macOS app — they don't appear on trytokenomics.com but they share the same tokens, fonts, and tone. Pulled from <code>guided-onboarding-mockup.html</code> so the design system covers both the marketing site and the product.</p>
         </div>
@@ -3023,7 +3184,7 @@
     <section id="menubar-icon">
       <div class="section-header">
         <div>
-          <span class="kicker">14 · Menu-bar icon</span>
+          <span class="kicker">15 · Menu-bar icon</span>
           <h2>The 22-point glyph <span class="app-tag">app addendum</span></h2>
           <p>The most-seen, most-constrained surface: a <strong>template</strong> (tintable) glyph that renders monochrome and adapts to the menu-bar tint. Two concentric rings encode two windows — outer&nbsp;= 7-day, inner&nbsp;= 5-hour — collapsing to a single thicker ring when a provider exposes one window. Rendered as a CGContext snapshot; never animated. The art below is the production SVG.</p>
         </div>
@@ -3054,7 +3215,7 @@
     <section id="brand-aggregation">
       <div class="section-header">
         <div>
-          <span class="kicker">15 · Brand aggregation</span>
+          <span class="kicker">16 · Brand aggregation</span>
           <h2>Brands that contain pools <span class="app-tag">app addendum</span></h2>
           <p>Newer than v3: providers group under a <strong>brand</strong> (Claude, ChatGPT, Gemini), and a brand can hold several <strong>pools</strong> — e.g. ChatGPT = the ChatGPT web app + the Codex CLI. The popover collapses tabs to icons at 4+ brands and adds a pool section header per pool; the large widget renders a brand header with indented pool sub-rows. From <code>feat/popover-brand-collapse</code> and <code>feat/widgets-brand-surfaces</code>.</p>
         </div>
@@ -3152,7 +3313,7 @@
     <section id="extension">
       <div class="section-header">
         <div>
-          <span class="kicker">16 · Browser extension</span>
+          <span class="kicker">17 · Browser extension</span>
           <h2>Chrome &amp; Safari companion <span class="app-tag">app addendum</span></h2>
           <p>The web-companion popup mirrors the menu-bar popover almost line for line — header, tabs, usage bars, sync footer — but renders in the browser with a <strong>widget palette</strong> and the <strong>system font</strong> (not DM&nbsp;Sans), so it reads as the same object as the desktop widget. The options page steps up to the full theme tokens. Verdict: on-brand, by design.</p>
         </div>
@@ -3194,7 +3355,7 @@
     <section id="surface-matrix">
       <div class="section-header">
         <div>
-          <span class="kicker">17 · Cross-surface matrix</span>
+          <span class="kicker">18 · Cross-surface matrix</span>
           <h2>One recipe, many surfaces <span class="app-tag">app addendum</span></h2>
           <p>The components that appear on more than one surface, and where each bends. Rows that are ✓ across many columns are the spine that makes the product feel like one thing; the &ldquo;~&rdquo; rows are where a token version and a native version coexist — the highest-leverage targets for unification.</p>
         </div>
@@ -3218,11 +3379,163 @@
       </div>
     </section>
 
+    <!-- POPOVER SYSTEM · app addendum -->
+    <section id="popover-system">
+      <div class="section-header">
+        <div>
+          <span class="kicker">19 · Popover system</span>
+          <h2>Everything inside the popover <span class="app-tag">app addendum</span></h2>
+          <p>§10 shows the popover as the website draws it. This is the popover <strong>as the app actually builds it</strong>: every screen, row and state, with the exact SwiftUI values. Taken from the code on 2026-11-19 (v2.10.3), so it describes what ships today, inconsistencies included. Those are listed in §20 to decide, not silently fixed.</p>
+        </div>
+      </div>
+
+      <h3>Surface rules</h3>
+      <div class="grid cols-2">
+        <div class="card prop"><div class="prop-h"><span class="pn">Clear material, never a fill</span> <span class="tagchip comp">rule</span></div><p>The popover is <code>MenuBarExtra(.window)</code>, the system&rsquo;s translucent material, like every other macOS menu-bar popover. Nothing inside it paints an opaque background, full-screen takeovers included: they hide the content beneath (<code>opacity 0</code> + no hit-testing) and draw on the material. <strong>Translucency is popover-only.</strong> Onboarding windows and widgets keep the brand background.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">System text colors</span> <span class="tagchip comp">rule</span></div><p>Text uses the semantic ladder: <code>.primary</code> (titles, values) → <code>.secondary</code> (captions, icons, percentages) → <code>.tertiary</code> (timestamps, scopes) → <code>.quaternary</code> (section labels, chevrons). These adapt to the material and to light/dark. Brand text tokens (<code>Tokens.Color.text</code>…) have a blue tint and look off here.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">SF Pro, scaled by Text Size</span> <span class="tagchip comp">rule</span></div><p>Type is <code>.scaledFont(_:)</code>, SF Pro at a base size plus the Text Size addition (below). Never use raw <code>.caption</code> / <code>.body</code> (macOS dynamic type). Icon frames multiply by <code>iconScale</code>.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">Brand color for brand moments only</span> <span class="tagchip comp">rule</span></div><p><code>brand600</code> appears only where Tokenomics speaks for itself: the detection nudge, the onboarding launcher and help banners, the loading spinner and the confetti. Everything else is neutral. Native controls (<code>.borderedProminent</code>, switches, segmented) use the system accent.</p></div>
+      </div>
+
+      <h3 style="margin-top:var(--s-6);">Text Size &amp; type roles</h3>
+      <div class="grid cols-2" style="gap:var(--s-5);">
+        <div class="card" style="padding:var(--s-5);">
+          <table class="spec-table">
+            <thead><tr><th>Text Size</th><th>Font +</th><th>iconScale</th><th>Width &lt;4 / ≥4 providers</th></tr></thead>
+            <tbody>
+              <tr><td>Compact <span style="color:var(--text-subtle);">(default)</span></td><td><code>+0</code></td><td><code>1.0</code></td><td><code>360 / 400</code></td></tr>
+              <tr><td>Medium</td><td><code>+2</code></td><td><code>1.15</code></td><td><code>400 / 440</code></td></tr>
+              <tr><td>Large</td><td><code>+4</code></td><td><code>1.30</code></td><td><code>450 / 490</code></td></tr>
+            </tbody>
+          </table>
+          <p class="ps-cap" style="text-align:left;">Source: <code>SettingsService.swift</code> · <code>TextSize</code>. The popover is fixed-width and sizes its height to content (280 pt minimum during the reset celebration).</p>
+        </div>
+        <div class="card" style="padding:var(--s-5);">
+          <table class="spec-table">
+            <thead><tr><th>scaledFont role</th><th>Base</th><th>Used for</th></tr></thead>
+            <tbody>
+              <tr><td><code>.caption2</code> / <code>.caption</code></td><td><code>10</code></td><td>Rows, captions, buttons, "Updated" (both 10, see §20)</td></tr>
+              <tr><td><code>.subheadline</code></td><td><code>11</code></td><td>Usage window label, About section heads</td></tr>
+              <tr><td><code>.headline</code> · medium</td><td><code>13</code></td><td>"Tokenomics", sub-screen titles</td></tr>
+              <tr><td><code>.title3</code> · semibold</td><td><code>15</code></td><td>About app name</td></tr>
+              <tr><td><code>.title2</code> · semibold</td><td><code>17</code></td><td>Usage %, state icons</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <h3 style="margin-top:var(--s-6);">Rendered <span style="font-family:var(--font-sans); font-size:var(--fs-small); color:var(--text-subtle); font-weight:400;">· real SwiftUI renders in demo mode, Compact text · toggle the page theme for dark</span></h3>
+      <div class="grid cols-2" style="gap:var(--s-5); align-items:start;">
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/home-light.png" alt="">
+              <img class="dark" src="assets/popover/home-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Home: header · plan badge · tab bar · usage rows · footer (refresh, pin menu, settings, debug pill in demo mode)</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/celebration-light.png" alt="">
+              <img class="dark" src="assets/popover/celebration-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Reset celebration <strong>(locked 2026-11-19)</strong>: on the material, system text colors, neutral pill</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/settings-light.png" alt="">
+              <img class="dark" src="assets/popover/settings-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Settings: sub-screen header · section labels · settingsRow / settingsNavRow / external link · switch</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/text-size-light.png" alt="">
+              <img class="dark" src="assets/popover/text-size-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Text Size: option rows with the selected checkmark</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/notifications-light.png" alt="">
+              <img class="dark" src="assets/popover/notifications-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Notifications: per-provider threshold stepper + switch · alert-window picker</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/ai-connections-light.png" alt="">
+              <img class="dark" src="assets/popover/ai-connections-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">AI Connections: help banner · category / brand headers · connection rows · visibility switches</p>
+        </div>
+      </div>
+      <p class="ps-cap" style="text-align:left;">Refresh with <code>TEST_RUNNER_RENDER_DOCS=1 xcodebuild test … -only-testing:TokenomicsTests/DocSnapshotTests</code>. The images are transparent; the frosted card is the guide&rsquo;s stand-in for the system material, which can&rsquo;t be captured offscreen.</p>
+
+      <h3 style="margin-top:var(--s-6);">Component specs</h3>
+      <div class="card" style="padding:var(--s-5); overflow-x:auto;">
+        <table class="spec-table">
+          <thead><tr><th>Component</th><th>Type</th><th>Color</th><th>Shape &amp; spacing</th><th>Source</th></tr></thead>
+          <tbody>
+            <tr><td>Menu-bar label</td><td>% <code>.caption</code> (system), monospaced</td><td><code>.secondary</code></td><td>Template rings 22×22 + 6 pad (§15), % leading 6</td><td><code>TokenomicsApp.swift</code></td></tr>
+            <tr><td>Header</td><td>"Tokenomics" headline · medium</td><td>primary</td><td>h16 · top 12 (8 under nudge) · bottom 8; share icon caption, bounce on hover</td><td><code>PopoverView</code></td></tr>
+            <tr><td>Plan badge</td><td>caption2 · medium</td><td>secondary on <code>.tertiary</code> fill</td><td>Capsule, h6 v2; Gemini badge tappable (hover 0.7)</td><td><code>PlanBadgeView</code></td></tr>
+            <tr><td>Tab bar</td><td>caption · medium</td><td>selected primary, else secondary</td><td>Track r8 <code>quaternaryLabel</code>@0.3, pad 2; tab r6, v6 h12 (h10 icon-only), selected white@0.1; icon 12×iconScale @0.9/0.5; icon-only at 4+, selected 160 wide; scrolls past 6</td><td><code>ProviderTabView</code> · <code>BrandTabView</code></td></tr>
+            <tr><td>Pool header</td><td><code>.system(10, semibold)</code>, tracking 0.5</td><td>tertiary</td><td>h16 · top 10 · bottom 2</td><td><code>PopoverView</code></td></tr>
+            <tr><td>Usage row</td><td>label subheadline; % title2 semibold, counts up</td><td>label primary; % secondary</td><td>Bar 6 tall, Capsule, track <code>.quaternary</code>, fill white@0.5; pace dot 6, shown 1–99%; caption below; rows spaced 12, h16 v12</td><td><code>UsageBarView</code></td></tr>
+            <tr><td>Extra usage</td><td>subheadline / caption</td><td>orange bar, red at 100%</td><td>6-tall Capsule, not animated</td><td><code>PopoverView</code></td></tr>
+            <tr><td>Footer</td><td>"Updated" caption</td><td>tertiary text, secondary icons</td><td>h16 v8; icons 13×iconScale in 28 hit area; 12-tall dividers; gear update dot 6 <code>.blue</code></td><td><code>SyncFooterView</code></td></tr>
+            <tr><td>Debug pill</td><td><code>.system(10, semibold)</code></td><td>secondary → orange in demo mode</td><td>r4, h6 v3, orange@0.15 when demo</td><td><code>SyncFooterView</code></td></tr>
+            <tr><td>Detection nudge</td><td><code>.system(12.5)</code> medium / semibold</td><td>text token; brand600 action</td><td><code>Radius.sm</code> (10), h12 v9, brand600@0.08</td><td><code>PopoverView</code></td></tr>
+            <tr><td>State block</td><td>icon title2; title caption semibold; help caption</td><td>icon orange (warn) / secondary</td><td>VStack 8, pad 24; native <code>.borderedProminent .small</code></td><td><code>PopoverView</code></td></tr>
+            <tr><td>Launcher card</td><td><code>Typography.App</code> sectionTitle / caption / tiny</td><td>brand tokens</td><td>VStack 10, h24 v28; help strip r10 brand600@0.08</td><td><code>PopoverView</code></td></tr>
+            <tr><td>Sub-screen header</td><td>back caption; title headline · medium</td><td>back secondary</td><td>h16 · top 12 · bottom 8 + Divider; mirrored ghost centers title</td><td>each sub-view</td></tr>
+            <tr><td>Section label</td><td><code>.system(10, semibold)</code>, tracking 0.8, UPPERCASE</td><td>quaternary</td><td>h16 · top 10 · bottom 4</td><td><code>PopoverView.sectionLabel</code></td></tr>
+            <tr><td>Settings row</td><td>caption</td><td>icon secondary; detail secondary; chevron quaternary</td><td>HStack 8, icon 16×iconScale, h16 v9; inset Divider</td><td><code>settingsRow</code> / <code>settingsNavRow</code></td></tr>
+            <tr><td>Connection row</td><td>name caption medium; status / scope caption2</td><td>status green when connected</td><td>icon tile 26 r6 <code>separatorColor</code> border; v10; sub-rows indent 22; 0.5 hairline</td><td><code>AIConnectionsView</code></td></tr>
+            <tr><td>smallActionButton</td><td>caption2</td><td>secondary</td><td>r5 1pt <code>separatorColor</code> stroke, h10 v3</td><td><code>AIConnectionsView</code></td></tr>
+            <tr><td>Reset celebration</td><td>🎉 40; DM Sans 22 semibold / 14 (exception)</td><td>primary / secondary</td><td>Centered, min height 280, h24; mark → title 18; button top 24</td><td><code>ResetCelebrationView</code></td></tr>
+            <tr><td>Popover pill button</td><td>DM Sans 14 medium</td><td>primary on primary@0.12 (0.18 pressed)</td><td>Capsule, h22 v10, pressed scale 0.98</td><td><code>ResetCelebrationView</code></td></tr>
+          </tbody>
+        </table>
+        <p class="ps-cap" style="text-align:left;"><strong>Deliberate exception:</strong> the celebration keeps the onboarding DM Sans voice inside the SF-Pro popover, because it&rsquo;s a brand moment, and it was approved as-is. Its color and surface still follow the popover rules.</p>
+      </div>
+
+      <h3 style="margin-top:var(--s-6);">Motion</h3>
+      <div class="card" style="padding:var(--s-5);">
+        <table class="spec-table">
+          <thead><tr><th>Moment</th><th>Curve</th><th>Notes</th></tr></thead>
+          <tbody>
+            <tr><td>Bar fill · % count-up</td><td><code>barFill</code> cubic(0.25, 0.46, 0.45, 0.94) 0.5s</td><td>Replays from 0 on open and refresh</td></tr>
+            <tr><td>Pace dot slide</td><td><code>paceSlide</code> same curve, 0.8s</td><td>Shown only for 1% &lt; pace &lt; 99%</td></tr>
+            <tr><td>Refresh spin</td><td><code>refreshSpin</code> easeOut 0.6s, 360°</td><td>Opacity 0.4 while loading</td></tr>
+            <tr><td>Screen change</td><td>easeInOut 0.2</td><td>Settings / AI Connections / Notifications only (§20)</td></tr>
+            <tr><td>Tab select · drag</td><td>easeInOut 0.15–0.2</td><td>Dragged tab scale 1.08, shadow black@0.25 r6 y3</td></tr>
+            <tr><td>Attention</td><td>symbol wiggle (macOS 15) / bounce</td><td>Once on appear: auth-expired, error, update available</td></tr>
+            <tr><td>Share hover</td><td>symbol bounce</td><td>Each time the pointer enters</td></tr>
+            <tr><td>Celebration</td><td>mark spring(0.4, 0.55) from 0.6; confetti; fade easeOut 0.6 at 4s</td><td>"Let's go" fades in 0.3; debug preview holds open</td></tr>
+          </tbody>
+        </table>
+        <p class="ps-cap" style="text-align:left;">All of it is skipped under Reduce Motion. The celebration screen still shows, just without confetti or the pop.</p>
+      </div>
+    </section>
+
     <!-- GAPS & PROPOSALS · app addendum -->
     <section id="proposals">
       <div class="section-header">
         <div>
-          <span class="kicker">18 · Gaps &amp; proposals</span>
+          <span class="kicker">20 · Gaps &amp; proposals</span>
           <h2>Named, for review <span class="app-tag">app addendum</span></h2>
           <p>Every item here is a <strong>proposal flagged for us to decide together</strong> — surfaced by reading each surface against the token spec. Grouped into token additions, component names, drift to resolve, and open questions only you can answer. Nothing here is decided.</p>
         </div>
@@ -3259,13 +3572,32 @@
         <div class="card prop" style="border-left-color:var(--danger);"><div class="prop-h"><span class="pn">D-3 · One component vocabulary?</span> <span class="tagchip q">decide</span></div><p>Shared component names across Swift + extension + web, or per-runtime?</p></div>
         <div class="card prop" style="border-left-color:var(--danger);"><div class="prop-h"><span class="pn">D-4 · Keep web catalog inline?</span> <span class="tagchip q">decide</span></div><p>This file is now the full web system (duplicated from v3) plus app surfaces. Keep it as the one combined doc, or trim back to app-only and cross-reference v3?</p></div>
       </div>
+
+      <h3 style="margin-top:var(--s-6);">Popover drift <span class="app-tag">from §19 · 2026-11-19</span></h3>
+      <div class="grid cols-2">
+        <div class="card prop"><div class="prop-h"><span class="pn">P-1 · One font system</span> <span class="tagchip fix">fix</span></div><p>The popover mixes <code>scaledFont</code>, raw <code>.system(size:)</code> (pool header, section labels, nudge, debug), <code>Typography.App</code> (launcher, help banner) and the menu-bar <code>.caption</code>. Route everything through <code>scaledFont</code>, except the celebration&rsquo;s deliberate DM Sans.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-2 · Text Size gaps</span> <span class="tagchip fix">fix</span></div><p>The nudge, launcher card, pool and section labels, AI Connections banner, debug UI, celebration and the menu-bar % all ignore Text Size. Falls out of P-1.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-3 · caption = caption2</span> <span class="tagchip token">token</span></div><p><code>scaledFont(.caption)</code> and <code>(.caption2)</code> are both 10&nbsp;pt, so every caption/caption2 hierarchy is invisible. Proposal: caption 11, caption2 10. That&rsquo;s a visible size bump across the popover, so review it on screen first.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-4 · One section label</span> <span class="tagchip comp">component</span></div><p>Four variants: Settings/Debug (10 semibold, 0.8 tracking, quaternary, UPPERCASE), Notifications (caption2 semibold, secondary, literal caps), AI Connections (caption2 semibold, secondary, mixed case), pool header (10 semibold, 0.5 tracking, tertiary). Pick one <code>PopoverSectionLabel</code>.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-5 · Radius ladder</span> <span class="tagchip token">token</span></div><p>Popover radii in use: 4, 5, 6, 7, 8, 10, plus Capsule. Only the nudge and launcher strip use <code>Tokens.Radius</code>. Snap to the scale: pills → Capsule, small controls → <code>--r-xs</code> (6), containers → <code>--r-sm</code> (10).</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-6 · Light-mode white fills</span> <span class="tagchip fix">fix</span></div><p>Bar fill (white@0.5), pace dot (white), selected tab and segment (white@0.1) and the hint box are dark-mode values that wash out in light mode. Use <code>.primary</code>-relative opacities instead, as the celebration button already does. <strong>Visible in the §19 light-mode renders:</strong> the bar fill nearly disappears.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-7 · Two help banners</span> <span class="tagchip fix">fix</span></div><p>"Need help connecting…" exists twice: inset r10 with 12.5 regular text (launcher), and full-bleed with a bottom border and 12 medium text (AI Connections). Make it one component.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-8 · Row rhythm</span> <span class="tagchip fix">fix</span></div><p>Row vertical padding: Settings 9, Text Size 11, About links 8, AI Connections / Notifications 10. Pick one (9 or 10).</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-9 · Hover &amp; screen motion</span> <span class="tagchip fix">fix</span></div><p>Only the plan badge and the share icon react to hover, and only three of seven sub-screens animate in. Give rows a hover state and give every screen change the same easeInOut 0.2.</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-10 · Accent mix</span> <span class="tagchip fix">fix</span></div><p>Selection uses <code>.blue</code> (Text Size check, update dot), the spinner uses the brand accent, and the buttons use the system accent. Decide: system accent for controls, brand only for brand moments (§19 rule).</p></div>
+        <div class="card prop"><div class="prop-h"><span class="pn">P-11 · Naming &amp; back labels</span> <span class="tagchip fix">fix</span></div><p>The Settings row "AI Connections" opens a screen titled "Providers"; back reads "Back" on 5 screens and "Settings" on 2. Pick one name and one back label.</p></div>
+        <div class="card prop" style="border-left-color:var(--danger);"><div class="prop-h"><span class="pn">P-12 · Usage bar state color?</span> <span class="tagchip q">decide</span></div><p><code>UsageState.color</code> (orange/red thresholds) exists but is never applied, so usage bars never change color while Extra Usage does. Wire it up, or delete it and keep the bars neutral.</p></div>
+        <div class="card prop" style="border-left-color:var(--danger);"><div class="prop-h"><span class="pn">P-13 · Stale-data indicator?</span> <span class="tagchip q">decide</span></div><p>When rate-limited, the popover shows cached numbers with only a footer tooltip. Should stale data be visible (e.g. "Updated 40m ago" in warning)?</p></div>
+        <div class="card prop" style="border-left-color:var(--danger);"><div class="prop-h"><span class="pn">P-14 · Allow Access buttons</span> <span class="tagchip q">decide</span></div><p>The same action is a native prominent button on Home and an outlined <code>smallActionButton</code> in AI Connections. Same style in both places, or is the hierarchy intentional?</p></div>
+      </div>
+
     </section>
 
     <!-- TOKENS -->
     <section id="tokens">
       <div class="section-header">
         <div>
-          <span class="kicker">19 · Token reference</span>
+          <span class="kicker">21 · Token reference</span>
           <h2>CSS custom properties</h2>
           <p>Copy-paste this table into <code>styles.css</code> — it's already wired into the page above.</p>
         </div>

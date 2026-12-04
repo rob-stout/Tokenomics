@@ -4,7 +4,7 @@ import SwiftUI
 //
 // Five button variants from design-system.md section 06 (Components → Buttons).
 // All use pill radius, DM Sans 16px medium (onboarding context). Hover surface
-// is unified across all variants — `Tokens.Color.surface2(scheme)`.
+// is unified across all variants — `Tokens.Color.surfaceHover(scheme)`.
 //
 // Use these via `.buttonStyle(.tokenPrimary)` etc. Anti-pattern: never use
 // SwiftUI's default Button styling — that pulls Apple gray rounded chrome.
@@ -49,7 +49,7 @@ enum TokenButtonSize {
     }
 }
 
-/// Primary — pill, accent-ink fill (light) / brand-200 (dark), white text (light) / ink-900 text (dark).
+/// Primary — pill, action-primary fill (light) / brand-200 (dark), white text (light) / ink-900 text (dark).
 /// `.btn-primary` in the mockup. Used for Continue, Install, Save & connect, etc.
 struct PrimaryButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
@@ -61,14 +61,14 @@ struct PrimaryButtonStyle: ButtonStyle {
             .padding(.horizontal, size.horizontalPadding)
             .padding(.vertical, size.verticalPadding)
             .foregroundStyle(scheme == .dark ? Tokens.Color.ink900 : Color.white)
-            .background(Tokens.Color.accentInk(scheme))
+            .background(Tokens.Color.actionPrimary(scheme))
             .clipShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: Tokens.Motion.fast), value: configuration.isPressed)
     }
 }
 
-/// Secondary — transparent fill, `border-strong` 1px outline, hovers to surface-2.
+/// Secondary — transparent fill, `border-strong` 1px outline, hovers to surface-hover.
 /// `.btn-secondary` in the mockup. Used for "I'm all set", "Try again", etc.
 struct SecondaryButtonStyle: ButtonStyle {
     var size: TokenButtonSize = .regular
@@ -98,7 +98,7 @@ private struct SecondaryButtonBody: View {
             .foregroundStyle(textColor)
             .background(
                 Capsule().fill(configuration.isPressed
-                    ? Tokens.Color.surface2(scheme)
+                    ? Tokens.Color.surfaceHover(scheme)
                     : Color.clear)
             )
             .overlay(
@@ -136,7 +136,7 @@ struct GhostButtonStyle: ButtonStyle {
             .foregroundStyle(Tokens.Color.textMuted(scheme))
             .background(
                 Capsule().fill(configuration.isPressed
-                    ? Tokens.Color.surface2(scheme)
+                    ? Tokens.Color.surfaceHover(scheme)
                     : Color.clear)
             )
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -160,7 +160,7 @@ struct TextLinkButtonStyle: ButtonStyle {
 
 /// Button-in-field — small chip that sits inside an input or code field
 /// (e.g. "Copy", "Paste"). 5pt vertical / 10pt horizontal padding, `--r-xs`
-/// corners, surface-2 hover. `.btn-in-field` in the mockup.
+/// corners, surface-hover hover. `.btn-in-field` in the mockup.
 struct InFieldButtonStyle: ButtonStyle {
     @Environment(\.colorScheme) private var scheme
 
@@ -173,7 +173,7 @@ struct InFieldButtonStyle: ButtonStyle {
             .background(
                 RoundedRectangle(cornerRadius: Tokens.Radius.xs)
                     .fill(configuration.isPressed
-                        ? Tokens.Color.surface2(scheme)
+                        ? Tokens.Color.surfaceHover(scheme)
                         : Color.clear)
                     .overlay(
                         RoundedRectangle(cornerRadius: Tokens.Radius.xs)

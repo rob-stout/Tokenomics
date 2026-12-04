@@ -26,7 +26,7 @@ struct AboutView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
                 Spacer()
 
@@ -65,7 +65,7 @@ struct AboutView: View {
                                 .fontWeight(.semibold)
                             Text("v\(appVersion)")
                                 .scaledFont(.caption)
-                                .foregroundStyle(.tertiary)
+                                .foregroundStyle(Tokens.Popover.textSubtle)
                         }
                     }
 
@@ -74,7 +74,7 @@ struct AboutView: View {
                     // What it is
                     Text("A menu bar app that shows your AI usage limits at a glance, across coding, chat, image, voice and music tools.")
                         .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
 
                     Divider()
@@ -135,7 +135,7 @@ struct AboutView: View {
 
                     Text("Tokenomics is not affiliated with, endorsed by, or sponsored by any of the AI providers whose usage data it displays. All trademarks are the property of their respective owners.")
                         .scaledFont(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Tokens.Popover.textSubtle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .padding(16)
@@ -160,7 +160,7 @@ struct AboutView: View {
             HStack(spacing: 10) {
                 Image(systemName: icon)
                     .scaledFont(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                     .frame(width: 16 * textSize.iconScale, alignment: .center)
 
                 Text(label)
@@ -170,7 +170,7 @@ struct AboutView: View {
 
                 Image(systemName: "arrow.up.right")
                     .scaledFont(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Tokens.Popover.textSubtle)
             }
             .contentShape(Rectangle())
             .padding(.vertical, 8)

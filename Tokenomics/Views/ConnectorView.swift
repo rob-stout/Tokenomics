@@ -12,10 +12,10 @@ struct ConnectorView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Titlebar-style header
-            header
-                .padding(.horizontal, Tokens.Spacing.s4)
-                .padding(.top, Tokens.Spacing.s3)
-                .padding(.bottom, Tokens.Spacing.s2)
+            OnboardingWindowHeader(
+                title: "Connect \(viewModel.flowDisplayName)",
+                onBack: stepHasOwnBack ? nil : onBack
+            )
 
             // 4-segment step indicator — hidden on states that don't warrant it.
             if !viewModel.stepperItems.isEmpty {
@@ -29,10 +29,7 @@ struct ConnectorView: View {
 
             ScrollView {
                 content
-                    // winbody inset — mockup .winbody: padding 32px 40px 28px
-                    .padding(.top, Tokens.Spacing.s6)        // 32pt
-                    .padding(.horizontal, 40)                // 40pt — mockup literal
-                    .padding(.bottom, Tokens.Spacing.s5 + 4) // 28pt
+                    .windowBody()
             }
         }
         // Confetti sits between the background and the content, so it falls
@@ -71,48 +68,6 @@ struct ConnectorView: View {
     }
 
     // MARK: - Header
-
-    /// Centered provider name with optional Back button (left) + invisible balance (right).
-    /// The back button is hidden on screens that own their own footer back link
-    /// (currently DetectStep) — avoids duplicate affordances.
-    @ViewBuilder
-    private var header: some View {
-        let backInHeader = onBack != nil && !stepHasOwnBack
-        HStack {
-            if backInHeader, let onBack {
-                Button(action: onBack) {
-                    HStack(spacing: Tokens.Spacing.s1) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                    .font(Tokens.Typography.Onboarding.small.weight(.medium))
-                    .foregroundStyle(Tokens.Color.textMuted(scheme))
-                    .padding(.vertical, Tokens.Spacing.s1)
-                    .padding(.trailing, Tokens.Spacing.s2)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Spacer()
-
-            Text("Connect \(viewModel.flowDisplayName)")
-                .font(Tokens.Typography.Onboarding.windowTitle)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
-
-            Spacer()
-
-            // Invisible balance for centering when there's a back button.
-            if backInHeader {
-                HStack(spacing: Tokens.Spacing.s1) {
-                    Image(systemName: "chevron.left")
-                    Text("Back")
-                }
-                .font(Tokens.Typography.Onboarding.small.weight(.medium))
-                .hidden()
-            }
-        }
-    }
 
     /// True when the current step view renders its own footer back link
     /// (via `WindowFooter`). The header back is hidden in that case.
@@ -376,38 +331,23 @@ struct ConnectorView: View {
 
     // MARK: - Connected state
 
+    /// Onboarding's current gaps, kept as-is: they differ from the mockup's done
+    /// state (18 under the check, 4 above the lede, 36 above the buttons, 12 to
+    /// the footnote). Remove this override to adopt the shared defaults.
+    private static let connectedSpacing = ResultSpacing(
+        checkBottom: Tokens.Spacing.s4 + 2,
+        ledeTop: Tokens.Spacing.s1,
+        actionsTop: Tokens.Spacing.s7 - 12,
+        footnoteTop: Tokens.Spacing.s3
+    )
+
     private func connectedState(plan: String) -> some View {
-        VStack(spacing: 0) {
-            // Done check — design-system.md: 64×64 circle, success@16% alpha, success checkmark
-            ZStack {
-                Circle()
-                    .fill(Tokens.Color.success(scheme).opacity(0.16))
-                Image(systemName: "checkmark")
-                    .font(.system(size: 32, weight: .semibold))
-                    .foregroundStyle(Tokens.Color.success(scheme))
-            }
-            .frame(width: 64, height: 64)
-            .successPop()
-            .padding(.top, Tokens.Spacing.s1 + 2)
-            .padding(.bottom, Tokens.Spacing.s4 + 2) // 18pt
-
-            Text(viewModel.successTitle)
-                .font(Tokens.Typography.Onboarding.h1)
-                .foregroundStyle(Tokens.Color.text(scheme))
-                .multilineTextAlignment(.center)
-
-            Text(viewModel.successSubtitle)
-                .font(Tokens.Typography.Onboarding.lede)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
-                .multilineTextAlignment(.center)
-                .padding(.top, Tokens.Spacing.s1)
-
-            Text("Want to add another, or jump in?")
-                .font(Tokens.Typography.Onboarding.lede)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
-                .padding(.top, Tokens.Spacing.s1)
-                .multilineTextAlignment(.center)
-
+        ResultState(
+            title: viewModel.successTitle,
+            ledeLines: [viewModel.successSubtitle, "Want to add another, or jump in?"],
+            footnote: "Add or remove anytime in **Settings → AI Connections**.",
+            spacing: Self.connectedSpacing
+        ) {
             VStack(spacing: Tokens.Spacing.s2 + 2) { // 10pt
                 Button(viewModel.continueLabel) {
                     viewModel.tappedAddAnother()
@@ -419,15 +359,8 @@ struct ConnectorView: View {
                 }
                 .buttonStyle(.tokenGhost)
             }
-            .padding(.top, Tokens.Spacing.s7 - 12) // 36pt
-
-            Text("Add or remove anytime in **Settings → AI Connections**.")
-                .font(Tokens.Typography.Onboarding.small)
-                .foregroundStyle(Tokens.Color.textSubtle(scheme))
-                .multilineTextAlignment(.center)
-                .padding(.top, Tokens.Spacing.s3)
         }
-        .frame(maxWidth: .infinity)
+        .padding(.top, Tokens.Spacing.s1 + 2)
     }
 
     // MARK: - Error state
@@ -533,7 +466,7 @@ struct ConnectorView: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
     }
 
@@ -557,7 +490,7 @@ struct ConnectorView: View {
         }
         .padding(.horizontal, 11)
         .padding(.vertical, 9)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
     }
 
@@ -691,9 +624,15 @@ struct ConnectorView: View {
                              status: .notInstalled)
     }
 
+    /// The user's own copy shows its path, like the other rows. Tokenomics' private
+    /// copy shows only the package name: its folder path made users think they had
+    /// the tool installed twice.
     private func npmCLIItem(name: String, binary: String, package: String) -> DetectionItem {
-        if let url = SystemPrerequisiteDetector.tokenomicsNpmBinPath(binary) {
+        if let url = SystemPrerequisiteDetector.userInstalledCLIPath(binary) {
             return DetectionItem(name: name, sublabel: url.path, status: .installed)
+        }
+        if SystemPrerequisiteDetector.tokenomicsNpmBinPath(binary) != nil {
+            return DetectionItem(name: name, sublabel: package, status: .installed)
         }
         return DetectionItem(name: name, sublabel: package, status: .notInstalled)
     }

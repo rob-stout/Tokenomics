@@ -17,8 +17,6 @@ struct PopoverView: View {
     @State private var showingGeminiConsumerPlanSetup = false
     /// Reveals the debug menu in beta/debug builds (gated on `BuildInfo.showsDebugTools`).
     @State private var showDebugMenu = false
-    /// Presents the "Uninstall Tokenomics" confirmation alert.
-    @State private var showingUninstallConfirm = false
     /// Reveals the hidden "Beta features" section in Settings. Set to `true`
     /// only when the user holds Option while opening Settings (checked in
     /// `settingsView.onAppear`). Resets when Settings closes.
@@ -305,7 +303,7 @@ struct PopoverView: View {
             Text(providerId.poolLabel)
                 .font(.system(size: 10, weight: .semibold))
                 .tracking(0.5)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Tokens.Popover.textSubtle)
             Spacer()
             if let planLabel {
                 PlanBadgeView(label: planLabel, onTap: planTapHandler(for: providerId))
@@ -416,7 +414,7 @@ struct PopoverView: View {
                 Image(systemName: "square.and.arrow.up")
                     .scaledFont(.caption)
                     .bounceOnHover()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
             }
             .buttonStyle(.plain)
         }
@@ -545,7 +543,7 @@ struct PopoverView: View {
                         .scaledFont(.subheadline)
                         .fontWeight(.semibold)
                         .monospacedDigit()
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                 }
             }
         }
@@ -663,7 +661,7 @@ struct PopoverView: View {
 
             Text("macOS may ask twice. Enter your Mac password\nand choose \"Always Allow\" each time.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -720,7 +718,7 @@ struct PopoverView: View {
                  ? "Paste a new key to keep tracking. You can also change it in Settings → AI Connections."
                  : "Tap to walk through reconnecting.\nTokenomics will detect it automatically.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
@@ -737,7 +735,7 @@ struct PopoverView: View {
         return VStack(spacing: 8) {
             Image(systemName: "link.badge.plus")
                 .scaledFont(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
             Text(isInstalled
                  ? "\(provider.displayName) isn't signed in"
@@ -750,7 +748,7 @@ struct PopoverView: View {
                  ? "Sign in so Tokenomics can read your usage."
                  : "Set it up below. You can change it anytime in Settings → AI Connections.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
 
             Button("Set Up \(provider.tabLabel)") {
@@ -762,7 +760,7 @@ struct PopoverView: View {
 
             Link("View setup guide →", destination: provider.setupGuideURL)
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
         }
         .padding(24)
     }
@@ -773,7 +771,7 @@ struct PopoverView: View {
         VStack(spacing: 8) {
             Image(systemName: "chart.bar.doc.horizontal")
                 .scaledFont(.title2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
             Text("Usage tracking coming soon")
                 .scaledFont(.caption)
@@ -781,7 +779,7 @@ struct PopoverView: View {
 
             Text("\(provider.displayName) doesn't expose rate-limit data yet. We'll add support as soon as it's available.")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
         }
         .padding(24)
@@ -794,7 +792,7 @@ struct PopoverView: View {
             CircularSpinner(size: 24, lineWidth: 3)
             Text("Loading usage data...")
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
         }
         .padding(24)
     }
@@ -808,7 +806,7 @@ struct PopoverView: View {
 
             Text(error.message(for: providerId))
                 .scaledFont(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
 
             Button(error.isTokenExpired ? "Refresh" : "Check Now") {
@@ -837,7 +835,7 @@ struct PopoverView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
                 Spacer()
 
@@ -989,7 +987,7 @@ struct PopoverView: View {
                         Image(systemName: "ladybug")
                             .scaledFont(.caption)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text("Report Bugs / Feedback")
                             .scaledFont(.caption)
                         Spacer()
@@ -1013,7 +1011,7 @@ struct PopoverView: View {
                             .scaledFont(.caption)
                             .attentionOnAppear(updaterService.updateAvailable)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text(updaterService.updateAvailable ? "Update Available" : "Check for Updates")
                             .scaledFont(.caption)
                         if updaterService.updateAvailable {
@@ -1041,13 +1039,13 @@ struct PopoverView: View {
                 // Styled like every other row (no red) so it doesn't draw the eye;
                 // sits above Quit so the bottom-most tap target stays harmless.
                 Button {
-                    showingUninstallConfirm = true
+                    openWindow(id: "uninstall")
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "trash")
                             .scaledFont(.caption)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text("Uninstall Tokenomics…")
                             .scaledFont(.caption)
                         Spacer()
@@ -1072,7 +1070,7 @@ struct PopoverView: View {
                         Image(systemName: "power")
                             .scaledFont(.caption)
                             .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                         Text("Quit Tokenomics")
                             .scaledFont(.caption)
                         Spacer()
@@ -1083,14 +1081,6 @@ struct PopoverView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
             }
-        }
-        .alert("Uninstall Tokenomics?", isPresented: $showingUninstallConfirm) {
-            Button("Cancel", role: .cancel) {}
-            Button("Uninstall", role: .destructive) {
-                UninstallService.uninstallAndQuit()
-            }
-        } message: {
-            Text("This removes Tokenomics and all its settings from your Mac, then moves the app to the Trash. Your AI tools (Claude Code, Cursor, etc.) are not affected. This can't be undone.")
         }
         .onAppear {
             // Reveal the Beta features section only if Option is held when
@@ -1125,7 +1115,7 @@ struct PopoverView: View {
 
         Text("Groups ChatGPT chat + Codex CLI (and Gemini chat + CLI) under one brand tab in the popover, with stacked progress sections inside. Affects medium / large widgets and the Pin Tracker dropdown too. Off = today's per-provider layout.")
             .scaledFont(.caption)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 16)
             .padding(.bottom, 9)
@@ -1261,7 +1251,7 @@ struct PopoverView: View {
             Image(systemName: icon)
                 .scaledFont(.caption)
                 .frame(width: iconSide, height: iconSide)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
             Text(label)
                 .scaledFont(.caption)
             Spacer()
@@ -1278,14 +1268,14 @@ struct PopoverView: View {
                 Image(systemName: icon)
                     .scaledFont(.caption)
                     .frame(width: iconSide, height: iconSide)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                 Text(label)
                     .scaledFont(.caption)
                 Spacer()
                 if let detail {
                     Text(detail)
                         .scaledFont(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                 }
                 Image(systemName: "chevron.right")
                     .scaledFont(.caption2)
@@ -1310,13 +1300,13 @@ struct PopoverView: View {
                 Image(systemName: icon)
                     .scaledFont(.caption)
                     .frame(width: iconSide, height: iconSide)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(label)
                         .scaledFont(.caption)
                     Text(subtitle)
                         .scaledFont(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                 }
                 Spacer()
             }

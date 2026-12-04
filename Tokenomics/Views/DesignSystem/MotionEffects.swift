@@ -21,26 +21,28 @@ extension View {
     }
 }
 
+/// The mark is always drawn at full size; the pop plays on top when it can.
+/// The earlier keyframeAnimator version drew nothing until its animation
+/// started, so the check vanished in static previews and snapshots.
 private struct SuccessPopModifier: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var trigger = 0
+    @State private var scale: CGFloat = 1
 
     func body(content: Content) -> some View {
         content
-            .keyframeAnimator(initialValue: CGFloat(1), trigger: trigger) { view, scale in
-                view.scaleEffect(scale)
-            } keyframes: { _ in
-                KeyframeTrack {
-                    // Start small, overshoot, settle — set instantly, then animate.
-                    LinearKeyframe(Tokens.Motion.successPopStart, duration: 0)
-                    for step in Tokens.Motion.successPopScales {
-                        SpringKeyframe(step.scale, duration: step.duration)
-                    }
-                }
-            }
-            .onAppear {
+            .scaleEffect(scale)
+            .task {
                 guard !reduceMotion else { return }
-                trigger += 1
+                // Start small (no animation), let that frame land, then
+                // overshoot and settle.
+                var instant = Transaction()
+                instant.disablesAnimations = true
+                withTransaction(instant) { scale = Tokens.Motion.successPopStart }
+                try? await Task.sleep(for: .milliseconds(16))
+                for step in Tokens.Motion.successPopScales {
+                    withAnimation(.spring(duration: step.duration)) { scale = step.scale }
+                    try? await Task.sleep(for: .seconds(step.duration))
+                }
             }
     }
 }

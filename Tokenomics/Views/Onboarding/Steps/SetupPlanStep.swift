@@ -148,7 +148,7 @@ struct SetupPlanStep: View {
                     lineWidth: 1.5
                 )
             if done {
-                // On-accent foreground (ink900/white) — accentInk is the same cyan
+                // On-accent foreground (ink900/white) — actionPrimary is the same cyan
                 // as the fill in dark mode and would be invisible.
                 Image(systemName: "checkmark")
                     .font(.system(size: 11, weight: .bold))
@@ -166,9 +166,7 @@ private struct SetupPlanPreviewWrapper: View {
 
     var body: some View {
         SetupPlanStep(plan: plan, onStart: {}, onBack: {})
-            .padding(.top, Tokens.Spacing.s6)
-            .padding(.horizontal, 40)
-            .padding(.bottom, Tokens.Spacing.s5 + 4)
+            .windowBody()
             .frame(width: 720, height: 560)
             .background(Tokens.DynamicColor.bg)
     }

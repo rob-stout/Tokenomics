@@ -42,7 +42,7 @@ struct AIConnectionsView: View {
                     // Hint text
                     Text("Toggle to show or hide providers. Reorder in the main view.")
                         .scaledFont(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                         .multilineTextAlignment(.leading)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -106,7 +106,7 @@ struct AIConnectionsView: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
 
             Spacer()
 
@@ -135,7 +135,7 @@ struct AIConnectionsView: View {
         Text(title)
             .scaledFont(.caption2)
             .fontWeight(.semibold)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
             .padding(.top, 12)
             .padding(.bottom, 4)
     }
@@ -222,7 +222,7 @@ struct AIConnectionsView: View {
                     // a sub-pool badge, not a competing logo. Box stays 26pt.
                     Image(systemName: symbol)
                         .font(.system(size: 13 * textSize.iconScale, weight: .regular))
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(Tokens.Popover.text)
                 } else {
                     providerIcon(for: provider)
                         .resizable()
@@ -257,14 +257,14 @@ struct AIConnectionsView: View {
                     } else {
                         Text(connection.statusText)
                             .scaledFont(.caption2)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                     }
                 }
 
                 if let scope = provider.scopeDescription, scope != labelOverride {
                     Text(scope)
                         .scaledFont(.caption2)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(Tokens.Popover.textSubtle)
                 }
 
                 // Gemini plan selector when connected
@@ -348,7 +348,7 @@ struct AIConnectionsView: View {
         if !provider.hasAPI {
             Text("Coming Soon")
                 .scaledFont(.caption2)
-                .foregroundStyle(.tertiary)
+                .foregroundStyle(Tokens.Popover.textSubtle)
         } else {
             // All connectable providers open the guided onboarding window pre-routed
             // to that provider's flow (CLI, API key, and OAuth alike).
@@ -429,7 +429,7 @@ struct AIConnectionsView: View {
         Button(action: action) {
             Text(label)
                 .scaledFont(.caption2)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 3)
                 .overlay(

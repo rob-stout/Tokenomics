@@ -57,7 +57,7 @@ struct AwaitExtensionView: View {
         .padding(.horizontal, Tokens.Spacing.s4)       // 16pt
         .padding(.vertical, Tokens.Spacing.s4 - 2)     // 14pt
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.Radius.sm)
                 .stroke(
@@ -76,9 +76,7 @@ struct AwaitExtensionView: View {
         onCheckNow: {},
         onBack: {}
     )
-    .padding(.top, Tokens.Spacing.s6)
-    .padding(.horizontal, 40)
-    .padding(.bottom, Tokens.Spacing.s5 + 4)
+    .windowBody()
     .frame(width: 720, height: 560)
     .background(Tokens.DynamicColor.bg)
     .preferredColorScheme(.dark)

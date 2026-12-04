@@ -38,7 +38,7 @@ struct DebugMenuView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
                 Spacer()
 
@@ -76,7 +76,7 @@ struct DebugMenuView: View {
 
                     Text("Serves fixture data for all providers. Widgets + menu-bar rings also reflect demo data. OFF restores live polling.")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
@@ -101,7 +101,7 @@ struct DebugMenuView: View {
 
                     Text("Overrides all demo provider bars to the selected utilization. Enables demo mode if not already on.")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
@@ -130,7 +130,7 @@ struct DebugMenuView: View {
 
                     Text("Shows the reset screen and holds it open until you tap Let's go.")
                         .font(.system(size: 10))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Tokens.Popover.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 16)
                         .padding(.bottom, 8)
@@ -210,7 +210,7 @@ struct DebugMenuView: View {
             Image(systemName: icon)
                 .font(.system(size: 11))
                 .frame(width: 16, height: 16)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
             Text(label)
                 .font(.system(size: 11))
             Spacer()
@@ -226,7 +226,7 @@ struct DebugMenuView: View {
                 Image(systemName: icon)
                     .font(.system(size: 11))
                     .frame(width: 16, height: 16)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                 Text(label)
                     .font(.system(size: 11))
                 Spacer()

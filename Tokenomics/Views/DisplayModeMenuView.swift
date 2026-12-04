@@ -65,10 +65,10 @@ struct DisplayModeMenuView: View {
                 Image(systemName: viewModel.isSmartMode ? "circle.circle" : "pin.fill")
                     .scaledFont(.caption)
                     .imageScale(.small)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 6 * textSize.iconScale, weight: .semibold))
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(Tokens.Popover.textSubtle)
             }
             .frame(width: 28 * textSize.iconScale, height: 28 * textSize.iconScale)
             .contentShape(Rectangle())

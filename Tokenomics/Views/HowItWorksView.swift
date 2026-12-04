@@ -22,7 +22,7 @@ struct HowItWorksView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
 
                 Spacer()
 
@@ -186,7 +186,7 @@ struct HowItWorksView: View {
                 faqLabel("A")
                 Text(answer)
                     .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -196,7 +196,7 @@ struct HowItWorksView: View {
         Text(letter)
             .scaledFont(.caption)
             .fontWeight(.semibold)
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Tokens.Popover.textMuted)
             .frame(width: 16 * textSize.iconScale, alignment: .center)
             .padding(.top, 1)
     }
@@ -229,7 +229,7 @@ struct HowItWorksView: View {
             iconView: Image(customIcon)
                 .resizable()
                 .scaledToFit()
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .frame(width: 14 * textSize.iconScale * scale, height: 14 * textSize.iconScale * scale),
             title: title,
             description: description
@@ -252,7 +252,7 @@ struct HowItWorksView: View {
                     .fontWeight(.medium)
                 Text(description)
                     .scaledFont(.caption2)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tokens.Popover.textMuted)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

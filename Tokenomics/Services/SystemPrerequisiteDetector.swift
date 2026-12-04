@@ -121,6 +121,16 @@ enum SystemPrerequisiteDetector {
         return FileManager.default.isExecutableFile(atPath: candidate.path) ? candidate : nil
     }
 
+    /// The user's own install of an npm CLI (`codex`, `gemini`), in the places the
+    /// connectors look before falling back to Tokenomics' private copy.
+    static func userInstalledCLIPath(_ binary: String) -> URL? {
+        firstExecutable(among: [
+            "/opt/homebrew/bin/\(binary)",
+            "/usr/local/bin/\(binary)",
+            "\(NSHomeDirectory())/.local/bin/\(binary)",
+        ])
+    }
+
     // MARK: - Private helpers
 
     /// Returns the first path in `candidates` that is an executable file.

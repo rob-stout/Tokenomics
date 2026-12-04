@@ -413,7 +413,7 @@ actor CodexConnector: ProviderConnector {
                 title: "Install Node.js",
                 body: "Now we'll install Node.js using Homebrew. About 30 seconds, no extra permissions needed.",
                 commandPreview: "brew install node",
-                footnote: "Node.js goes where Homebrew keeps it. The command-line tools Tokenomics adds afterwards go into ~/.tokenomics-cli, separate from your global npm.",
+                footnote: "This is the official Node.js package, straight from Homebrew.",
                 skipLabel: "Already have Node.js? Skip this step"
             )
         case .codexCLI:
@@ -421,7 +421,7 @@ actor CodexConnector: ProviderConnector {
                 title: "Install Codex CLI",
                 body: "Tokenomics will install OpenAI's command-line Codex tool. About 30 seconds.",
                 commandPreview: "npm install -g @openai/codex",
-                footnote: "Installed to ~/.tokenomics-cli — keeps Tokenomics' tools out of your global npm.",
+                footnote: "This is OpenAI's official Codex package, straight from npm.",
                 skipLabel: "Already have Codex? Skip this step"
             )
         }

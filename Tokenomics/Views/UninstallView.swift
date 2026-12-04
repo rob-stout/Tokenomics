@@ -1,0 +1,229 @@
+import SwiftUI
+
+/// "Uninstall Tokenomics" window: says exactly what goes and what stays before
+/// anything is deleted, so leaving feels as trustworthy as setting up.
+///
+/// Built from the onboarding vocabulary (brand guide v4, "Onboarding & in-app
+/// patterns"): window chrome + `.winbody` inset, `h2` + `lede`, `.check-row`
+/// content grouped into one surface card, and the `WindowFooter` pairing
+/// "secondary left, primary right" ("Footer pairing" table).
+///
+/// The list is deliberately short and true on every Mac. Tokenomics' private
+/// copies of the Codex/Gemini CLIs are removed too, but not listed: naming them
+/// next to "Your AI tools stay" made it sound like the tools were installed twice.
+struct UninstallView: View {
+    enum Phase: Equatable {
+        case confirming
+        case working
+        /// `appTrashed` is false when macOS refused to move the app (e.g. it was
+        /// run from a read-only disk image), so the person must drag it themselves.
+        case done(appTrashed: Bool)
+    }
+
+    var phase: Phase = .confirming
+    var onCancel: () -> Void
+    var onUninstall: () -> Void
+    var onDone: () -> Void = {}
+
+    @Environment(\.colorScheme) private var scheme
+
+    private static let removed: [Row] = [
+        Row(title: "Tokenomics and its settings",
+            detail: "The app, its widgets and your preferences"),
+        Row(title: "Browser extension connection",
+            detail: "The extension itself stays in your browser until you remove it there"),
+        Row(title: "API keys saved in Tokenomics",
+            detail: "Only the copies Tokenomics kept. Your accounts aren't affected"),
+    ]
+
+    private static let kept: [Row] = [
+        Row(title: "Your AI tools",
+            detail: "Claude Code, Codex, Gemini, Cursor and Copilot stay installed"),
+        Row(title: "Your history, settings and logins",
+            detail: "Everything those tools saved stays exactly where it is"),
+    ]
+
+    var body: some View {
+        // No in-window title: the native title bar already says "Uninstall
+        // Tokenomics". Onboarding only repeats its title on screens with a stepper.
+        VStack(spacing: 0) {
+            // The done state is drawn over the (hidden) confirmation so the window
+            // keeps its size instead of jumping shorter.
+            ZStack {
+                confirmation
+                    .opacity(isDone ? 0 : 1)
+                    .allowsHitTesting(!isDone)
+                if case .done(let appTrashed) = phase {
+                    doneState(appTrashed: appTrashed)
+                }
+            }
+        }
+        // Same width as the onboarding window; height fits the content (~613pt).
+        .frame(width: 720)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Tokens.Color.bg(scheme).ignoresSafeArea())
+    }
+
+    private var isDone: Bool {
+        if case .done = phase { return true }
+        return false
+    }
+
+    private var confirmation: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
+                    Text("Here's what uninstalling does")
+                        .font(Tokens.Typography.Onboarding.h2)
+                        .foregroundStyle(Tokens.Color.text(scheme))
+                    Text("Tokenomics removes only what it added. Everything else on your Mac stays as it is.")
+                        .font(Tokens.Typography.Onboarding.lede)
+                        .foregroundStyle(Tokens.Color.textMuted(scheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                group(label: "We'll remove", rows: Self.removed, kind: .removed)
+                    .padding(.top, Tokens.Spacing.s5)
+
+                group(label: "We'll leave alone", rows: Self.kept, kind: .kept)
+                    .padding(.top, Tokens.Spacing.s5)
+
+                WindowFooter {
+                    Button("Cancel", action: onCancel)
+                        .buttonStyle(.tokenSecondary)
+                        .keyboardShortcut(.cancelAction)
+                } trailing: {
+                    // No default (Return) shortcut: a destructive action should
+                    // never be one keystroke away.
+                    Button("Uninstall", action: onUninstall)
+                        .buttonStyle(.tokenPrimary)
+                }
+                .disabled(phase == .working)
+                .padding(.top, Tokens.Spacing.s6)
+            }
+            .windowBody()
+    }
+
+    // MARK: - Done
+
+    /// Same layout as onboarding's connected state (`ConnectorView.connectedState`):
+    /// done check, h1, lede, one button, small footnote.
+    private func doneState(appTrashed: Bool) -> some View {
+        ResultState(
+            title: appTrashed ? "Tokenomics is uninstalled." : "Almost done.",
+            // Hand-broken into two balanced lines (fixed-width window).
+            ledeLines: [appTrashed
+                ? "All your AI tools, history, and logins\nare right where you left them."
+                : "Everything Tokenomics added is gone. Drag Tokenomics\nfrom Applications to the Trash to finish."],
+            footnote: "The browser extension stays until you\nremove it from your browser.",
+            // Keeps this screen's current check and lede gaps; the button and
+            // footnote gaps are the shared (mockup) defaults.
+            spacing: ResultSpacing(checkBottom: Tokens.Spacing.s4 + 2, ledeTop: Tokens.Spacing.s1)
+        ) {
+            Button("Done", action: onDone)
+                .buttonStyle(.tokenPrimary)
+                .keyboardShortcut(.defaultAction)
+        }
+        .padding(.horizontal, 40)
+    }
+
+    // MARK: - Groups
+
+    private struct Row: Identifiable {
+        let title: String
+        let detail: String
+        var id: String { title }
+    }
+
+    private enum Kind { case removed, kept }
+
+    /// Same structure as onboarding's brand list (`MultiSelectStep.categorySection`):
+    /// heading above the card, rows inside split by hairlines. The hairlines start
+    /// at the text's left edge and run to the card's right edge, so they separate
+    /// items without boxing each one in. The icon sits on the heading, not on each
+    /// row: it describes the whole group, and per-row icons read like checkboxes.
+    private func group(label: String, rows: [Row], kind: Kind) -> some View {
+        ListSection(label, labelStyle: .sentence, items: rows, dividerInset: Tokens.Spacing.s4) {
+            icon(for: kind)
+                .offset(y: -1) // optical: centred, the symbol sat low beside DM Sans
+        } row: { row in
+            itemRow(row)
+        }
+    }
+
+    /// guide v4 `.check-row` text and padding, without its icon slot:
+    /// 12×16 padding · label 14/500 text · sublabel 12 text-muted.
+    private func itemRow(_ row: Row) -> some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title)
+                    .font(Tokens.Typography.Onboarding.body.weight(.medium))
+                    .foregroundStyle(Tokens.Color.text(scheme))
+                Text(row.detail)
+                    .font(.custom("DM Sans", size: 12))
+                    .foregroundStyle(Tokens.Color.textMuted(scheme))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, Tokens.Spacing.s3)
+        .padding(.horizontal, Tokens.Spacing.s4)
+    }
+
+    /// Removed: the `trash` symbol the guide assigns to Uninstall, muted rather than
+    /// danger-red (nothing has failed). Kept: the `.ico.ok` success check.
+    /// Sized to the 13pt heading it sits beside.
+    @ViewBuilder
+    private func icon(for kind: Kind) -> some View {
+        switch kind {
+        case .removed:
+            Image(systemName: "trash")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Tokens.Color.textMuted(scheme))
+        case .kept:
+            Image(systemName: "checkmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Tokens.Color.success(scheme))
+        }
+    }
+}
+
+// MARK: - Preview
+
+#Preview("Uninstall — light") {
+    UninstallView(onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.light)
+}
+
+#Preview("Uninstall — dark") {
+    UninstallView(onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Uninstalled — light") {
+    UninstallView(phase: .done(appTrashed: true), onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.light)
+}
+
+#Preview("Uninstalled — dark") {
+    UninstallView(phase: .done(appTrashed: true), onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.dark)
+}
+
+/// Click Uninstall to see the real transition, including the check's pop (which
+/// only plays when the done state appears, so the static previews above can't
+/// show it). Nothing is removed; Done resets the preview.
+#Preview("Uninstall flow — click Uninstall") {
+    @Previewable @State var phase: UninstallView.Phase = .confirming
+    UninstallView(
+        phase: phase,
+        onCancel: {},
+        onUninstall: {
+            phase = .working
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                phase = .done(appTrashed: true)
+            }
+        },
+        onDone: { phase = .confirming }
+    )
+    .preferredColorScheme(.dark)
+}

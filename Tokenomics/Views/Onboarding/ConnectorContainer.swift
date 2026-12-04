@@ -102,10 +102,7 @@ struct ConnectorContainer: View {
                     onContinue: { go(to: .multiSelect) },
                     onBack: { goBack() }
                 )
-                // Match chooser's winbody inset — mockup .winbody padding 32/40/28
-                .padding(.top, Tokens.Spacing.s6)
-                .padding(.horizontal, 40)
-                .padding(.bottom, Tokens.Spacing.s5 + 4)
+                .windowBody()
             case .multiSelect:
                 MultiSelectStep(
                     selected: $draftSelection,
@@ -114,9 +111,7 @@ struct ConnectorContainer: View {
                     onSetupOneAtATime: { go(to: .chooser) },
                     onBack: { goBack() }
                 )
-                .padding(.top, Tokens.Spacing.s6)
-                .padding(.horizontal, 40)
-                .padding(.bottom, Tokens.Spacing.s5 + 4)
+                .windowBody()
                 // Run detection once when this screen appears. Results pre-populate
                 // draftSelection with detected brands and feed annotation labels.
                 .task(id: "detection") {
@@ -127,9 +122,7 @@ struct ConnectorContainer: View {
                     resolve: { await resolveAutoConnect() },
                     onFinished: { connected in handleAutoConnectFinished(connected) }
                 )
-                .padding(.top, Tokens.Spacing.s6)
-                .padding(.horizontal, 40)
-                .padding(.bottom, Tokens.Spacing.s5 + 4)
+                .windowBody()
             case .setupPlan:
                 SetupPlanStep(
                     plan: buildPlan(),
@@ -138,9 +131,7 @@ struct ConnectorContainer: View {
                     onStart: launchNextStep,
                     onBack: { goBack() }
                 )
-                .padding(.top, Tokens.Spacing.s6)
-                .padding(.horizontal, 40)
-                .padding(.bottom, Tokens.Spacing.s5 + 4)
+                .windowBody()
             case .chooser:
                 ProviderChooserView(
                     viewModel: viewModel,
@@ -155,10 +146,7 @@ struct ConnectorContainer: View {
                     onBack: history.isEmpty ? nil : { goBack() },
                     onStartOver: history.isEmpty ? { startOver() } : nil
                 )
-                // Chooser winbody inset — matches mockup .winbody padding: 32px 40px 28px
-                .padding(.top, Tokens.Spacing.s6)        // 32pt
-                .padding(.horizontal, 40)                // 40pt — mockup literal
-                .padding(.bottom, Tokens.Spacing.s5 + 4) // 28pt
+                .windowBody()
                 // Re-read the bridge heartbeat every time the chooser appears —
                 // mirrors multiSelect's `.task(id: "detection")` pattern below.
                 // `.id(screen)` on the outer Group gives this a fresh identity

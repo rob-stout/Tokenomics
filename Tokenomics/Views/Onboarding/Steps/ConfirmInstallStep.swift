@@ -151,7 +151,7 @@ struct ConfirmInstallStep: View {
     // MARK: - Command card
 
     /// Dashed-border monospaced card with a `$` prompt prefix.
-    /// mockup .cmd-preview (line 480): bg surface-2, dashed border-strong, r-sm, padding 12×14, mono 13px
+    /// mockup .cmd-preview (line 480): bg surface-hover, dashed border-strong, r-sm, padding 12×14, mono 13px
     private func commandCard(_ command: String) -> some View {
         HStack(alignment: .top, spacing: Tokens.Spacing.s2 + 2) { // 10pt
             Text("$")
@@ -169,7 +169,7 @@ struct ConfirmInstallStep: View {
         .padding(.horizontal, Tokens.Spacing.s4 - 2) // 14pt
         .padding(.vertical, Tokens.Spacing.s3)        // 12pt
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tokens.Color.surface2(scheme))
+        .background(Tokens.Color.surfaceHover(scheme))
         .overlay(
             RoundedRectangle(cornerRadius: Tokens.Radius.sm)
                 .stroke(
@@ -230,7 +230,7 @@ private let installStepperItems: [OnboardingStepperItem] = [
             title: "Install Node.js",
             description: "Now we'll install Node.js using Homebrew. About 30 seconds, no extra permissions needed.",
             commandPreview: "brew install node",
-            footnote: "Node.js goes where Homebrew keeps it. The command-line tools Tokenomics adds afterwards go into ~/.tokenomics-cli, separate from your global npm.",
+            footnote: "This is the official Node.js package, straight from Homebrew.",
             skipLabel: "Already have Node.js? Skip this step",
             onContinue: {},
             onSkip: {},
@@ -247,7 +247,7 @@ private let installStepperItems: [OnboardingStepperItem] = [
             title: "Install Node.js",
             description: "Now we'll install Node.js using Homebrew. About 30 seconds, no extra permissions needed.",
             commandPreview: "brew install node",
-            footnote: "Node.js goes where Homebrew keeps it. The command-line tools Tokenomics adds afterwards go into ~/.tokenomics-cli, separate from your global npm.",
+            footnote: "This is the official Node.js package, straight from Homebrew.",
             skipLabel: "Already have Node.js? Skip this step",
             onContinue: {},
             onSkip: {},
@@ -264,7 +264,7 @@ private let installStepperItems: [OnboardingStepperItem] = [
             title: "Install Codex CLI",
             description: "Now we'll install OpenAI's Codex CLI via npm. About 30 seconds, no extra permissions needed.",
             commandPreview: "npm install -g @openai/codex",
-            footnote: "This is OpenAI's official Codex CLI package on npm. Tokenomics installs it to a per-user prefix so it doesn't need admin permission.",
+            footnote: "This is OpenAI's official Codex package, straight from npm.",
             skipLabel: "Already have Codex CLI? Skip this step",
             onContinue: {},
             onSkip: {},
@@ -281,7 +281,7 @@ private let installStepperItems: [OnboardingStepperItem] = [
             title: "Install Codex CLI",
             description: "Now we'll install OpenAI's Codex CLI via npm. About 30 seconds, no extra permissions needed.",
             commandPreview: "npm install -g @openai/codex",
-            footnote: "This is OpenAI's official Codex CLI package on npm. Tokenomics installs it to a per-user prefix so it doesn't need admin permission.",
+            footnote: "This is OpenAI's official Codex package, straight from npm.",
             skipLabel: "Already have Codex CLI? Skip this step",
             onContinue: {},
             onSkip: {},

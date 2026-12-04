@@ -26,12 +26,12 @@ struct ResetCelebrationView: View {
 
             Text(celebration.title)
                 .font(Tokens.Typography.Onboarding.h2)
-                .foregroundStyle(.primary)
+                .foregroundStyle(Tokens.Popover.text)
                 .multilineTextAlignment(.center)
 
             Text(celebration.subtitle)
                 .font(Tokens.Typography.Onboarding.body)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Tokens.Popover.textMuted)
                 .multilineTextAlignment(.center)
                 .padding(.top, Tokens.Spacing.s1)
 
@@ -62,8 +62,8 @@ private struct PopoverPillButtonStyle: ButtonStyle {
             .font(size.font)
             .padding(.horizontal, size.horizontalPadding)
             .padding(.vertical, size.verticalPadding)
-            .foregroundStyle(.primary)
-            .background(Capsule().fill(Color.primary.opacity(configuration.isPressed ? 0.18 : 0.12)))
+            .foregroundStyle(Tokens.Popover.text)
+            .background(Capsule().fill(configuration.isPressed ? Tokens.Popover.controlFillPressed : Tokens.Popover.controlFill))
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .animation(.easeOut(duration: Tokens.Motion.fast), value: configuration.isPressed)
     }
