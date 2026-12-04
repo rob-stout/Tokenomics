@@ -243,13 +243,14 @@ enum ConnectorError: Sendable, Equatable {
         case .caskInstallFailed:
             return "The install didn't complete. Check that Homebrew is working and try again."
         case .automationPermissionDenied:
-            return "Tokenomics needs permission to open Terminal. Go to System Settings → Privacy & Security → Automation and allow it."
+            return "Tokenomics needs your permission to open Terminal."
         case .missingPrerequisite(let name):
             return "\(name) finished installing, but Tokenomics can't find it."
         case .prerequisiteNotFound(let name):
             return "Tokenomics couldn't find \(name) on this Mac."
-        case .permissionDenied(let path):
-            return "Permission denied writing to \(path). Tokenomics will clear its install cache and try again."
+        case .permissionDenied:
+            // The path is logged by the connector; on screen it only alarms people.
+            return "Setup couldn't save a file it needs."
         }
     }
 
@@ -269,7 +270,7 @@ enum ConnectorError: Sendable, Equatable {
         case .missingPrerequisite: return "Check again"
         // Recovery re-runs detection, which shows the install step for `name`.
         case .prerequisiteNotFound(let name): return "Install \(name)"
-        case .permissionDenied: return "Clear cache & retry"
+        case .permissionDenied: return "Clear it and try again"
         }
     }
 }

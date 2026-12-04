@@ -14,7 +14,7 @@ struct ConnectorView: View {
             // Titlebar-style header
             OnboardingWindowHeader(
                 title: "Connect \(viewModel.flowDisplayName)",
-                onBack: stepHasOwnBack ? nil : onBack
+                onBack: stepHasOwnBack ? nil : exitAction
             )
 
             // 4-segment step indicator — hidden on states that don't warrant it.
@@ -42,7 +42,9 @@ struct ConnectorView: View {
         .background(Tokens.DynamicColor.bg.ignoresSafeArea())
         .navigationTitle("Connect \(viewModel.flowDisplayName)")
         .onAppear { viewModel.start() }
-        .onDisappear { viewModel.stop() }
+        // Also covers closing the window mid-flow: whatever the connector
+        // started must not keep running behind a screen that's gone.
+        .onDisappear { viewModel.leave() }
         // Debug-only shortcut: jump any connector straight to "connected" so the
         // whole flow + synthesis queue can be clicked through without real auth
         // or an installed extension. Hidden on stable builds.
@@ -65,6 +67,16 @@ struct ConnectorView: View {
     private var isConnectedStep: Bool {
         if case .connected = viewModel.step { return true }
         return false
+    }
+
+    /// Every way out of the connector (Back, Cancel) cancels it first. Nil when
+    /// the container gave no way back.
+    private var exitAction: (() -> Void)? {
+        guard let onBack else { return nil }
+        return {
+            viewModel.leave()
+            onBack()
+        }
     }
 
     // MARK: - Header
@@ -93,7 +105,7 @@ struct ConnectorView: View {
         case .detecting:
             DetectStep(items: detectionItems(for: viewModel.providerId),
                        subtitle: detectSubtitle(for: viewModel.providerId),
-                       onBack: onBack)
+                       onBack: exitAction)
         case .confirmingInstall(let title, let body, let commandPreview, let footnote, let skipLabel, let primaryLabel, _):
             // Trailing `signInFramed` only affects `ConnectorViewModel.stepperItems`
             // (which stepper segment lights up) — the confirm-screen chrome itself
@@ -107,7 +119,7 @@ struct ConnectorView: View {
                 primaryLabel: primaryLabel,
                 onContinue: { viewModel.tappedConfirmInstall() },
                 onSkip: { viewModel.tappedSkipInstall() },
-                onBack: onBack
+                onBack: exitAction
             )
         case .previewExternalSteps(let headline, let body, let groupLabel, let startingNumber, let items, let primaryLabel, let headsUp):
             PreviewExternalStepsView(
@@ -119,9 +131,9 @@ struct ConnectorView: View {
                 primaryLabel: primaryLabel,
                 headsUp: headsUp,
                 onPrimary: { viewModel.tappedAdvancePreview() },
-                onBack: onBack
+                onBack: exitAction
             )
-        case .awaitingExternalAuth(let headline, let body, let caption, let showsTerminalArt, _):
+        case .awaitingExternalAuth(let headline, let body, let caption, let showsTerminalArt, let reopenLabel):
             // The browser-extension connector (id == .chatgpt) reuses this step for
             // its "connecting" phase, but needs the provider-agnostic view — not the
             // Claude-specific terminal illustration.
@@ -140,8 +152,10 @@ struct ConnectorView: View {
                     instructionText: body,
                     caption: caption,
                     showsTerminalArt: showsTerminalArt,
+                    reopenLabel: reopenLabel,
+                    onReopen: { viewModel.tappedPrimary() },
                     onCheckNow: { viewModel.tappedRecheck() },
-                    onBack: onBack
+                    onBack: exitAction
                 )
             }
         case .openProviderSite(let headline, let body, let ctaLabel):
@@ -155,7 +169,7 @@ struct ConnectorView: View {
                 primaryLabel: ctaLabel,
                 onContinue: { viewModel.tappedConfirmInstall() },
                 onSkip: { viewModel.tappedSkipInstall() },
-                onBack: onBack
+                onBack: exitAction
             )
         case .pasteAPIKey(let providerName, let helpURL):
             // Pattern E step 2 — secure paste field. Back goes to the "Get
@@ -263,10 +277,13 @@ struct ConnectorView: View {
         case .awaitingUserConfirm(let message):
             statusBadge(icon: .waiting, text: message)
         case .awaitingOAuth(let code):
-            statusBadge(icon: .waiting, text: "Waiting for you to approve in your browser…")
             if let code, !code.isEmpty {
+                // GitHub's device page always asks for the code before approving.
+                statusBadge(icon: .waiting, text: "Enter this code on the page that opened in your browser, then approve access.")
                 deviceCodeRow(code)
                     .padding(.top, Tokens.Spacing.s2)
+            } else {
+                statusBadge(icon: .waiting, text: "Waiting for you to approve in your browser…")
             }
         case .connected, .failed, .skipped:
             EmptyView()
@@ -291,18 +308,42 @@ struct ConnectorView: View {
     @ViewBuilder
     private var actionStack: some View {
         VStack(spacing: Tokens.Spacing.s2 + 2) { // 10pt
-            Button(primaryCTALabel) {
-                viewModel.tappedPrimary()
+            if isWorkingStep {
+                // Tokenomics is busy and there's nothing to tap yet: show the
+                // label as progress, not as a live button that does nothing.
+                // Same disabled treatment as DetectStep's "Continuing…".
+                Button(primaryCTALabel) {}
+                    .buttonStyle(.tokenSecondary)
+                    .disabled(true)
+                    .opacity(0.6)
+            } else {
+                Button(primaryCTALabel) {
+                    viewModel.tappedPrimary()
+                }
+                .buttonStyle(.tokenPrimary)
             }
-            .buttonStyle(.tokenPrimary)
 
             Button("Cancel") {
-                viewModel.tappedCancel()
-                onBack?()
+                if let exitAction {
+                    exitAction()
+                } else {
+                    viewModel.tappedCancel()
+                }
             }
             .buttonStyle(.tokenGhost)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    /// Steps where Tokenomics (or Terminal) is doing the work and the primary
+    /// action would be a no-op.
+    private var isWorkingStep: Bool {
+        switch viewModel.step {
+        case .installing, .installingDependency, .installingInTerminal, .startingSignIn:
+            return true
+        default:
+            return false
+        }
     }
 
     private var primaryCTALabel: String {
@@ -423,8 +464,8 @@ struct ConnectorView: View {
                         .buttonStyle(.tokenGhost)
                 }
 
-                if let onBack {
-                    Button("Cancel") { onBack() }
+                if let exitAction {
+                    Button("Cancel") { exitAction() }
                         .buttonStyle(.tokenGhost)
                 }
             }
@@ -436,9 +477,9 @@ struct ConnectorView: View {
     private func errorDetail(for error: ConnectorError) -> String? {
         switch error {
         case .permissionDenied:
-            return "EACCES: permission denied — try the per-user install path."
+            return "This usually means a leftover file from an earlier install is in the way. Tokenomics will clear it and try again."
         case .automationPermissionDenied:
-            return "Open System Settings → Privacy & Security → Automation to grant access."
+            return "In System Settings, go to Privacy & Security → Automation, find Tokenomics, and turn on Terminal. Then click Try again."
         default:
             return nil
         }
@@ -482,7 +523,7 @@ struct ConnectorView: View {
                 .progressViewStyle(.linear)
                 .tint(Tokens.Color.accent(scheme))
             HStack {
-                Text(progress.map { $0 < 0.9 } == true ? "Downloading" : "Almost there")
+                Text(installingPillLabel(progress: progress))
                     .font(Tokens.Typography.Onboarding.micro)
                     .foregroundStyle(Tokens.Color.textMuted(scheme))
                 Spacer()
@@ -500,10 +541,17 @@ struct ConnectorView: View {
         .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
     }
 
+    /// No progress reported means we can't tell how far along it is, so don't
+    /// claim "Almost there" from the first second.
+    private func installingPillLabel(progress: Double?) -> String {
+        guard let progress else { return "This can take a few minutes" }
+        return progress < 0.9 ? "Downloading" : "Almost there"
+    }
+
     private func deviceCodeRow(_ code: String) -> some View {
         HStack(alignment: .center) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("If asked for a code")
+                Text("Your code")
                     .font(Tokens.Typography.Onboarding.micro)
                     .foregroundStyle(Tokens.Color.textSubtle(scheme))
                     .textCase(.uppercase)
