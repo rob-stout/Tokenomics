@@ -73,8 +73,8 @@ actor GeminiProvider: UsageProvider {
         let plan = SettingsService.geminiPlan ?? .free
         let now = Date()
 
-        let messages = collectGeminiMessages()
         let midnightPT = Self.midnightPacific(for: now)
+        let messages = collectGeminiMessages(modifiedSince: midnightPT)
 
         var dailyCount = 0
         var dailyTokens = 0
@@ -89,7 +89,7 @@ actor GeminiProvider: UsageProvider {
         let requestUtilization = Double(dailyCount) / Double(plan.dailyLimit) * 100
         let tokenUtilization = Double(dailyTokens) / Double(plan.dailyTokenBudget) * 100
 
-        let nextMidnightPT = midnightPT.addingTimeInterval(86400)
+        let nextMidnightPT = Self.nextMidnightPacific(after: midnightPT)
 
         let requestSublabel = "\(dailyCount) of \(plan.dailyLimit.formatted()) requests today"
         let tokenSublabel = "\(Self.formatTokens(dailyTokens)) of \(Self.formatTokens(plan.dailyTokenBudget)) tokens today"
@@ -145,8 +145,10 @@ actor GeminiProvider: UsageProvider {
 
     // MARK: - Session File Parsing
 
-    /// Collects all `type: "gemini"` messages from today's session files
-    private func collectGeminiMessages() -> [GeminiMessage] {
+    /// Collects all `type: "gemini"` messages from session files written since `cutoff`.
+    /// Older files can't hold a message from today, so they aren't read at all: history
+    /// grows without limit and every file was being fully decoded every minute.
+    private func collectGeminiMessages(modifiedSince cutoff: Date) -> [GeminiMessage] {
         let fm = FileManager.default
         guard fm.fileExists(atPath: tmpDir.path) else { return [] }
 
@@ -177,10 +179,13 @@ actor GeminiProvider: UsageProvider {
                 guard file.hasPrefix("session-") && file.hasSuffix(".json") else { continue }
 
                 let filePath = chatsDir.appendingPathComponent(file)
+                let modified = (try? filePath.resourceValues(forKeys: [.contentModificationDateKey]))?
+                    .contentModificationDate
+                if let modified, modified < cutoff { continue }
                 do {
                     let data = try Data(contentsOf: filePath)
                     let session = try decoder.decode(GeminiSession.self, from: data)
-                    for message in session.messages where message.type == "gemini" {
+                    for message in session.messages.compactMap(\.value) where message.type == "gemini" {
                         results.append(message)
                     }
                 } catch {
@@ -197,10 +202,19 @@ actor GeminiProvider: UsageProvider {
 
     /// Returns midnight Pacific Time for the given date
     static func midnightPacific(for date: Date) -> Date {
+        pacificCalendar.startOfDay(for: date)
+    }
+
+    /// The next Pacific midnight. Adding 86,400 s is an hour off on DST change days
+    /// (23:00 on fall-back day, 01:00 on spring-forward day).
+    static func nextMidnightPacific(after midnight: Date) -> Date {
+        pacificCalendar.date(byAdding: .day, value: 1, to: midnight) ?? midnight.addingTimeInterval(86400)
+    }
+
+    private static var pacificCalendar: Calendar {
         var calendar = Calendar(identifier: .gregorian)
-        // swiftlint:disable:next force_unwrapping
-        calendar.timeZone = TimeZone(identifier: "America/Los_Angeles")!
-        return calendar.startOfDay(for: date)
+        if let pacific = TimeZone(identifier: "America/Los_Angeles") { calendar.timeZone = pacific }
+        return calendar
     }
 }
 
@@ -208,7 +222,16 @@ actor GeminiProvider: UsageProvider {
 
 /// Minimal decode of a Gemini session file — only the fields we need
 private struct GeminiSession: Decodable {
-    let messages: [GeminiMessage]
+    /// One undecodable message (e.g. a missing timestamp) drops only itself, not the file.
+    let messages: [Lenient<GeminiMessage>]
+}
+
+/// Decodes to nil instead of failing the containing array.
+private struct Lenient<Wrapped: Decodable>: Decodable {
+    let value: Wrapped?
+    init(from decoder: Decoder) throws {
+        value = try? Wrapped(from: decoder)
+    }
 }
 
 private struct GeminiMessage: Decodable {
