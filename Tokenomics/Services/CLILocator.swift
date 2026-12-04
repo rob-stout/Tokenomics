@@ -18,6 +18,10 @@ actor CLILocator {
     private var shellFound: URL?
     private var lastMiss: Date?
 
+    /// The login-shell search under way, shared by every caller that arrives while
+    /// it runs. Overlapping polls each started their own interactive shell.
+    private var inFlightSearch: Task<URL?, Never>?
+
     init(
         commandName: String,
         evidenceFile: URL,
@@ -39,7 +43,12 @@ actor CLILocator {
             return shellFound
         }
         if let lastMiss, Date().timeIntervalSince(lastMiss) < retryAfterMiss { return nil }
-        let found = await findInLoginShell(commandName)
+        if let inFlightSearch { return await inFlightSearch.value }
+
+        let search = Task { [findInLoginShell, commandName] in await findInLoginShell(commandName) }
+        inFlightSearch = search
+        let found = await search.value
+        inFlightSearch = nil
         shellFound = found
         lastMiss = found == nil ? Date() : nil
         return found

@@ -45,6 +45,9 @@ struct ConnectorSystem: Sendable {
     var openURL: @Sendable (URL) async -> Void
     /// First line of `<tool> --version`, or nil if it couldn't be read.
     var toolVersion: @Sendable (URL) async -> String?
+    /// Whether a program exists at this path. Used to find a tool Homebrew just
+    /// installed next to a `brew` outside the usual places.
+    var isExecutable: @Sendable (URL) -> Bool
 
     static let live = ConnectorSystem(
         homebrewPath: { SystemPrerequisiteDetector.homebrewPath() },
@@ -58,8 +61,25 @@ struct ConnectorSystem: Sendable {
         findInLoginShell: { name in await LoginShell.find(name) },
         openTerminal: { command in await GuidedInstallRunner.openInTerminal(command) },
         openURL: { url in await MainActor.run { _ = NSWorkspace.shared.open(url) } },
-        toolVersion: { url in await LoginShell.firstOutputLine(of: url, args: ["--version"]) }
+        // With the PATH sign-in commands get: an nvm-installed `claude` starts with
+        // `#!/usr/bin/env node`, and the app's own PATH has no node on it.
+        toolVersion: { url in
+            await LoginShell.firstOutputLine(
+                of: url, args: ["--version"],
+                environment: GuidedInstallRunner.environment(for: .interactive, executable: url, extra: nil))
+        },
+        isExecutable: { url in LoginShell.isExecutableFile(url.path) }
     )
+}
+
+extension ConnectorSystem {
+    /// A tool `brew install` just added, looked for next to the `brew` that added
+    /// it. Homebrew links what it installs into its own `bin`, so a `brew` outside
+    /// the usual places (found through the login shell) has its tools there too.
+    func installedBesideBrew(_ name: String, brew: URL) -> URL? {
+        let url = brew.deletingLastPathComponent().appendingPathComponent(name)
+        return isExecutable(url) ? url : nil
+    }
 }
 
 // MARK: - Login shell
@@ -87,35 +107,73 @@ enum LoginShell {
 
     /// `command -v <name>` in an interactive login shell, so version managers set
     /// up in `.zshrc` (nvm, mise, asdf) are on PATH. Returns nil on timeout, when
-    /// the name is an alias or function, or when the result isn't executable.
+    /// the name is only a builtin, or when the result isn't an executable file.
     static func find(_ name: String, timeout: TimeInterval = 5) async -> URL? {
-        // The name goes into a shell command line; only allow plain tool names.
+        guard let command = lookupCommand(for: name) else { return nil }
+        let output = await run(URL(fileURLWithPath: path), args: ["-l", "-i", "-c", command], timeout: timeout)
+        return executablePath(inLookupOutput: output)
+    }
+
+    /// The shell command that prints where `name` lives, or nil for a name that
+    /// isn't a plain tool name (it goes into a shell command line).
+    ///
+    /// **Why the unalias:** for a name the user aliased (`alias ls='ls -G'`,
+    /// `alias claude=…`) or wrapped in a function, `command -v` prints the alias or
+    /// the bare name instead of a path. Dropping both first, in this throwaway
+    /// shell only, makes it report the program on PATH.
+    static func lookupCommand(for name: String) -> String? {
         guard !name.isEmpty, name.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
             return nil
         }
-        let output = await run(URL(fileURLWithPath: path), args: ["-l", "-i", "-c", "command -v \(name)"], timeout: timeout)
-        // Interactive shells can print banners first; the answer is the last path line.
+        return "unalias \(name) 2>/dev/null; unset -f \(name) 2>/dev/null; command -v \(name)"
+    }
+
+    /// The program path in a lookup's output. Interactive shells can print banners
+    /// first, so the answer is the last line that is an absolute path to an
+    /// executable file (not a folder, an alias or a function).
+    static func executablePath(inLookupOutput output: String?) -> URL? {
         let candidate = output?
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .last { $0.hasPrefix("/") }
-        guard let candidate, FileManager.default.isExecutableFile(atPath: candidate) else { return nil }
+        guard let candidate, isExecutableFile(candidate) else { return nil }
         return URL(fileURLWithPath: candidate)
     }
 
+    /// An executable regular file (or a link to one). `isExecutableFile` alone
+    /// also accepts folders, which are "executable" in the searchable sense.
+    static func isExecutableFile(_ path: String) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
+            && !isDirectory.boolValue
+            && FileManager.default.isExecutableFile(atPath: path)
+    }
+
     /// First non-empty line a tool prints for `args`, or nil on failure/timeout.
-    static func firstOutputLine(of executable: URL, args: [String], timeout: TimeInterval = 10) async -> String? {
-        await run(executable, args: args, timeout: timeout)?
+    /// `environment` nil means the app's own.
+    static func firstOutputLine(
+        of executable: URL,
+        args: [String],
+        environment: [String: String]? = nil,
+        timeout: TimeInterval = 10
+    ) async -> String? {
+        await run(executable, args: args, environment: environment, timeout: timeout)?
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
     }
 
     /// Runs a process with stdin closed and a hard timeout; returns stdout on exit 0.
-    private static func run(_ executable: URL, args: [String], timeout: TimeInterval) async -> String? {
+    private static func run(
+        _ executable: URL,
+        args: [String],
+        environment: [String: String]? = nil,
+        timeout: TimeInterval
+    ) async -> String? {
         let process = Process()
         process.executableURL = executable
         process.arguments = args
+        if let environment { process.environment = environment }
         process.currentDirectoryURL = GuidedInstallRunner.preparedWorkingDirectory()
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice

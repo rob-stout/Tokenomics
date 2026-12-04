@@ -153,6 +153,15 @@ actor CopilotConnector: ProviderConnector {
         switch state {
         case .connected(let plan):
             return .connected(plan: plan)
+        case .notInstalled where ghURL() == nil:
+            // Land on the install steps, not a "Sign in with GitHub" button that
+            // would only lead to them. Same as Gemini and Codex: the chain sets
+            // `.confirmingInstall(...)` by the next poll. Not latched: the chain
+            // does nothing once a phase is set, and a latch left on by an earlier
+            // check would leave this screen checking forever.
+            didStartDetection = true
+            Task { await self.startInstallChainFromDetection() }
+            return .detecting
         case .notInstalled, .installedNoAuth, .authExpired, .needsKeychainAccess:
             // Show "Checking your Mac" interstitial once before the
             // needsAction CTA — keeps the onboarding flow visually
@@ -174,7 +183,7 @@ actor CopilotConnector: ProviderConnector {
             if let signInURL {
                 await system.openURL(signInURL)
             } else {
-                await launchLogin()
+                await relaunchLoginUnlessConnected()
             }
             return
         case .none:
@@ -276,6 +285,14 @@ actor CopilotConnector: ProviderConnector {
         activePhase = .confirmingInstall(.homebrew)
     }
 
+    /// Started by a poll, so the user may have moved on (Cancel, a tap) by the
+    /// time it runs. Only asks what to install; with `gh` present the sign-in
+    /// waits for the user's tap.
+    private func startInstallChainFromDetection() async {
+        guard case .none = activePhase, failedState == nil, ghURL() == nil else { return }
+        await startPrerequisiteChain()
+    }
+
     private func brewURL() -> URL? { foundBrew ?? system.homebrewPath() }
     private func ghURL() -> URL? { foundGh ?? system.ghPath() }
 
@@ -356,6 +373,7 @@ actor CopilotConnector: ProviderConnector {
                     Self.log.debug("[gh install] \(line)")
                 case .completed:
                     Self.log.info("gh CLI installed successfully")
+                    if ghURL() == nil { foundGh = system.installedBesideBrew("gh", brew: brewPath) }
                     guard ghURL() != nil else {
                         activePhase = .none
                         failedState = .missingPrerequisite("GitHub CLI")
@@ -440,14 +458,29 @@ actor CopilotConnector: ProviderConnector {
         }
     }
 
+    /// "Reopen browser" with no login running. Right after `gh auth login` exits
+    /// successfully there is no page to reopen but the screen hasn't moved on yet;
+    /// a new login then would show a second code and keep running after the flow
+    /// connects.
+    private func relaunchLoginUnlessConnected() async {
+        let state = await provider.checkConnection()
+        guard case .awaitingOAuth = activePhase, signInURL == nil else { return }
+        if case .connected = state {
+            activePhase = .none
+            return
+        }
+        await launchLogin()
+    }
+
     /// `gh auth login` exits once GitHub confirms the code. An exit without a
     /// Copilot connection is a dead end, so say which kind instead of waiting.
     private func handleLoginExit(code: Int32, generation: Int) async {
         signInURL = nil
         let state = await provider.checkConnection()
         guard generation == launchGeneration else { return }
-        if case .connected = state { return }  // the next poll reports it
         activePhase = .none
+        // Connected: with no phase left, the next check reports it.
+        if case .connected = state { return }
         failedState = .oauthFailed(code == 0
             // Signed in, but the Copilot check behind it failed (no Copilot on the
             // account, or GitHub couldn't be reached).

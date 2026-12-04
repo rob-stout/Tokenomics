@@ -182,7 +182,7 @@ actor CodexConnector: ProviderConnector {
             if let signInURL {
                 await system.openURL(signInURL)
             } else {
-                await launchLogin()
+                await relaunchLoginUnlessConnected()
             }
             return
         case .none:
@@ -373,6 +373,12 @@ actor CodexConnector: ProviderConnector {
                 case .completed:
                     Self.log.info("Node.js installed successfully")
                     activePhase = .none
+                    if npmURL() == nil { foundNpm = system.installedBesideBrew("npm", brew: brewPath) }
+                    // Asking to install Node.js again would loop; say it can't be found.
+                    guard npmURL() != nil else {
+                        failedState = .missingPrerequisite("Node.js")
+                        return
+                    }
                     await startPrerequisiteChain()
                     return
                 case .failed(let reason):
@@ -538,6 +544,20 @@ actor CodexConnector: ProviderConnector {
         }
     }
 
+    /// "Reopen browser" with no login running. Right after `codex login` exits
+    /// successfully there is no link to reopen but the screen hasn't moved on yet;
+    /// a new login then would open a second sign-in and keep running after the
+    /// flow connects.
+    private func relaunchLoginUnlessConnected() async {
+        let state = await provider.checkConnection()
+        guard case .awaitingOAuth = activePhase, signInURL == nil else { return }
+        if case .connected = state {
+            activePhase = .none
+            return
+        }
+        await launchLogin()
+    }
+
     /// `codex login` exits once it has saved the sign-in. Exiting without one means
     /// the sign-in can't finish anymore (an error, a timeout, the port was busy),
     /// so say so instead of waiting on a process that's gone.
@@ -545,8 +565,9 @@ actor CodexConnector: ProviderConnector {
         signInURL = nil
         let state = await provider.checkConnection()
         guard generation == launchGeneration else { return }
-        if case .connected = state { return }  // the next poll reports it
         activePhase = .none
+        // Connected: with no phase left, the next check reports it.
+        if case .connected = state { return }
         failedState = .oauthFailed("Codex CLI stopped before sign-in finished.")
     }
 

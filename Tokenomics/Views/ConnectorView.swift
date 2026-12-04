@@ -308,7 +308,11 @@ struct ConnectorView: View {
     @ViewBuilder
     private var actionStack: some View {
         VStack(spacing: Tokens.Spacing.s2 + 2) { // 10pt
-            if isWorkingStep {
+            if primaryCTALabel.isEmpty {
+                // Steps with no action of their own (`.skipped`, on its way out)
+                // get no primary button rather than a blank one that does nothing.
+                EmptyView()
+            } else if isWorkingStep {
                 // Tokenomics is busy and there's nothing to tap yet: show the
                 // label as progress, not as a live button that does nothing.
                 // Same disabled treatment as DetectStep's "Continuing…".
