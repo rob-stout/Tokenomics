@@ -18,14 +18,10 @@ struct WindowChromePreview<Content: View>: View {
     /// The step view content.
     @ViewBuilder var content: Content
 
-    @Environment(\.colorScheme) private var scheme
-
     var body: some View {
         VStack(spacing: 0) {
             // Title bar (mimics macOS chrome — real window uses .windowStyle(.titleBar))
-            Text(title)
-                .font(Tokens.Typography.Onboarding.windowTitle)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
+            WindowTitle(title)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, Tokens.Spacing.s3)
 
@@ -35,11 +31,8 @@ struct WindowChromePreview<Content: View>: View {
                 .padding(.top, Tokens.Spacing.s2)
                 .padding(.bottom, Tokens.Spacing.s2)
 
-            // Content body — mockup .winbody: padding 32px 40px 28px
             content
-                .padding(.top, Tokens.Spacing.s6)        // 32pt
-                .padding(.horizontal, 40)                // 40pt — mockup literal
-                .padding(.bottom, Tokens.Spacing.s5 + 4) // 28pt
+                .windowBody()
         }
         .background(Tokens.DynamicColor.bg)
     }
