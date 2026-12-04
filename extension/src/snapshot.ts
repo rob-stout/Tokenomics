@@ -73,18 +73,31 @@ export function computePace(usage: WindowUsage, now: number = Date.now()): numbe
 }
 
 /**
- * True once a window's reset time has passed. A reading taken before then says
- * nothing about the new window (Gemini and Suno only refresh while their tab is
- * open), so it must not keep showing the old fill.
+ * True when the window's reset time passed after the reading was taken
+ * (`capturedAt < resetsAt <= now`). That reading says nothing about the new window
+ * (Gemini and Suno only refresh while their tab is open), so it must not keep
+ * showing the old fill. A reading taken after its own reset time is the server's
+ * current number (a late rollover, or Copilot's day-granular reset date) and is
+ * kept. Same rule as the Mac's `WindowUsage.clearedIfReset`; an unknown
+ * `capturedAt` counts as before the reset, as it does there.
  */
-export function hasWindowReset(usage: WindowUsage, now: number = Date.now()): boolean {
+export function hasWindowReset(
+  usage: WindowUsage,
+  capturedAt: number | undefined,
+  now: number = Date.now(),
+): boolean {
   const resetsAtMs = new Date(usage.resetsAt).getTime();
-  return Number.isFinite(resetsAtMs) && resetsAtMs <= now;
+  if (!Number.isFinite(resetsAtMs) || resetsAtMs > now) return false;
+  return capturedAt === undefined || !Number.isFinite(capturedAt) || capturedAt < resetsAtMs;
 }
 
 /** Utilization to show: 0 once the window has reset since the reading. */
-export function effectiveUtilization(usage: WindowUsage, now: number = Date.now()): number {
-  return hasWindowReset(usage, now) ? 0 : usage.utilization;
+export function effectiveUtilization(
+  usage: WindowUsage,
+  capturedAt: number | undefined,
+  now: number = Date.now(),
+): number {
+  return hasWindowReset(usage, capturedAt, now) ? 0 : usage.utilization;
 }
 
 export function formatTimeUntilReset(usage: WindowUsage, now: number = Date.now()): string {
