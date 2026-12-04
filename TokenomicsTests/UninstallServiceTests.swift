@@ -277,3 +277,91 @@ final class UninstallServicePreferencesTests: XCTestCase {
     }
 }
 
+// MARK: - Window lifecycle
+
+/// Drives `UninstallViewModel` with a fake run and quit: nothing is removed.
+@MainActor
+final class UninstallViewModelTests: XCTestCase {
+
+    /// A run that waits until the test lets it finish.
+    @MainActor
+    private final class FakeRun {
+        private var continuation: CheckedContinuation<Bool, Never>?
+        private(set) var calls = 0
+
+        func run() async -> Bool {
+            calls += 1
+            return await withCheckedContinuation { continuation = $0 }
+        }
+
+        func finish(trashed: Bool) {
+            continuation?.resume(returning: trashed)
+            continuation = nil
+        }
+    }
+
+    private var fake: FakeRun!
+    private var quits = 0
+    private var model: UninstallViewModel!
+
+    override func setUp() async throws {
+        fake = FakeRun()
+        quits = 0
+        let fake = fake!
+        model = UninstallViewModel(
+            run: { await fake.run() },
+            quit: { [weak self] in self?.quits += 1 }
+        )
+    }
+
+    /// Lets the model's Task run up to its next suspension point.
+    private func settle() async {
+        for _ in 0..<10 { await Task.yield() }
+    }
+
+    func testClosingBeforeUninstallIsJustACancel() {
+        model.windowClosed()
+        XCTAssertEqual(model.phase, .confirming)
+        XCTAssertEqual(quits, 0)
+    }
+
+    func testDoneQuits() async {
+        model.uninstall()
+        await settle()
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(model.phase, .done(appTrashed: true))
+        XCTAssertEqual(quits, 0)
+        model.done()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testClosingTheDoneWindowQuits() async {
+        model.uninstall()
+        await settle()
+        fake.finish(trashed: false)
+        await settle()
+        model.windowClosed()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testClosingWhileWorkingQuitsWhenTheRunFinishes() async {
+        model.uninstall()
+        await settle()
+        XCTAssertEqual(model.phase, .working)
+        model.windowClosed()
+        XCTAssertEqual(quits, 0, "Quitting mid-run would leave a half-removed install")
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(quits, 1)
+    }
+
+    func testASecondUninstallClickDoesNothing() async {
+        model.uninstall()
+        model.uninstall()
+        await settle()
+        XCTAssertEqual(fake.calls, 1)
+        fake.finish(trashed: true)
+        await settle()
+    }
+}
