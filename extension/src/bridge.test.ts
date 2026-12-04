@@ -501,9 +501,9 @@ test('toBridgeSnapshotSafe: a null/empty/invalid reset can never be serialized',
   }
 });
 
-test('toBridgeSnapshotSafe: perplexity paid placeholder reset passes through unchanged', () => {
+test('toBridgeSnapshotSafe: perplexity paid placeholder reset passes through (whole seconds)', () => {
   const capturedAt = Date.UTC(2026, 10, 23);
-  const reset = new Date(capturedAt + 7 * 86_400_000).toISOString();
+  const reset = new Date(capturedAt + 7 * 86_400_000).toISOString().replace('.000Z', 'Z');
   const snap = {
     provider: 'perplexity' as const,
     shortWindow: { label: 'Pro Searches', utilization: 40, resetsAt: reset, windowDurationSec: 0, sublabelOverride: '300 left · resets weekly' },
@@ -563,4 +563,109 @@ test('refreshWebProviders: each issue runs once; undated (old Mac) at most every
   await sendBridgeBatch('ping');
   await sendBridgeBatch('ping');
   assert.equal(runs, 1, 'an undated command from an older Mac app is rate-limited');
+});
+
+// ── C1 / CD2-1 / C5: every date on the wire is whole-second UTC ──
+
+import { FRACTIONAL_SECONDS } from './wire-date';
+
+function collectStrings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') out.push(value);
+  else if (Array.isArray(value)) value.forEach((v) => collectStrings(v, out));
+  else if (value && typeof value === 'object') Object.values(value).forEach((v) => collectStrings(v, out));
+  return out;
+}
+
+async function captureRequest(seed: Record<string, unknown>): Promise<Record<string, any>> {
+  let sent: unknown = null;
+  mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({ consent: { version: 99 }, ...seed }, r));
+  await sendBridgeBatch('snapshot');
+  assert.ok(sent, 'sendNativeMessage was not called');
+  return sent as Record<string, any>;
+}
+
+const WIRE_DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+
+test('C1: no string sent to the bridge has fractional seconds', async () => {
+  const req = await captureRequest({
+    claudeSnapshot: {
+      provider: 'claude',
+      shortWindow: { label: '5h', utilization: 42, resetsAt: '2026-11-26T03:19:59.582303+00:00', windowDurationSec: 18000 },
+      longWindow: { label: '7d', utilization: 10, resetsAt: '2026-12-07T19:11:48.858000Z', windowDurationSec: 604800 },
+      extras: { scopedWeekly: [{ label: 'Fable', utilization: 5, resetsAt: '2026-12-07T19:11:48.1Z', windowDurationSec: 604800 }] },
+      planLabel: 'Pro',
+      capturedAt: 1_747_248_000_123,
+    },
+    providerVisibility: { grok: { enabled: false, lastChangedAt: '2026-12-04T10:00:05.900Z' } },
+    providerOrder: { order: ['claude', 'grok'], lastChangedAt: '2026-12-04T10:00:05.123Z' },
+  });
+  const strings = collectStrings(req);
+  for (const s of strings) assert.ok(!FRACTIONAL_SECONDS.test(s), `fractional seconds on the wire: ${s}`);
+  assert.match(req.envelopeSentAt, WIRE_DATE);
+  const snap = req.snapshots[0];
+  for (const d of [snap.capturedAt, snap.shortWindow.resetsAt, snap.longWindow.resetsAt, snap.extraWindows[0].resetsAt]) {
+    assert.match(d, WIRE_DATE);
+  }
+  assert.equal(snap.shortWindow.resetsAt, '2026-11-26T03:19:59Z');
+  assert.equal(req.settings.providerVisibility.grok.lastChangedAt, '2026-12-04T10:00:05Z');
+  assert.equal(req.settings.providerOrder.lastChangedAt, '2026-12-04T10:00:05Z');
+});
+
+const baseSnap = {
+  provider: 'perplexity' as const,
+  shortWindow: { label: 'x', utilization: 10, resetsAt: '2026-12-07T06:00:00Z', windowDurationSec: 86400 },
+  longWindow: null,
+  extras: {},
+  planLabel: 'Pro',
+  capturedAt: Date.UTC(2026, 11, 4),
+};
+
+test('CD2-1: date-only / zone-less / RFC 1123 resetsAt is normalized to a full UTC timestamp', () => {
+  for (const reset of ['2026-12-07', '2026-12-07T06:00:00', 'Mon, 07 Dec 2026 06:00:00 GMT', '2026-12-07T06:00:00.1234567890Z']) {
+    const wire = toBridgeSnapshotSafe({ ...baseSnap, shortWindow: { ...baseSnap.shortWindow, resetsAt: reset } });
+    assert.ok(wire, reset);
+    assert.match(wire.shortWindow.resetsAt, WIRE_DATE, reset);
+  }
+});
+
+test('CD2-1: NaN / Infinity utilization drops that window, not the batch', () => {
+  const longBad = toBridgeSnapshotSafe({ ...baseSnap, longWindow: { ...baseSnap.shortWindow, utilization: NaN } });
+  assert.ok(longBad);
+  assert.equal(longBad.longWindow, null);
+  assert.equal(toBridgeSnapshotSafe({ ...baseSnap, shortWindow: { ...baseSnap.shortWindow, utilization: Infinity } }), null);
+  assert.equal(toBridgeSnapshotSafe({ ...baseSnap, shortWindow: { ...baseSnap.shortWindow, windowDurationSec: NaN } }), null);
+  const extraBad = toBridgeSnapshotSafe({
+    ...baseSnap,
+    extras: { scopedWeekly: [{ ...baseSnap.shortWindow, utilization: NaN }], usageCredits: { used: NaN, limit: 1, currency: 'USD' } },
+  });
+  assert.ok(extraBad);
+  assert.equal(extraBad.extraWindows, undefined);
+  assert.equal(extraBad.credits, undefined);
+});
+
+test('CD2-1: one bad snapshot does not stop the others being sent', async () => {
+  const good = { ...baseSnap, provider: 'grok' };
+  const bad = { ...baseSnap, provider: 'udio', shortWindow: { ...baseSnap.shortWindow, utilization: NaN } };
+  const req = await captureRequest({ grokSnapshot: good, udioSnapshot: bad });
+  assert.deepEqual(req.snapshots.map((s: BridgeSnapshot) => s.provider), ['grok']);
+});
+
+test('C5: same-second stamps — the local value wins the tie', async () => {
+  mock = installMockChrome({
+    nativeMessageResponse: makeNativeResponse({
+      settings: { providerVisibility: { grok: { enabled: true, lastChangedAt: '2026-12-04T10:00:05Z' } } },
+    }),
+  });
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    providerVisibility: { grok: { enabled: false, lastChangedAt: '2026-12-04T10:00:05.900Z' } },
+  }, r));
+  await sendBridgeBatch('settings');
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['providerVisibility'], r));
+  assert.equal(stored.providerVisibility.grok.enabled, false);
 });

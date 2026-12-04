@@ -53,8 +53,10 @@ test('applyVisibilityToggle: sets lastChangedAt to a timestamp near Date.now()',
   assert.equal(entry.enabled, false, 'enabled flag should reflect the toggle argument');
 
   const ts = new Date(entry.lastChangedAt).getTime();
+  // Whole seconds (C5), so the stamp is floored to the second.
+  assert.match(entry.lastChangedAt, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/);
   assert.ok(
-    ts >= before && ts <= after + 5,
+    ts >= Math.floor(before / 1000) * 1000 && ts <= after + 5,
     `lastChangedAt (${entry.lastChangedAt}) should be between ${before} and ${after + 5}`,
   );
 });
