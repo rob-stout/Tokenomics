@@ -114,7 +114,7 @@ struct UninstallView: View {
             ledeLines: [appTrashed
                 ? "All your AI tools, history, and logins\nare right where you left them."
                 : "Everything Tokenomics added is gone. Drag Tokenomics\nfrom Applications to the Trash to finish."],
-            footnote: "The browser extension stays until\nyou remove it from your browser.",
+            footnote: "The browser extension stays until you\nremove it from your browser.",
             // Keeps this screen's current check and lede gaps; the button and
             // footnote gaps are the shared (mockup) defaults.
             spacing: ResultSpacing(checkBottom: Tokens.Spacing.s4 + 2, ledeTop: Tokens.Spacing.s1)
