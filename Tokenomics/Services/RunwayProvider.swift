@@ -49,10 +49,11 @@ actor RunwayProvider: UsageProvider {
         guard let apiKey = apiKeyReader() else {
             throw AppError.notAuthenticated
         }
-        let org = try await fetchOrganizationRetryingNewKey(apiKey)
+        let (org, usedKey) = try await fetchOrganizationRetryingNewKey(apiKey)
         let balance = Double(org.creditBalance)
 
         var history = BalanceHistory.load(key: Self.historyKey)
+        history.resetIfKeyChanged(to: usedKey)
         Self.recordBalance(balance, in: &history)
         history.save(key: Self.historyKey)
 
@@ -64,12 +65,15 @@ actor RunwayProvider: UsageProvider {
     /// Adding a key saves it before trying it, and puts the old one back if it fails.
     /// A poll that read the key mid-swap gets a 401 for a key that is no longer the
     /// stored one; retry once with the stored key instead of reporting it revoked.
-    private func fetchOrganizationRetryingNewKey(_ apiKey: String) async throws -> RunwayOrganizationResponse {
+    /// Returns the response and the key that got it.
+    private func fetchOrganizationRetryingNewKey(
+        _ apiKey: String
+    ) async throws -> (RunwayOrganizationResponse, usedKey: String) {
         do {
-            return try await fetchOrganization(apiKey: apiKey)
+            return (try await fetchOrganization(apiKey: apiKey), apiKey)
         } catch let error as AppError where error.isTokenExpired {
             guard let current = apiKeyReader(), current != apiKey else { throw error }
-            return try await fetchOrganization(apiKey: current)
+            return (try await fetchOrganization(apiKey: current), current)
         }
     }
 

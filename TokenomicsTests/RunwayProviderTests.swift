@@ -44,4 +44,32 @@ final class RunwayProviderTests: XCTestCase {
         XCTAssertEqual(snap.shortWindow.utilization, 0, accuracy: 0.001)
         XCTAssertEqual(history.cycleStartBalance, 2000)
     }
+
+    // MARK: - A14: a new key starts a new cycle
+
+    func testResetIfKeyChanged_startsOverForAnotherKey_adoptsLegacyHistory() {
+        var history = BalanceHistory()
+        history.cycleStartBalance = 1000
+        history.resetIfKeyChanged(to: "key-a") // legacy history (no fingerprint): adopted
+        XCTAssertEqual(history.cycleStartBalance, 1000)
+        history.resetIfKeyChanged(to: "key-a")
+        XCTAssertEqual(history.cycleStartBalance, 1000)
+        history.resetIfKeyChanged(to: "key-b")
+        XCTAssertNil(history.cycleStartBalance)
+        XCTAssertFalse(history.keyFingerprint?.contains("key-b") ?? true, "only a hash is stored")
+    }
+
+    func testRecordBalance_afterKeyChange_startsNewCycle() async throws {
+        let preserved = PreservedDefaults(keys: ["runway_balanceHistory"])
+        defer { preserved.restore() }
+        func provider(key: String, balance: Int) -> RunwayProvider {
+            RunwayProvider(apiKeyReader: { key }, organizationFetcher: { _ in
+                try RunwayProvider.decodeOrganization(Data(#"{"creditBalance":\#(balance)}"#.utf8))
+            })
+        }
+        _ = try await provider(key: "account-a", balance: 1000).fetchUsage()
+        let swapped = try await provider(key: "account-b", balance: 100).fetchUsage()
+        XCTAssertEqual(swapped.shortWindow.utilization, 0, accuracy: 0.001,
+                       "a 100-credit account must not read as 90% of the old 1,000")
+    }
 }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import os
 
@@ -37,7 +38,7 @@ actor StableDiffusionProvider: UsageProvider {
             return .notInstalled // No API key = not connected
         }
         do {
-            let balance = try await fetchBalanceRetryingNewKey(apiKey)
+            let (balance, _) = try await fetchBalanceRetryingNewKey(apiKey)
             return .connected(plan: String(format: "%.1f credits", balance))
         } catch {
             Self.log.warning("Stable Diffusion connection check failed: \(error.localizedDescription)")
@@ -50,10 +51,11 @@ actor StableDiffusionProvider: UsageProvider {
         guard let apiKey = apiKeyReader() else {
             throw AppError.notAuthenticated
         }
-        let currentBalance = try await fetchBalanceRetryingNewKey(apiKey)
+        let (currentBalance, usedKey) = try await fetchBalanceRetryingNewKey(apiKey)
 
         // Update local history
         var history = BalanceHistory.load()
+        history.resetIfKeyChanged(to: usedKey)
 
         // Detect purchase: balance went up meaningfully
         if currentBalance > (history.lastKnownBalance ?? 0) + 0.01 {
@@ -79,12 +81,13 @@ actor StableDiffusionProvider: UsageProvider {
 
     /// Same mid-swap guard as Runway: a 401 for a key that is no longer the stored one
     /// is retried once with the stored key rather than reported as revoked.
-    private func fetchBalanceRetryingNewKey(_ apiKey: String) async throws -> Double {
+    /// Returns the balance and the key that got it.
+    private func fetchBalanceRetryingNewKey(_ apiKey: String) async throws -> (Double, usedKey: String) {
         do {
-            return try await fetchBalance(apiKey: apiKey)
+            return (try await fetchBalance(apiKey: apiKey), apiKey)
         } catch let error as AppError where error.isTokenExpired {
             guard let current = apiKeyReader(), current != apiKey else { throw error }
-            return try await fetchBalance(apiKey: current)
+            return (try await fetchBalance(apiKey: current), current)
         }
     }
 
@@ -176,6 +179,24 @@ struct BalanceHistory: Codable {
     var lastKnownBalance: Double?
     /// Rolling daily snapshots — keep last 30 days
     var dailySnapshots: [DailySnapshot] = []
+    /// Short one-way hash of the API key this history belongs to (never the key itself).
+    /// Nil in histories saved before it existed.
+    var keyFingerprint: String?
+
+    /// A key for another account must not inherit this one's cycle: moving from a
+    /// 1,000-credit account to a 100-credit one read as 90% used at once (audit A14).
+    /// A history saved before fingerprints existed is adopted, not reset.
+    mutating func resetIfKeyChanged(to apiKey: String) {
+        let fingerprint = Self.fingerprint(of: apiKey)
+        if let keyFingerprint, keyFingerprint != fingerprint {
+            self = BalanceHistory()
+        }
+        keyFingerprint = fingerprint
+    }
+
+    static func fingerprint(of apiKey: String) -> String {
+        SHA256.hash(data: Data(apiKey.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
+    }
 
     struct DailySnapshot: Codable {
         let date: Date
