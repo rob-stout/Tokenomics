@@ -96,7 +96,8 @@ struct TokenomicsApp: App {
 /// Wraps ConnectorContainer for the onboarding WindowGroup.
 /// Switches NSApplication's activation policy to `.regular` so the window is
 /// focusable (LSUIElement is still `true` — no Dock icon except while this view
-/// is visible), then restores `.accessory` when it disappears.
+/// is visible), then restores `.accessory` when it disappears and no other
+/// window (e.g. Uninstall) still needs it.
 struct OnboardingWindowRoot: View {
     var viewModel: UsageViewModel
     var webCompanion: any WebCompanionStateProvider
@@ -122,7 +123,7 @@ struct OnboardingWindowRoot: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         .onDisappear {
-            NSApplication.shared.setActivationPolicy(.accessory)
+            AccessoryPolicy.restoreIfNoWindowsRemain()
         }
     }
 }
@@ -151,19 +152,7 @@ struct UninstallWindowRoot: View {
             // Closing the window after Uninstall was clicked (red button, ⌘W)
             // quits, now or as soon as the removal finishes.
             model.windowClosed()
-            Self.restoreAccessoryPolicyIfNoWindowsRemain()
-        }
-    }
-
-    /// The onboarding window also needs `.regular`. If it's still open, dropping
-    /// to `.accessory` would take away its Dock icon and menu bar. Deferred a
-    /// turn so the window that's closing has left the screen before we look.
-    private static func restoreAccessoryPolicyIfNoWindowsRemain() {
-        DispatchQueue.main.async {
-            let anotherWindowOpen = NSApp.windows.contains { $0.isVisible && $0.canBecomeMain }
-            if !anotherWindowOpen {
-                NSApplication.shared.setActivationPolicy(.accessory)
-            }
+            AccessoryPolicy.restoreIfNoWindowsRemain()
         }
     }
 }
@@ -185,6 +174,28 @@ enum UninstallWindowOpener {
             // Finder at least points at what's left to drag to the Trash.
             NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
         }
+    }
+}
+
+// MARK: - Activation policy
+
+/// Onboarding and Uninstall both switch the app to `.regular` while open. When
+/// one closes, dropping back to `.accessory` while the other is still open
+/// would take away that window's Dock icon and menu bar.
+@MainActor
+enum AccessoryPolicy {
+    /// Deferred a turn so the window that's closing has left the screen first.
+    static func restoreIfNoWindowsRemain() {
+        DispatchQueue.main.async {
+            if !anotherMainWindowOpen(in: NSApp.windows) {
+                NSApplication.shared.setActivationPolicy(.accessory)
+            }
+        }
+    }
+
+    /// The popover's panel can't become main, so it doesn't count.
+    static func anotherMainWindowOpen(in windows: [NSWindow]) -> Bool {
+        windows.contains { $0.isVisible && $0.canBecomeMain }
     }
 }
 
