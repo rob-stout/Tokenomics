@@ -93,4 +93,32 @@ final class ClaudeProviderTests: XCTestCase {
         )
         XCTAssertEqual(data.inferredPlan.rawValue, "Pro")
     }
+
+    // MARK: - A8: one request at launch, not two
+
+    func testFetchAfterCheckConnection_reusesValidatedSnapshot() async throws {
+        let requests = Counter()
+        let store = ClaudeCredentialStore(reader: .init(
+            silent: { _ in .found(accessToken: "sk-ant-test") },
+            interactive: { _ in .found(accessToken: "sk-ant-test") }
+        ))
+        let provider = ClaudeProvider(credentials: store, usageFetcher: { _ in
+            _ = requests.next()
+            return UsageData(
+                fiveHour: UsagePeriod(utilization: 21, resetsAt: Date().addingTimeInterval(3600)),
+                sevenDay: UsagePeriod(utilization: 5, resetsAt: Date().addingTimeInterval(86_400)),
+                sevenDayOauthApps: nil, sevenDayOpus: nil, sevenDaySonnet: nil, sevenDayCowork: nil,
+                extraUsage: nil
+            )
+        })
+
+        let state = await provider.checkConnection()
+        XCTAssertTrue(state.isConnected)
+        let snapshot = try await provider.fetchUsage()
+        XCTAssertEqual(snapshot.shortWindow.utilization, 21)
+        XCTAssertEqual(requests.next(), 1, "the poll right after detection must reuse its reading")
+
+        _ = try await provider.fetchUsage()
+        XCTAssertEqual(requests.next(), 3, "the reading is reused once, then polls fetch again")
+    }
 }

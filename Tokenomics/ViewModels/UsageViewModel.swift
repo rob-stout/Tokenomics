@@ -878,13 +878,19 @@ final class UsageViewModel {
                 let connection = await provider.checkConnection()
                 if connection != current {
                     let existing = providerStates[id] ?? .empty
+                    // A deleted key's numbers belong to no one now.
+                    let usage = keyRemoved ? nil : usageToKeep(existing.usage, for: connection)
                     providerStates[id] = ProviderState(
                         connection: connection,
-                        usage: usageToKeep(existing.usage, for: connection),
+                        usage: usage,
                         error: existing.error,
                         lastSynced: existing.lastSynced,
                         isLoading: false
                     )
+                    // Re-login found on popover open: show numbers now, not at the next poll.
+                    if connection.isConnected, usage == nil {
+                        await fetchProvider(id)
+                    }
                 }
             }
 
@@ -1081,9 +1087,15 @@ final class UsageViewModel {
                 isLoading: true
             )
         }
-        let newState = await fetchSingleProvider(
+        var newState = await fetchSingleProvider(
             id: id, provider: provider, currentState: currentState
         )
+        // Just (re)connected with no numbers: fetch them now rather than leaving the tab
+        // empty until the next poll. Cheap for Claude, which reuses the reading its
+        // connection check just made (audit A8).
+        if !currentState.connection.isConnected, newState.connection.isConnected, newState.usage == nil {
+            newState = await fetchSingleProvider(id: id, provider: provider, currentState: newState)
+        }
         applyFetched(newState, id: id, startedFrom: currentState)
         pushToWidgets()
     }

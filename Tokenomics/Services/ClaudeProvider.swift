@@ -21,10 +21,22 @@ actor ClaudeProvider: UsageProvider {
 
     private let usageService = UsageService()
     private let credentials: ClaudeCredentialStore
+    /// Test seam: replaces the network request. Nil = `UsageService`.
+    private let usageFetcher: (@Sendable (String) async throws -> UsageData)?
 
-    init(credentials: ClaudeCredentialStore = .shared) {
+    init(
+        credentials: ClaudeCredentialStore = .shared,
+        usageFetcher: (@Sendable (String) async throws -> UsageData)? = nil
+    ) {
         self.credentials = credentials
+        self.usageFetcher = usageFetcher
     }
+
+    /// The reading a successful connection check fetched. The next `fetchUsage()` within
+    /// a minute returns it instead of asking again: launch runs detection and then the
+    /// first poll seconds later, and this endpoint 429s on bursts (audit A8).
+    private var validatedSnapshot: (snapshot: ProviderUsageSnapshot, at: Date)?
+    private static let validatedSnapshotReuse: TimeInterval = 60
 
     /// Track the last token we used so we can detect when Claude Code has refreshed
     private var lastUsedToken: String?
@@ -79,6 +91,7 @@ actor ClaudeProvider: UsageProvider {
         let state: ProviderConnectionState
         do {
             let snapshot = try await fetchUsage(using: token)
+            validatedSnapshot = (snapshot, Date())
             state = .connected(plan: snapshot.planLabel)
         } catch let error as AppError where error.isTokenExpired {
             Self.log.info("checkConnection → authExpired (token rejected, Claude Code must re-login)")
@@ -105,6 +118,12 @@ actor ClaudeProvider: UsageProvider {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
+        if let validated = validatedSnapshot {
+            validatedSnapshot = nil
+            if Date().timeIntervalSince(validated.at) < Self.validatedSnapshotReuse {
+                return validated.snapshot
+            }
+        }
         switch await credentials.currentToken() {
         case .found(let token): return try await fetchUsage(using: token)
         case .notFound: throw AppError.notAuthenticated
@@ -125,7 +144,7 @@ actor ClaudeProvider: UsageProvider {
         lastUsedToken = token
 
         do {
-            let data = try await usageService.fetchUsage(token: token)
+            let data = try await requestUsage(token: token)
             return try Self.mapToSnapshot(data)
         } catch let error as AppError where error.isTokenExpired {
             // Claude Code may have refreshed — silently re-read and retry once
@@ -134,7 +153,7 @@ actor ClaudeProvider: UsageProvider {
             case .found(let freshToken) where freshToken != token:
                 lastUsedToken = freshToken
                 await usageService.resetRateLimit()
-                let data = try await usageService.fetchUsage(token: freshToken)
+                let data = try await requestUsage(token: freshToken)
                 return try Self.mapToSnapshot(data)
             case .found, .staleToken:
                 // Same (or an already-rejected) token: Claude Code hasn't re-authenticated,
@@ -148,6 +167,11 @@ actor ClaudeProvider: UsageProvider {
                 throw AppError.notAuthenticated
             }
         }
+    }
+
+    private func requestUsage(token: String) async throws -> UsageData {
+        if let usageFetcher { return try await usageFetcher(token) }
+        return try await usageService.fetchUsage(token: token)
     }
 
     private func notSignedInState() -> ProviderConnectionState {

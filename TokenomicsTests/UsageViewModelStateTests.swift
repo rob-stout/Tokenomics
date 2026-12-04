@@ -111,4 +111,20 @@ final class UsageViewModelStateTests: XCTestCase {
         XCTAssertEqual(vm.providerStates[.runway]?.connection, .notInstalled)
         XCTAssertNil(vm.providerStates[.runway]?.usage)
     }
+
+    // MARK: A8: a provider that just connected gets its numbers in the same poll
+
+    func testPoll_notConnectedToConnected_fetchesNumbersAtOnce() async {
+        preserveCache(for: [.runway])
+        let stub = StubUsageProvider(id: .runway, connection: .notInstalled,
+                                     result: .success(StubUsageProvider.snapshot(33)))
+        let vm = UsageViewModel(providers: [.runway: stub])
+        await vm.fetchProvider(.runway) // still not installed
+        XCTAssertNil(vm.providerStates[.runway]?.usage)
+
+        await stub.set(connection: .connected(plan: "API"))
+        await vm.fetchProvider(.runway)
+        XCTAssertEqual(vm.providerStates[.runway]?.connection, .connected(plan: "API"))
+        XCTAssertEqual(vm.providerStates[.runway]?.usage?.shortWindow.utilization, 33)
+    }
 }
