@@ -47,9 +47,13 @@ struct MacSideState: Codable, Sendable {
     var pendingCommands: [BridgeCommand]
     /// The Mac's tab order. Optional: files written by older builds lack it.
     var providerOrder: ProviderOrderSetting? = nil
+    /// Rewritten about once a minute while the menu-bar app runs (`updatedAt` only moves
+    /// when data changes), so a host can tell a running app from a file left behind by
+    /// one that quit or was deleted. Optional: files written by older builds lack it.
+    var heartbeatAt: Date? = nil
 
     private enum CodingKeys: String, CodingKey {
-        case updatedAt, macAppVersion, nativeSnapshots, providerVisibility, pendingCommands, providerOrder
+        case updatedAt, macAppVersion, nativeSnapshots, providerVisibility, pendingCommands, providerOrder, heartbeatAt
     }
 }
 
@@ -65,6 +69,19 @@ extension MacSideState {
         providerVisibility = try container.decode([String: ProviderVisibilitySetting].self, forKey: .providerVisibility)
         pendingCommands = try container.decode([BridgeCommand].self, forKey: .pendingCommands)
         providerOrder = try container.decodeIfPresent(ProviderOrderSetting.self, forKey: .providerOrder)
+        heartbeatAt = try container.decodeIfPresent(Date.self, forKey: .heartbeatAt)
+    }
+
+    /// How old the heartbeat may get before the menu-bar app counts as not running.
+    /// Five beats of slack, because a menu-bar agent's timers can be stretched by
+    /// App Nap and a false "not running" would hide live Mac numbers.
+    static let heartbeatStaleAfter: TimeInterval = 5 * 60
+
+    /// Whether the menu-bar app that writes this file is running. Nil when the file
+    /// predates heartbeats, so a newer reader can't tell.
+    func isMacAppRunning(at now: Date) -> Bool? {
+        guard let heartbeatAt else { return nil }
+        return now.timeIntervalSince(heartbeatAt) < Self.heartbeatStaleAfter
     }
 }
 
@@ -238,7 +255,11 @@ enum BridgeResponseComposer {
         macAppVersion: String,
         now: Date = Date()
     ) -> BridgeResponse {
-        let nativeSnapshots = macSide.map { Array($0.nativeSnapshots.values) } ?? []
+        // No mac-side.json means no menu-bar app has ever run on this account.
+        let macAppRunning: Bool? = macSide.map { $0.isMacAppRunning(at: now) } ?? false
+        // A quit (or deleted) Mac app leaves its last numbers on disk. Serving them would
+        // show frozen native usage as current, so send none until it's back.
+        let nativeSnapshots = macAppRunning == false ? [] : (macSide.map { Array($0.nativeSnapshots.values) } ?? [])
         // Only recent commands: undated ones (older apps) and stale ones are never re-sent.
         let commands = (macSide?.pendingCommands ?? []).filter { $0.isCurrent(at: now) }
         let mergedVisibility = mergeVisibility(
@@ -258,7 +279,8 @@ enum BridgeResponseComposer {
             nativeSnapshots: nativeSnapshots,
             settings: settings,
             commands: commands,
-            error: nil
+            error: nil,
+            macAppRunning: macAppRunning
         )
     }
 

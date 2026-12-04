@@ -75,6 +75,11 @@ struct BridgeResponse: Codable, Sendable {
     let settings: BridgeSettings?
     let commands: [BridgeCommand]
     let error: String?
+    /// Whether the menu-bar app is running, from its heartbeat in mac-side.json. Nil
+    /// when unknown (a Mac app too old to write a heartbeat). When false the reply
+    /// carries no native snapshots, so the extension doesn't show frozen Mac numbers as
+    /// live. Optional: older extensions ignore it.
+    var macAppRunning: Bool? = nil
 }
 
 // MARK: - Snapshot

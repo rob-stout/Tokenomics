@@ -358,6 +358,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // Always export the order (epoch-stamped if the user never reordered) so
             // the extension adopts the Mac's order out of the box.
             await macSideStateExporter.setProviderOrder(SettingsService.providerOrderSetting)
+            // Lets the bridge hosts tell this running app from a file left by a quit one.
+            await macSideStateExporter.startHeartbeat()
         }
 
         Task {

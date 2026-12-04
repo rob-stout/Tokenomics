@@ -214,3 +214,65 @@ final class MacSideStateExporterTests: XCTestCase {
         XCTAssertNotNil(writtenAt)
     }
 }
+
+// MARK: - Audit fixes (C3 heartbeat, C4 launch reload)
+
+final class MacSideStateExporterAuditTests: XCTestCase {
+
+    private var tempDir: URL!
+
+    override func setUp() async throws {
+        try await super.setUp()
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("MacSideExporterAuditTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws {
+        try? FileManager.default.removeItem(at: tempDir)
+        try await super.tearDown()
+    }
+
+    private func readMacSideState() throws -> MacSideState {
+        let data = try Data(contentsOf: tempDir.appendingPathComponent("mac-side.json"))
+        return try JSONDecoder.bridge.decode(MacSideState.self, from: data)
+    }
+
+    func testHeartbeat_stampsHeartbeatAtWithoutChangingUpdatedAt() async throws {
+        let exporter = MacSideStateExporter(containerURL: tempDir)
+        let before = Date()
+        await exporter.startHeartbeat(every: .seconds(3600))
+        try await Task.sleep(for: .milliseconds(400))
+
+        let state = try readMacSideState()
+        let heartbeatAt = try XCTUnwrap(state.heartbeatAt)
+        XCTAssertGreaterThanOrEqual(heartbeatAt.timeIntervalSince1970, floor(before.timeIntervalSince1970))
+        XCTAssertEqual(state.isMacAppRunning(at: Date()), true)
+        XCTAssertLessThan(state.updatedAt, before, "A heartbeat isn't a data change")
+    }
+
+    /// A native provider disconnected while the app was closed must not be served
+    /// from the previous session's file; settings must survive the relaunch.
+    func testInit_dropsNativeSnapshotsFromDiskButKeepsSettings() async throws {
+        let previous = MacSideState(
+            updatedAt: Date(),
+            macAppVersion: "2.10.5",
+            nativeSnapshots: ["copilot": BridgeSnapshot(
+                provider: "copilot", capturedAt: Date(), estimated: nil,
+                shortWindow: BridgeWindow(label: "Month", utilization: 0.4, resetsAt: Date().addingTimeInterval(3600),
+                                          windowDurationSec: 0, sublabelOverride: nil),
+                longWindow: nil, planLabel: "Pro")],
+            providerVisibility: ["grok": ProviderVisibilitySetting(enabled: false, lastChangedAt: Date())],
+            pendingCommands: []
+        )
+        try JSONEncoder.bridge.encode(previous).write(to: tempDir.appendingPathComponent("mac-side.json"))
+
+        let exporter = MacSideStateExporter(containerURL: tempDir)
+        await exporter.setMacAppVersion("2.10.6")
+        try await Task.sleep(for: .milliseconds(400))
+
+        let state = try readMacSideState()
+        XCTAssertTrue(state.nativeSnapshots.isEmpty)
+        XCTAssertEqual(state.providerVisibility["grok"]?.enabled, false)
+    }
+}

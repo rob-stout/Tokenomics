@@ -78,10 +78,12 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
 
         let macSide = BridgeFileIO.readMacSideState(from: container)
+        // The menu-bar app's version as it last wrote it, not this App Store
+        // companion's own: the two ship and version separately.
         return BridgeResponseComposer.compose(
             macSide: macSide,
             request: request,
-            macAppVersion: macAppVersion()
+            macAppVersion: macSide?.macAppVersion ?? "unknown"
         )
     }
 

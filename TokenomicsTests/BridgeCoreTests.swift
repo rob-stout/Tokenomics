@@ -330,3 +330,59 @@ final class BridgeCoreAuditFixTests: XCTestCase {
     }
 }
 
+// MARK: - Mac app liveness (C3)
+
+final class BridgeLivenessTests: XCTestCase {
+
+    private func macState(heartbeatAt: Date?) -> MacSideState {
+        var state = makeMacState(nativeSnapshots: ["codex": makeSnapshot(provider: "codex", capturedAt: makeDate("2026-12-04T09:00:00Z"))])
+        state.heartbeatAt = heartbeatAt
+        return state
+    }
+
+    func testComposeReportsMacNotRunningWhenHeartbeatStale() {
+        let now = makeDate("2026-12-04T10:00:00Z")
+        let macSide = macState(heartbeatAt: now.addingTimeInterval(-MacSideState.heartbeatStaleAfter - 1))
+        let response = BridgeResponseComposer.compose(macSide: macSide, request: makeRequest(), macAppVersion: "2.10.6", now: now)
+
+        XCTAssertTrue(response.ok, "The exchange itself worked; ext-side.json was written")
+        XCTAssertEqual(response.macAppRunning, false)
+        XCTAssertTrue(response.nativeSnapshots.isEmpty, "Frozen native numbers aren't served as live")
+    }
+
+    func testComposeReportsMacRunningWhenHeartbeatFresh() {
+        let now = makeDate("2026-12-04T10:00:00Z")
+        let response = BridgeResponseComposer.compose(
+            macSide: macState(heartbeatAt: now.addingTimeInterval(-90)), request: makeRequest(), macAppVersion: "2.10.6", now: now)
+        XCTAssertEqual(response.macAppRunning, true)
+        XCTAssertEqual(response.nativeSnapshots.map(\.provider), ["codex"])
+    }
+
+    /// A file from a Mac app that predates heartbeats can't say; keep serving it as before.
+    func testComposeWithoutHeartbeatIsUnknownAndKeepsNativeSnapshots() {
+        let response = BridgeResponseComposer.compose(
+            macSide: macState(heartbeatAt: nil), request: makeRequest(), macAppVersion: "2.10.5")
+        XCTAssertNil(response.macAppRunning)
+        XCTAssertEqual(response.nativeSnapshots.count, 1)
+    }
+
+    func testComposeWithoutMacSideFileReportsNotRunning() {
+        let response = BridgeResponseComposer.compose(macSide: nil, request: makeRequest(), macAppVersion: "unknown")
+        XCTAssertEqual(response.macAppRunning, false)
+    }
+
+    /// Files from 2.10.5 have no heartbeat, so a newer reader can't tell.
+    func testPreviousReleaseMacSideHasNoHeartbeat() throws {
+        let json = #"{"updatedAt":"2026-12-04T10:00:00Z","macAppVersion":"2.10.5","nativeSnapshots":{},"providerVisibility":{},"pendingCommands":[]}"#
+        let mac = try JSONDecoder.bridge.decode(MacSideState.self, from: Data(json.utf8))
+        XCTAssertNil(mac.heartbeatAt)
+        XCTAssertNil(mac.isMacAppRunning(at: Date()))
+    }
+
+    func testMacSideHeartbeatRoundTrips() throws {
+        var state = makeMacState()
+        state.heartbeatAt = makeDate("2026-12-04T10:00:00Z")
+        let decoded = try JSONDecoder.bridge.decode(MacSideState.self, from: JSONEncoder.bridge.encode(state))
+        XCTAssertEqual(decoded.heartbeatAt, state.heartbeatAt)
+    }
+}
