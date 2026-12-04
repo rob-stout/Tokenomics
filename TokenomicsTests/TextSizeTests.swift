@@ -105,14 +105,22 @@ final class TextSizeTests: XCTestCase {
 
 final class SettingsServiceTextSizeTests: XCTestCase {
 
+    private var preserved: PreservedDefaults?
+
+    override func setUp() {
+        super.setUp()
+        preserved = PreservedDefaults(keys: ["textSize"])
+    }
+
     override func tearDown() {
+        preserved?.restore()
+        preserved = nil
         super.tearDown()
-        UserDefaults.standard.removeObject(forKey: "textSize")
     }
 
     /// Default (no key stored) is Compact — so existing users see no change on upgrade.
     func testDefault_isCompact() {
-        UserDefaults.standard.removeObject(forKey: "textSize")
+        AppDefaults.store.removeObject(forKey: "textSize")
         XCTAssertEqual(SettingsService.textSize, .compact)
     }
 
@@ -129,7 +137,7 @@ final class SettingsServiceTextSizeTests: XCTestCase {
     /// Unknown stored value falls back to Compact rather than crashing — matters
     /// if a future version adds an option and a user downgrades.
     func testCorruptStoredValue_fallsBackToCompact() {
-        UserDefaults.standard.set("bogus-value-from-future", forKey: "textSize")
+        AppDefaults.store.set("bogus-value-from-future", forKey: "textSize")
         XCTAssertEqual(SettingsService.textSize, .compact)
     }
 }

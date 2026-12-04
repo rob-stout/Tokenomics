@@ -29,19 +29,13 @@ final class DetectionServiceTests: XCTestCase {
         return tmp
     }
 
-    private func makeService(
-        home: URL,
-        presentApps: Set<String> = [],
-        fileManager: FileManager = .default
-    ) -> DetectionService {
-        let lookup = MockAppLookup()
-        lookup.presentBundleIds = presentApps
-        // DetectionService reads home from fileManager.homeDirectoryForCurrentUser.
-        // We can't easily inject the home path without subclassing FileManager,
-        // so we pass our own FileManager subclass that overrides homeDirectory,
-        // OR — simpler — we use real FileManager and verify against real paths
-        // where possible, using temp dirs for filesystem-fixture tests.
-        return DetectionService(appLookup: lookup, fileManager: fileManager)
+    /// A service that never looks at this Mac: its home is a temp folder, it has
+    /// no `gh` to run (`gh auth status` reads the Keychain and calls GitHub), and
+    /// it sees no browser bridge.
+    private func isolatedService(_ lookup: any AppLookup, home: URL? = nil) -> DetectionService {
+        let emptyHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent("TokenomicsDetectionTests-\(UUID().uuidString)")
+        return DetectionService(appLookup: lookup, home: home ?? emptyHome, ghPaths: [], bridgeState: { nil })
     }
 
     // MARK: - BrandDetection.annotation
@@ -95,13 +89,9 @@ final class DetectionServiceTests: XCTestCase {
     func testDetect_nothingPresent_returnsEmptyMap() async throws {
         let lookup = MockAppLookup()  // no apps present
         let home = try makeTempHome() // empty home — no .claude, .codex, .gemini dirs
-        let service = DetectionService(appLookup: lookup, fileManager: .default)
-        // We can't inject home easily, so we verify detect() returns an empty-or-
-        // partial map based on what's actually on the machine. The key assertion is
-        // that the result type is [BrandId: BrandDetection] with no fatal errors.
-        // Actual per-brand fixture tests below use the temp-home approach.
+        let service = isolatedService(lookup, home: home)
         let result = await service.detect()
-        XCTAssertNotNil(result, "detect() must return a non-nil map")
+        XCTAssertTrue(result.isEmpty, "Nothing installed, so nothing detected: \(result)")
         // All returned detections must have at least one signal (spec: omit empty).
         for (_, detection) in result {
             XCTAssertTrue(detection.isDetected, "Detected brands must have signals")
@@ -113,7 +103,7 @@ final class DetectionServiceTests: XCTestCase {
     func testDetect_anthropic_claudeAppPresent_hasNativeAppSignal() async {
         let lookup = MockAppLookup()
         lookup.presentBundleIds = ["com.anthropic.claudefordesktop"]
-        let service = DetectionService(appLookup: lookup)
+        let service = isolatedService(lookup)
         let result = await service.detect()
 
         guard let detection = result[.anthropic] else {
@@ -128,17 +118,10 @@ final class DetectionServiceTests: XCTestCase {
     }
 
     func testDetect_anthropic_nothingPresent_notInResult() async throws {
-        let lookup = MockAppLookup()  // no Claude.app
-        // Ensure no .claude dir exists in a temp path — but since we can't inject
-        // home, verify that without real signals, the brand is absent.
-        // This test runs on the dev machine, so it may find a real .claude dir.
-        // We use the presence check: if anthropic IS in the result, it must have signals.
-        let service = DetectionService(appLookup: lookup)
+        let lookup = MockAppLookup()  // no Claude.app, and an empty temp home
+        let service = isolatedService(lookup)
         let result = await service.detect()
-        if let detection = result[.anthropic] {
-            XCTAssertTrue(detection.isDetected,
-                "If anthropic appears in results, it must have signals")
-        }
+        XCTAssertNil(result[.anthropic])
     }
 
     // MARK: - Cursor detection
@@ -146,7 +129,7 @@ final class DetectionServiceTests: XCTestCase {
     func testDetect_cursor_appPresent_hasCursorSignal() async {
         let lookup = MockAppLookup()
         lookup.presentBundleIds = ["com.todesktop.230313mzl4w4u92"]
-        let service = DetectionService(appLookup: lookup)
+        let service = isolatedService(lookup)
         let result = await service.detect()
 
         guard let detection = result[.cursor] else {
@@ -162,19 +145,15 @@ final class DetectionServiceTests: XCTestCase {
 
     func testDetect_cursor_appNotPresent_notInResult() async {
         let lookup = MockAppLookup()  // no Cursor
-        let service = DetectionService(appLookup: lookup)
+        let service = isolatedService(lookup)
         let result = await service.detect()
-        // On a machine without Cursor installed, cursor should be absent.
-        // On a machine WITH Cursor, we just verify signals exist.
-        if let detection = result[.cursor] {
-            XCTAssertTrue(detection.isDetected)
-        }
+        XCTAssertNil(result[.cursor])
     }
 
     // MARK: - Concurrent detect() safety
 
     func testDetect_calledConcurrently_doesNotCrash() async {
-        let service = DetectionService(appLookup: MockAppLookup())
+        let service = isolatedService(MockAppLookup())
         async let first = service.detect()
         async let second = service.detect()
         let (r1, r2) = await (first, second)

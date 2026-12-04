@@ -14,14 +14,19 @@ final class MacBridgeIntegrationTests: XCTestCase {
 
     // MARK: - Setup / Teardown
 
+    private var preserved: PreservedDefaults?
+
+    override func setUp() {
+        super.setUp()
+        // The visibility map also holds the extension-sync timestamps; put back
+        // whatever was there rather than erasing it.
+        preserved = PreservedDefaults(keys: ["providerVisibility"])
+    }
+
     override func tearDown() {
+        preserved?.restore()
+        preserved = nil
         super.tearDown()
-        // Clean up provider visibility entries written during tests
-        UserDefaults.standard.removeObject(forKey: "providerVisibility")
-        // Clean up any visibility keys for individual providers that may have been set
-        for provider in ProviderId.allCases {
-            UserDefaults.standard.removeObject(forKey: "providerVisibility")
-        }
     }
 
     // MARK: - 1. Toggle binding writes correct value to SettingsService
