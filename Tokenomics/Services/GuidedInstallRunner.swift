@@ -228,7 +228,7 @@ actor GuidedInstallRunner {
             "--no-audit",
             package
         ]
-        process.environment = buildEnvironment(extra: extraEnv)
+        process.environment = Self.environment(for: .install, executable: npmPath, extra: extraEnv)
         process.currentDirectoryURL = Self.preparedWorkingDirectory()
         process.standardInput = Pipe()  // stdin closed — npm should not prompt
 
@@ -428,7 +428,7 @@ actor GuidedInstallRunner {
 
         process.executableURL = executable
         process.arguments = args
-        process.environment = buildEnvironment(extra: nil)
+        process.environment = Self.environment(for: .install, executable: executable, extra: nil)
         process.currentDirectoryURL = Self.preparedWorkingDirectory()
         process.standardInput = Pipe()
 
@@ -645,7 +645,7 @@ actor GuidedInstallRunner {
 
         process.executableURL = executable
         process.arguments = args
-        process.environment = buildEnvironment(extra: extraEnv)
+        process.environment = Self.environment(for: .interactive, executable: executable, extra: extraEnv)
         process.currentDirectoryURL = Self.preparedWorkingDirectory()
         process.standardInput = stdinPipe
 
@@ -703,35 +703,52 @@ actor GuidedInstallRunner {
 
     // MARK: - Environment helpers
 
-    /// Builds the base subprocess environment, optionally merging caller-supplied extras.
+    /// What a subprocess is for, which decides whether it may ask the user anything.
+    enum ProcessKind: Sendable {
+        /// npm / brew / the Claude installer: stdin is closed, nobody can answer.
+        case install
+        /// A sign-in CLI (`gemini`, `codex login`, `gh auth login`) we answer for the user.
+        case interactive
+    }
+
+    /// Builds the subprocess environment, optionally merging caller-supplied extras.
     ///
     /// Key variables:
-    /// - PATH: inherits current PATH, prepending our per-user bin dir so that
-    ///   binaries we installed are immediately visible without re-sourcing.
+    /// - PATH: see `searchPath`.
     /// - HOME: inherits the actual user home so CLIs write auth files to the right place.
-    /// - TERM/CI: suppress interactive color/progress output.
-    private func buildEnvironment(extra: [String: String]?) -> [String: String] {
-        let currentPath = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin:/usr/local/bin"
-        let ourBinPath = GuidedInstallRunner.npmBinDir.path
-
+    /// - TERM: `dumb` suppresses color and cursor-drawing output we'd have to parse around.
+    /// - CI: installs only. Their stdin is a closed pipe, so `CI=true` keeps npm and brew
+    ///   from waiting on prompts and drawing spinners — the behavior installs were
+    ///   verified with. Sign-in CLIs must NOT get it: gemini reads `CI=true` as "no human
+    ///   here" and exits with "Manual authorization is required but the current session
+    ///   is non-interactive" instead of asking "Do you want to continue? [Y/n]".
+    static func environment(
+        for kind: ProcessKind,
+        executable: URL?,
+        extra: [String: String]?,
+        inherited: [String: String] = ProcessInfo.processInfo.environment
+    ) -> [String: String] {
         var env: [String: String] = [
-            "PATH": "\(ourBinPath):\(currentPath)",
+            "PATH": searchPath(executable: executable, inherited: inherited["PATH"]),
             "HOME": NSHomeDirectory(),
             "TERM": "dumb",
-            "CI": "true",
         ]
-
-        if let lang = ProcessInfo.processInfo.environment["LANG"] {
+        if kind == .install {
+            env["CI"] = "true"
+        }
+        if let lang = inherited["LANG"] {
             env["LANG"] = lang
         }
-
         if let extra {
-            for (key, value) in extra {
-                env[key] = value
-            }
+            env.merge(extra) { _, new in new }
         }
-
         return env
+    }
+
+    /// The PATH every subprocess gets: our per-user bin dir first, so binaries
+    /// we installed are visible without re-sourcing, then the app's own PATH.
+    static func searchPath(executable: URL?, inherited: String?) -> String {
+        "\(npmBinDir.path):\(inherited ?? "/usr/bin:/bin:/usr/local/bin")"
     }
 
     // MARK: - Line streaming
