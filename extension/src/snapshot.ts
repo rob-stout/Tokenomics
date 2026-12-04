@@ -72,6 +72,21 @@ export function computePace(usage: WindowUsage, now: number = Date.now()): numbe
   return Math.min(Math.max(pace, 0), 1);
 }
 
+/**
+ * True once a window's reset time has passed. A reading taken before then says
+ * nothing about the new window (Gemini and Suno only refresh while their tab is
+ * open), so it must not keep showing the old fill.
+ */
+export function hasWindowReset(usage: WindowUsage, now: number = Date.now()): boolean {
+  const resetsAtMs = new Date(usage.resetsAt).getTime();
+  return Number.isFinite(resetsAtMs) && resetsAtMs <= now;
+}
+
+/** Utilization to show: 0 once the window has reset since the reading. */
+export function effectiveUtilization(usage: WindowUsage, now: number = Date.now()): number {
+  return hasWindowReset(usage, now) ? 0 : usage.utilization;
+}
+
 export function formatTimeUntilReset(usage: WindowUsage, now: number = Date.now()): string {
   if (usage.sublabelOverride) {
     if (!usage.showsResetWithOverride) return usage.sublabelOverride;

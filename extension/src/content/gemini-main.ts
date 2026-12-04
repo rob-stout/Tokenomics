@@ -1,4 +1,5 @@
 import { watchActivity } from './after-activity';
+import { createConsentGate, gateSignal } from './consent-gate';
 /**
  * MAIN-world content script for Gemini consumer usage.
  *
@@ -12,7 +13,9 @@ import { watchActivity } from './after-activity';
  * (the ISOLATED relay) via window.postMessage.
  *
  * Flow:
- *   1. On document_start, poll briefly for WIZ_global_data (the page sets
+ *   0. Wait for GO from gemini-watch.ts (consent-gate.ts): no request is made
+ *      before the user has agreed, or after they choose "Stop reading".
+ *   1. Then poll briefly for WIZ_global_data (the page sets
  *      session tokens after DOMContentLoaded — typically within a few seconds).
  *   2. Once tokens appear, replay the jSf9Qc batchexecute RPC from the page's
  *      own session credentials (XSRF + f.sid + bl). These tokens expire with the
@@ -148,6 +151,7 @@ if (!w[GUARD_KEY]) {
   // ── RPC replay ──────────────────────────────────────────────────────────────
 
   async function fetchAndPost(): Promise<void> {
+    if (!gate.allowed) return;
     try {
       const wiz = (window as unknown as Record<string, unknown>).WIZ_global_data as
         | Record<string, string>
@@ -208,11 +212,22 @@ if (!w[GUARD_KEY]) {
     if (attempt < 40) window.setTimeout(() => startWhenReady(attempt + 1), 500);
   }
 
-  startWhenReady(0);
+  // ── consent gate ───────────────────────────────────────────────────────────
+  const gate = createConsentGate();
+  window.addEventListener('message', (event: MessageEvent) => {
+    if (event.source !== window) return;
+    const signal = gateSignal(event.data, TAG);
+    if ((signal === 'GO' || signal === 'STOP') && gate.apply(signal)) startWhenReady(0);
+  });
+  window.postMessage({ tag: TAG, kind: 'READY' }, '*');
+
   // Refresh right after you send a prompt (StreamGenerate).
   watchActivity(/StreamGenerate/, () => void fetchAndPost());
   const timerId = window.setInterval(() => void fetchAndPost(), POLL_INTERVAL_MS);
 
-  // Clean up on SPA navigations so we don't accumulate ghost timers.
-  window.addEventListener('pagehide', () => window.clearInterval(timerId), { once: true });
+  // Stop for good only when the page is really going away. A page put in the
+  // back/forward cache (persisted) keeps its timer, which resumes on return.
+  window.addEventListener('pagehide', (event: PageTransitionEvent) => {
+    if (!event.persisted) window.clearInterval(timerId);
+  });
 }

@@ -204,7 +204,7 @@ test('debounce: 5 scheduleBridgeSend calls within 100ms produce exactly 1 sendNa
 
 // ── Test 3: Single-flight ────────────────────────────────────────
 
-test('single-flight: two concurrent sendBridgeBatch calls share one sendNativeMessage', async () => {
+test('single-flight: calls made during a send share ONE follow-up send (C6)', async () => {
   mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
   let callCount = 0;
   const origSend = mock.runtime.sendNativeMessage.bind(mock.runtime);
@@ -214,10 +214,11 @@ test('single-flight: two concurrent sendBridgeBatch calls share one sendNativeMe
   };
   (globalThis as any).chrome = mock;
 
-  const [r1, r2] = await Promise.all([sendBridgeBatch('ping'), sendBridgeBatch('ping')]);
+  const [r1, r2, r3] = await Promise.all([sendBridgeBatch('ping'), sendBridgeBatch('ping'), sendBridgeBatch('ping')]);
 
-  assert.equal(callCount, 1, 'Expected exactly 1 underlying sendNativeMessage call');
-  assert.deepEqual(r1, r2, 'Both callers should resolve to the same value');
+  assert.equal(callCount, 2, 'one send plus exactly one follow-up');
+  assert.deepEqual(r2, r1);
+  assert.equal(r2, r3, 'later callers share the same follow-up');
 });
 
 // ── Test 4: Settings merge — incoming wins ───────────────────────
@@ -501,9 +502,9 @@ test('toBridgeSnapshotSafe: a null/empty/invalid reset can never be serialized',
   }
 });
 
-test('toBridgeSnapshotSafe: perplexity paid placeholder reset passes through unchanged', () => {
+test('toBridgeSnapshotSafe: perplexity paid placeholder reset passes through (whole seconds)', () => {
   const capturedAt = Date.UTC(2026, 10, 23);
-  const reset = new Date(capturedAt + 7 * 86_400_000).toISOString();
+  const reset = new Date(capturedAt + 7 * 86_400_000).toISOString().replace('.000Z', 'Z');
   const snap = {
     provider: 'perplexity' as const,
     shortWindow: { label: 'Pro Searches', utilization: 40, resetsAt: reset, windowDurationSec: 0, sublabelOverride: '300 left · resets weekly' },
@@ -563,4 +564,310 @@ test('refreshWebProviders: each issue runs once; undated (old Mac) at most every
   await sendBridgeBatch('ping');
   await sendBridgeBatch('ping');
   assert.equal(runs, 1, 'an undated command from an older Mac app is rate-limited');
+});
+
+// ── C1 / CD2-1 / C5: every date on the wire is whole-second UTC ──
+
+import { FRACTIONAL_SECONDS } from './wire-date';
+
+function collectStrings(value: unknown, out: string[] = []): string[] {
+  if (typeof value === 'string') out.push(value);
+  else if (Array.isArray(value)) value.forEach((v) => collectStrings(v, out));
+  else if (value && typeof value === 'object') Object.values(value).forEach((v) => collectStrings(v, out));
+  return out;
+}
+
+async function captureRequest(seed: Record<string, unknown>): Promise<Record<string, any>> {
+  let sent: unknown = null;
+  mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({ consent: { version: 99 }, ...seed }, r));
+  await sendBridgeBatch('snapshot');
+  assert.ok(sent, 'sendNativeMessage was not called');
+  return sent as Record<string, any>;
+}
+
+const WIRE_DATE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
+
+test('C1: no string sent to the bridge has fractional seconds', async () => {
+  const req = await captureRequest({
+    claudeSnapshot: {
+      provider: 'claude',
+      shortWindow: { label: '5h', utilization: 42, resetsAt: '2026-11-26T03:19:59.582303+00:00', windowDurationSec: 18000 },
+      longWindow: { label: '7d', utilization: 10, resetsAt: '2026-12-07T19:11:48.858000Z', windowDurationSec: 604800 },
+      extras: { scopedWeekly: [{ label: 'Fable', utilization: 5, resetsAt: '2026-12-07T19:11:48.1Z', windowDurationSec: 604800 }] },
+      planLabel: 'Pro',
+      capturedAt: 1_747_248_000_123,
+    },
+    providerVisibility: { grok: { enabled: false, lastChangedAt: '2026-12-04T10:00:05.900Z' } },
+    providerOrder: { order: ['claude', 'grok'], lastChangedAt: '2026-12-04T10:00:05.123Z' },
+  });
+  const strings = collectStrings(req);
+  for (const s of strings) assert.ok(!FRACTIONAL_SECONDS.test(s), `fractional seconds on the wire: ${s}`);
+  assert.match(req.envelopeSentAt, WIRE_DATE);
+  const snap = req.snapshots[0];
+  for (const d of [snap.capturedAt, snap.shortWindow.resetsAt, snap.longWindow.resetsAt, snap.extraWindows[0].resetsAt]) {
+    assert.match(d, WIRE_DATE);
+  }
+  assert.equal(snap.shortWindow.resetsAt, '2026-11-26T03:19:59Z');
+  assert.equal(req.settings.providerVisibility.grok.lastChangedAt, '2026-12-04T10:00:05Z');
+  assert.equal(req.settings.providerOrder.lastChangedAt, '2026-12-04T10:00:05Z');
+});
+
+const baseSnap = {
+  provider: 'perplexity' as const,
+  shortWindow: { label: 'x', utilization: 10, resetsAt: '2026-12-07T06:00:00Z', windowDurationSec: 86400 },
+  longWindow: null,
+  extras: {},
+  planLabel: 'Pro',
+  capturedAt: Date.UTC(2026, 11, 4),
+};
+
+test('CD2-1: date-only / zone-less / RFC 1123 resetsAt is normalized to a full UTC timestamp', () => {
+  for (const reset of ['2026-12-07', '2026-12-07T06:00:00', 'Mon, 07 Dec 2026 06:00:00 GMT', '2026-12-07T06:00:00.1234567890Z']) {
+    const wire = toBridgeSnapshotSafe({ ...baseSnap, shortWindow: { ...baseSnap.shortWindow, resetsAt: reset } });
+    assert.ok(wire, reset);
+    assert.match(wire.shortWindow.resetsAt, WIRE_DATE, reset);
+  }
+});
+
+test('CD2-1: NaN / Infinity utilization drops that window, not the batch', () => {
+  const longBad = toBridgeSnapshotSafe({ ...baseSnap, longWindow: { ...baseSnap.shortWindow, utilization: NaN } });
+  assert.ok(longBad);
+  assert.equal(longBad.longWindow, null);
+  assert.equal(toBridgeSnapshotSafe({ ...baseSnap, shortWindow: { ...baseSnap.shortWindow, utilization: Infinity } }), null);
+  assert.equal(toBridgeSnapshotSafe({ ...baseSnap, shortWindow: { ...baseSnap.shortWindow, windowDurationSec: NaN } }), null);
+  const extraBad = toBridgeSnapshotSafe({
+    ...baseSnap,
+    extras: { scopedWeekly: [{ ...baseSnap.shortWindow, utilization: NaN }], usageCredits: { used: NaN, limit: 1, currency: 'USD' } },
+  });
+  assert.ok(extraBad);
+  assert.equal(extraBad.extraWindows, undefined);
+  assert.equal(extraBad.credits, undefined);
+});
+
+test('CD2-1: one bad snapshot does not stop the others being sent', async () => {
+  const good = { ...baseSnap, provider: 'grok' };
+  const bad = { ...baseSnap, provider: 'udio', shortWindow: { ...baseSnap.shortWindow, utilization: NaN } };
+  const req = await captureRequest({ grokSnapshot: good, udioSnapshot: bad });
+  assert.deepEqual(req.snapshots.map((s: BridgeSnapshot) => s.provider), ['grok']);
+});
+
+test('C5: same-second stamps — the local value wins the tie', async () => {
+  mock = installMockChrome({
+    nativeMessageResponse: makeNativeResponse({
+      settings: { providerVisibility: { grok: { enabled: true, lastChangedAt: '2026-12-04T10:00:05Z' } } },
+    }),
+  });
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    providerVisibility: { grok: { enabled: false, lastChangedAt: '2026-12-04T10:00:05.900Z' } },
+  }, r));
+  await sendBridgeBatch('settings');
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['providerVisibility'], r));
+  assert.equal(stored.providerVisibility.grok.enabled, false);
+});
+
+// ── C2: a host `ok:false` is a failure, not a sync ──
+
+test('C2: ok:false leaves lastSuccessAt unchanged, records the error, and stores nothing from the reply', async () => {
+  let runs = 0;
+  mock = installMockChrome({
+    nativeMessageResponse: {
+      ok: false,
+      bridgeSchemaVersion: 1,
+      macAppVersion: '2.10.5',
+      ackedAt: '2026-12-04T10:00:00Z',
+      nativeSnapshots: [makeNativeSnapshot('codex', '2026-12-04T10:00:00Z')],
+      settings: { providerVisibility: { grok: { enabled: false, lastChangedAt: '2030-01-01T00:00:00Z' } } },
+      commands: [{ kind: 'refreshWebProviders', issuedAt: '2026-12-04T10:00:00Z' }],
+      error: 'decode failed: x',
+    },
+  });
+  (globalThis as any).chrome = mock;
+  registerRefreshWebProvidersHandler(() => { runs += 1; });
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    bridgeState: { lastSuccessAt: 1234, lastBridgeSchemaVersion: 1, lastMacAppVersion: '2.10.5', status: [] },
+  }, r));
+
+  const result = await sendBridgeBatch('ping');
+
+  assert.equal(result, null);
+  const stored = await new Promise<Record<string, any>>((r) =>
+    chrome.storage.local.get(['bridgeState', 'nativeSnapshots', 'providerVisibility'], r));
+  assert.equal(stored.bridgeState.lastSuccessAt, 1234, 'lastSuccessAt must not move');
+  const last = stored.bridgeState.status.at(-1);
+  assert.equal(last.level, 'error');
+  assert.ok(last.message.includes('decode failed: x'));
+  assert.equal(stored.bridgeState.lastHostError.message, 'decode failed: x');
+  assert.equal(stored.nativeSnapshots, undefined, 'no native snapshots merged');
+  assert.equal(stored.providerVisibility, undefined, 'no settings merged');
+  assert.equal(runs, 0, 'no commands dispatched');
+});
+
+test('C2: a later ok:true clears the host error', async () => {
+  mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    bridgeState: { lastSuccessAt: null, lastBridgeSchemaVersion: 1, lastMacAppVersion: null, status: [], lastHostError: { at: 1, message: 'x' } },
+  }, r));
+  await sendBridgeBatch('ping');
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['bridgeState'], r));
+  assert.equal(stored.bridgeState.lastHostError, null);
+  assert.ok(stored.bridgeState.lastSuccessAt > 0);
+});
+
+// ── CD2-4: never claim a newer schema than the Mac speaks ──
+
+test('CD2-4: request schemaVersion never exceeds the version the Mac last reported', async () => {
+  let sent: any = null;
+  mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    bridgeState: { lastSuccessAt: null, lastBridgeSchemaVersion: 0, lastMacAppVersion: null, status: [] },
+  }, r));
+  await sendBridgeBatch('ping');
+  assert.equal(sent.schemaVersion, BRIDGE_SCHEMA_VERSION, 'nonsense (<1) reports are ignored');
+
+  await new Promise<void>((r) => chrome.storage.local.set({
+    bridgeState: { lastSuccessAt: null, lastBridgeSchemaVersion: 7, lastMacAppVersion: null, status: [] },
+  }, r));
+  await sendBridgeBatch('ping');
+  assert.equal(sent.schemaVersion, BRIDGE_SCHEMA_VERSION, 'a newer Mac gets our own version');
+});
+
+test('CD2-4: an ok:false reply still records the schema the host speaks', async () => {
+  mock = installMockChrome({
+    nativeMessageResponse: { ok: false, bridgeSchemaVersion: 1, error: 'unsupported schemaVersion 2' },
+  });
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({ consent: { version: 99 } }, r));
+  await sendBridgeBatch('ping');
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['bridgeState'], r));
+  assert.equal(stored.bridgeState.lastBridgeSchemaVersion, 1);
+});
+
+// ── C6: a reading written during a send goes out right after it ──
+
+test('C6: a send requested while one is in flight triggers one follow-up carrying the new snapshot', async () => {
+  const requests: any[] = [];
+  let release: (() => void) | null = null;
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, msg, cb) => {
+    requests.push(msg);
+    if (requests.length === 1) release = () => cb(makeNativeResponse());
+    else cb(makeNativeResponse());
+  };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({ consent: { version: 99 } }, r));
+
+  const first = sendBridgeBatch('heartbeat');
+  await flushAsync(10);
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].snapshots.length, 0);
+
+  await new Promise<void>((r) => chrome.storage.local.set({ grokSnapshot: { ...baseSnap, provider: 'grok' } }, r));
+  const second = sendBridgeBatch('snapshot');
+  release!();
+  await Promise.all([first, second]);
+
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1].snapshots.map((s: BridgeSnapshot) => s.provider), ['grok']);
+});
+
+// ── M3-3: a toggle saved during a send survives the reply ──
+
+test('M3-3: visibility saved during an in-flight send survives the reply', async () => {
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, _msg, cb) => {
+    // The options page saves a toggle while the Mac is answering.
+    chrome.storage.local.set(
+      { providerVisibility: { midjourney: { enabled: false, lastChangedAt: '2026-12-04T10:00:00Z' }, suno: { enabled: false, lastChangedAt: '2026-12-04T10:00:01Z' } } },
+      () => cb(makeNativeResponse({ settings: { providerVisibility: { claude: { enabled: true, lastChangedAt: '2026-12-04T09:00:00Z' } } } })),
+    );
+  };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    providerVisibility: { midjourney: { enabled: false, lastChangedAt: '2026-12-04T10:00:00Z' } },
+  }, r));
+
+  await sendBridgeBatch('settings');
+
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['providerVisibility'], r));
+  assert.equal(stored.providerVisibility.suno?.enabled, false, 'the in-flight toggle must survive');
+  assert.equal(stored.providerVisibility.midjourney.enabled, false);
+  assert.equal(stored.providerVisibility.claude.enabled, true, "the Mac's entry is merged in");
+});
+
+// ── D8 / CD2-2: nothing is sent or stored without consent ──
+
+async function allStored(): Promise<Record<string, unknown>> {
+  return new Promise((r) => chrome.storage.local.get(null, r));
+}
+
+test('D8: without consent the heartbeat sends no data and stores nothing from the reply', async () => {
+  let sent: any = null;
+  mock = installMockChrome({
+    consent: false,
+    nativeMessageResponse: makeNativeResponse({
+      nativeSnapshots: [makeNativeSnapshot('codex', '2026-12-04T10:00:00Z')],
+      settings: { providerVisibility: { grok: { enabled: false, lastChangedAt: '2026-12-04T10:00:00Z' } }, providerOrder: { order: ['udio'], lastChangedAt: '2026-12-04T10:00:00Z' } },
+      commands: [{ kind: 'refreshWebProviders', issuedAt: '2026-12-04T10:00:00Z' }],
+    }),
+  });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+  let runs = 0;
+  registerRefreshWebProvidersHandler(() => { runs += 1; });
+  // A snapshot left behind must not be sent either.
+  await new Promise<void>((r) => chrome.storage.local.set({ grokSnapshot: { ...baseSnap, provider: 'grok' } }, r));
+
+  await sendBridgeBatch('heartbeat');
+
+  assert.ok(sent, 'the consent-less ping still tells the Mac the extension exists');
+  assert.deepEqual(sent.snapshots, []);
+  assert.equal(sent.settings, undefined);
+  assert.equal(sent.clearWebSnapshots, undefined, 'only a revoke asks the Mac to forget');
+  assert.deepEqual(Object.keys(await allStored()), ['grokSnapshot'], 'nothing from the reply is stored');
+  assert.equal(runs, 0);
+});
+
+test('CD2-2: a revoke send asks the Mac to forget this browser\'s web readings', async () => {
+  let sent: any = null;
+  mock = installMockChrome({ consent: false, nativeMessageResponse: makeNativeResponse() });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+
+  await sendBridgeBatch('revoke');
+
+  assert.equal(sent.clearWebSnapshots, true);
+  assert.deepEqual(sent.snapshots, []);
+  assert.deepEqual(await allStored(), {});
+});
+
+test('D8: consent withdrawn while the Mac is answering → the reply is not stored', async () => {
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, _msg, cb) => {
+    // "Stop reading and delete my data" lands mid-exchange.
+    (chrome.storage.local as any).set({ consent: undefined }, () =>
+      cb(makeNativeResponse({ nativeSnapshots: [makeNativeSnapshot('codex', '2026-12-04T10:00:00Z')] })));
+  };
+  (globalThis as any).chrome = mock;
+
+  await sendBridgeBatch('heartbeat');
+
+  const stored = await allStored();
+  assert.equal(stored['nativeSnapshots'], undefined);
+  assert.equal(stored['bridgeState'], undefined);
 });

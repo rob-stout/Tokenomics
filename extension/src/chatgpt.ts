@@ -112,13 +112,25 @@ export interface WhamUsageResponse {
   } | null;
 }
 
-/** The web session's OAuth access token (same one the ChatGPT app uses). */
-async function fetchSessionAccessToken(): Promise<string | null> {
+/** chatgpt.com's session endpoint answered without a token: the user is signed out. */
+export class AuthError extends Error {
+  constructor() {
+    super('not signed in to chatgpt.com');
+    this.name = 'AuthError';
+  }
+}
+
+/**
+ * The web session's OAuth access token (same one the ChatGPT app uses).
+ * 'signedOut' when the session endpoint answers 200 with no token (what it
+ * returns signed out); null on any other failure.
+ */
+async function fetchSessionAccessToken(): Promise<string | 'signedOut' | null> {
   try {
     const res = await fetch('https://chatgpt.com/api/auth/session', { credentials: 'include' });
     if (!res.ok) return null;
-    const data = (await res.json()) as { accessToken?: string };
-    return data.accessToken ?? null;
+    const data = (await res.json()) as { accessToken?: unknown } | null;
+    return typeof data?.accessToken === 'string' && data.accessToken !== '' ? data.accessToken : 'signedOut';
   } catch {
     return null;
   }
@@ -132,7 +144,7 @@ export async function fetchExactChatGPTSnapshot(
   now: number = Date.now(),
 ): Promise<ProviderUsageSnapshot | null> {
   const token = await fetchSessionAccessToken();
-  if (!token) return null;
+  if (!token || token === 'signedOut') return null;
   try {
     const res = await fetch('https://chatgpt.com/backend-api/wham/usage', {
       credentials: 'include',
@@ -282,12 +294,17 @@ export function combineChatGPTReading(
   };
 }
 
-/** Exact reading: chat limits + Codex allowance. Null when neither could be read. */
+/**
+ * Exact reading: chat limits + Codex allowance. Null when neither could be read;
+ * throws AuthError when the user is signed out of chatgpt.com.
+ */
 export async function fetchExactChatGPTReading(
   priorCaps: ChatGPTCaps = {},
   now: number = Date.now(),
 ): Promise<{ snapshot: ProviderUsageSnapshot; caps: ChatGPTCaps } | null> {
   const token = await fetchSessionAccessToken();
+  // Signed out must not look like "no exact reading" (which keeps the old one).
+  if (token === 'signedOut') throw new AuthError();
   if (!token) return null;
   const [codex, limits] = await Promise.all([
     (async () => {

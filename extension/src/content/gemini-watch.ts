@@ -17,9 +17,13 @@ import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import type { ProviderUsageSnapshot } from '../snapshot';
+import { relayConsentToMainWorld } from './consent-relay';
 
 // Must match the TAG constant in gemini-main.ts exactly.
 const TAG = '__tokenomics_gemini_msg__';
+
+// gemini-main.ts makes its usage request only after this says the user agreed.
+relayConsentToMainWorld(TAG);
 
 window.addEventListener('message', async (event: MessageEvent) => {
   if (event.source !== window) return;

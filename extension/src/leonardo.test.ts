@@ -344,3 +344,54 @@ test('session credentials: non-200 → null', async () => {
   const stub = stubFetch(401, {});
   try { assert.equal(await fetchLeonardoSessionCredentials(), null); } finally { stub.restore(); }
 });
+
+// ── D6 / X3-1: a GraphQL 200 without a row is never "0 tokens left" ──
+
+import { fetchLeonardoUsage, userDetailsFromGraphQL } from './leonardo';
+
+test('D6: graphql errors array with an auth code throws AuthError', () => {
+  assert.throws(
+    () => userDetailsFromGraphQL({ errors: [{ message: 'Could not verify JWT: JWTExpired', extensions: { code: 'invalid-jwt' } }] }),
+    (e: unknown) => e instanceof AuthError,
+  );
+});
+
+test('D6: graphql errors array without an auth hint throws ShapeError', () => {
+  assert.throws(
+    () => userDetailsFromGraphQL({ errors: [{ message: "field 'user_details' not found" }] }),
+    (e: unknown) => e instanceof Error && e.name === 'ShapeError',
+  );
+});
+
+test('X3-1: empty user_details / {} body throws ShapeError, not a 0-token reading', async () => {
+  for (const body of [{}, { data: { user_details: [] } }, { data: null }]) {
+    assert.throws(() => userDetailsFromGraphQL(body), (e: unknown) => e instanceof Error && e.name === 'ShapeError');
+    const stub = stubFetch(200, body);
+    try {
+      await assert.rejects(fetchLeonardoUsage('tok', 'sub'), (e: unknown) => e instanceof Error && e.name === 'ShapeError');
+    } finally {
+      stub.restore();
+    }
+  }
+});
+
+test('X3-1: a real row still maps', () => {
+  const d = userDetailsFromGraphQL({ data: { user_details: [{ plan: 'FREE', subscriptionTokens: 150 }] } });
+  assert.equal(d.subscriptionTokens, 150);
+});
+
+test('X3-1: /me with no user_details row throws ShapeError', async () => {
+  const stub = stubFetch(200, { user_details: [] });
+  try {
+    await assert.rejects(fetchLeonardoUsageWithApiKey('k'), (e: unknown) => e instanceof Error && e.name === 'ShapeError');
+  } finally {
+    stub.restore();
+  }
+});
+
+test('D6: a schema error that merely mentions tokens is not mistaken for auth', () => {
+  assert.throws(
+    () => userDetailsFromGraphQL({ errors: [{ message: "field 'subscriptionTokens' not found in type: 'user_details'", extensions: { code: 'validation-failed' } }] }),
+    (e: unknown) => e instanceof Error && e.name === 'ShapeError',
+  );
+});

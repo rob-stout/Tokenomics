@@ -21,7 +21,8 @@
  *   ⇒ 60,000 credits = 1 Fast minute (exact across all paid tiers).
  */
 
-import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
+import { isRecord, ShapeError } from './shape-error';
+import { nextMonthlyReset, type ProviderUsageSnapshot, type WindowUsage } from './snapshot';
 
 const API_URL = 'https://www.midjourney.com/api/user-account';
 
@@ -94,8 +95,11 @@ export async function fetchMidjourneyUsage(): Promise<ProviderUsageSnapshot> {
   throwOnAuthOrRateLimit(res);
   if (!res.ok) throw new Error(`midjourney user-account fetch failed: ${res.status}`);
 
-  const raw = (await res.json()) as UserAccountResponse;
-  return mapToSnapshot(raw);
+  const raw: unknown = await res.json();
+  // Every reading (plan, credits, reset) comes from userData; without it the
+  // mapper would report a confident 0%.
+  if (!isRecord(raw) || !isRecord(raw.userData)) throw new ShapeError('midjourney', 'no userData');
+  return mapToSnapshot(raw as UserAccountResponse);
 }
 
 function throwOnAuthOrRateLimit(res: Response): void {
@@ -196,6 +200,16 @@ function toDisplayPlan(key: string): string {
   }
 }
 
+/**
+ * Epoch milliseconds from a timestamp that may be in seconds. Which unit
+ * Midjourney uses for these fields isn't confirmed for subscribed accounts; any
+ * real date after 2001 is above 1e12 in ms and far below it in seconds, so
+ * this is right either way.
+ */
+function epochMs(v: number): number {
+  return Math.abs(v) < 1e12 ? v * 1000 : v;
+}
+
 function resolveResetMs(raw: UserAccountResponse, now: number): number {
   const candidates = [
     raw.userData?.next_period_at,
@@ -203,17 +217,13 @@ function resolveResetMs(raw: UserAccountResponse, now: number): number {
     raw.userData?.credit_period_ends_at,
   ];
   for (const c of candidates) {
-    if (typeof c === 'number' && Number.isFinite(c) && c > now) return c;
+    if (typeof c === 'number' && Number.isFinite(c) && epochMs(c) > now) return epochMs(c);
   }
-  // Fast time renews monthly (yearly plans too) on the plan_start day of the month.
+  // Fast time renews monthly (yearly plans too) on the plan_start day of the
+  // month, clamped to the last day of shorter months (Jan 31 → Feb 28).
   const start = toNumber(raw.userData?.plan_start, NaN);
-  if (Number.isFinite(start) && start <= now) {
-    const d = new Date(start);
-    for (let months = 1; months <= 1200; months++) {
-      const next = new Date(d);
-      next.setUTCMonth(d.getUTCMonth() + months);
-      if (next.getTime() > now) return next.getTime();
-    }
+  if (Number.isFinite(start) && start > 0 && epochMs(start) <= now) {
+    return new Date(nextMonthlyReset(epochMs(start), now)).getTime();
   }
   // Fall back to `updated` (most recent activity) + 30d. For accounts without
   // an explicit renewal field, this is the best monthly-cycle approximation.

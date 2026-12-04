@@ -29,10 +29,13 @@ export interface MockChrome {
 interface MockOptions {
   nativeMessageResponse?: unknown;
   nativeMessageError?: string;
+  /** Seed storage with the user's consent (default true; the bridge stores nothing without it). */
+  consent?: boolean;
 }
 
 export function makeMockChrome(options: MockOptions = {}): MockChrome {
-  const storageBacking: Record<string, unknown> = {};
+  const storageBacking: Record<string, unknown> =
+    options.consent === false ? {} : { consent: { version: Number.MAX_SAFE_INTEGER, grantedAt: 0 } };
   return {
     runtime: {
       id: 'test-extension-id',

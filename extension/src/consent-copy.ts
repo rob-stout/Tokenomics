@@ -4,7 +4,7 @@
 // requires before any data is read. Text is from the legal draft in
 // docs/publishing/legal/chrome-web-store-privacy-practices.md §6 — keep the
 // two in sync with the privacy policy at PRIVACY_URL. If the substance
-// changes (new site, new data type), bump CONSENT_VERSION in storage.ts so
+// changes (new site, new data type), bump CONSENT_VERSION in consent-state.ts so
 // existing users are asked again.
 
 export const PRIVACY_URL = 'https://trytokenomics.com/privacy';

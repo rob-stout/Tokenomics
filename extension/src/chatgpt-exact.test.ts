@@ -199,3 +199,21 @@ test('detectChatGPTPlan: signed out → unknown', async () => {
   const stub = stubFetchSeq([{ status: 200, body: {} }]);
   try { assert.equal(await detectChatGPTPlan(), 'unknown'); } finally { stub.restore(); }
 });
+
+// ── D1: signed out of chatgpt.com is an AuthError, not "no exact reading" ──
+
+import { AuthError as ChatGPTAuthError, fetchExactChatGPTReading } from './chatgpt';
+
+test('D1: fetchExactChatGPTReading throws AuthError when the session has no token', async () => {
+  const stub = stubFetchSeq([{ status: 200, body: {} }]);
+  try {
+    await assert.rejects(fetchExactChatGPTReading({}), (e: unknown) => e instanceof ChatGPTAuthError);
+  } finally { stub.restore(); }
+});
+
+test('D1: a failing session endpoint is still "no reading" (null), not signed out', async () => {
+  const stub = stubFetchSeq([{ status: 500, body: {} }]);
+  try {
+    assert.equal(await fetchExactChatGPTReading({}), null);
+  } finally { stub.restore(); }
+});

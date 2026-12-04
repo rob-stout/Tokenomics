@@ -5,6 +5,8 @@
  * snapshots into a single ordered list, filtered by per-provider visibility.
  */
 
+import type { BridgeState } from '../bridge';
+import type { ExtensionResponse } from '../messages';
 import type { BridgeSnapshot, ProviderVisibilitySetting } from '../bridge-types';
 import type { ProviderUsageSnapshot } from '../snapshot';
 import { sortByOrder } from '../provider-order';
@@ -100,6 +102,8 @@ export interface VisibleProvider {
   webSnapshot: ProviderUsageSnapshot | null;
   /** Null when there is no native snapshot for this provider. */
   nativeSnapshot: BridgeSnapshot | null;
+  /** The provider's site refused the last read as signed out / expired. */
+  signedOut: boolean;
 }
 
 type WebSnapshotMap = Partial<Record<ProviderId, ProviderUsageSnapshot>>;
@@ -124,8 +128,14 @@ export function buildVisibleProviders(args: {
   webSnapshots: WebSnapshotMap;
   nativeSnapshots: Record<string, BridgeSnapshot>;
   order?: readonly string[];
+  /**
+   * Web providers whose last read was refused as signed out. Their stored
+   * reading is old news, so it's treated as no data (the sign-in state shows).
+   */
+  signedOut?: ReadonlySet<ProviderId>;
 }): VisibleProvider[] {
   const { visibility, webSnapshots, nativeSnapshots, order } = args;
+  const signedOut = args.signedOut ?? new Set<ProviderId>();
   const result: VisibleProvider[] = [];
 
   // Helper: check if a provider is enabled. Default is true when no entry exists.
@@ -139,11 +149,12 @@ export function buildVisibleProviders(args: {
   for (const id of WEB_PROVIDERS) {
     if (!isEnabled(id)) continue;
 
-    const webSnap = webSnapshots[id] ?? null;
+    const isSignedOut = signedOut.has(id);
+    const webSnap = isSignedOut ? null : (webSnapshots[id] ?? null);
     const nativeSnap = nativeSnapshots[id] ?? null;
 
     const source = pickSource(webSnap, nativeSnap);
-    result.push({ providerId: id, source, webSnapshot: webSnap, nativeSnapshot: nativeSnap });
+    result.push({ providerId: id, source, webSnapshot: webSnap, nativeSnapshot: nativeSnap, signedOut: isSignedOut });
   }
 
   // Native-only providers — only shown when enabled AND have native data.
@@ -157,7 +168,7 @@ export function buildVisibleProviders(args: {
     // The user hasn't connected the Mac app (or the provider is disabled there).
     if (!nativeSnap) continue;
 
-    result.push({ providerId: id, source: 'native', webSnapshot: null, nativeSnapshot: nativeSnap });
+    result.push({ providerId: id, source: 'native', webSnapshot: null, nativeSnapshot: nativeSnap, signedOut: false });
   }
 
   return sortByOrder(result, (vp) => vp.providerId, order);
@@ -212,6 +223,53 @@ export function bridgeWindowToWindowUsage(w: BridgeSnapshot['shortWindow']): {
  */
 export function isWebProvider(id: ProviderId): boolean {
   return (WEB_PROVIDERS as readonly string[]).includes(id);
+}
+
+// ── Refresh result ───────────────────────────────────────────────
+
+/**
+ * One line for the footer after Refresh, or null when everything refreshed.
+ * `displayName` maps a provider id to its user-facing name.
+ */
+export function refreshNotice(
+  response: ExtensionResponse | undefined,
+  displayName: (id: string) => string,
+): string | null {
+  if (!response) return 'Couldn’t refresh';
+  if (response.kind === 'REFRESH_BACKOFF') {
+    const at = new Date(response.until).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return `Rate-limited until ${at}`;
+  }
+  if (response.kind === 'REFRESH_FAILED') return 'Couldn’t refresh';
+  if (response.kind === 'REFRESH_COMPLETE' && response.failed && response.failed.length > 0) {
+    return `Couldn’t refresh ${response.failed.map(displayName).join(', ')}`;
+  }
+  return null;
+}
+
+// ── Mac app banner ───────────────────────────────────────────────
+
+/** Beyond this the last exchange is too old to call the Mac app connected. */
+export const BRIDGE_STALE_MS = 5 * 60 * 1000;
+
+/**
+ * - `note`: no Mac app seen (or not recently) — the extension works on its own.
+ * - `hostError`: the Mac host answers but refuses the sync (ok:false) — reachable,
+ *   not syncing, so it must not read as connected.
+ * - `unstable`: connected, with recent errors.
+ * - `connected`: a recent exchange succeeded.
+ */
+export type BridgeBannerKind = 'note' | 'hostError' | 'unstable' | 'connected';
+
+export function bridgeBannerKind(state: BridgeState | null, now: number): BridgeBannerKind | null {
+  if (!state) return null;
+  const { lastSuccessAt, lastHostError, status } = state;
+  const hostErrorIsLatest =
+    !!lastHostError && (lastSuccessAt === null || lastHostError.at >= lastSuccessAt);
+  if (hostErrorIsLatest && now - lastHostError.at < BRIDGE_STALE_MS) return 'hostError';
+  const isConnected = lastSuccessAt !== null && now - lastSuccessAt < BRIDGE_STALE_MS;
+  if (!isConnected) return 'note';
+  return status.slice(-5).some((e) => e.level === 'error') ? 'unstable' : 'connected';
 }
 
 // Re-export the full list for consumers that need to enumerate all known providers.

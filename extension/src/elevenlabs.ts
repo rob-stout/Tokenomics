@@ -35,6 +35,7 @@
  * A past reset timestamp is treated as now + 30d (avoids a negative countdown).
  */
 
+import { isRecord, ShapeError } from './shape-error';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 import { nextMonthlyReset } from './snapshot';
 
@@ -111,9 +112,18 @@ async function fetchSubscription(credential: ElevenLabsCredential): Promise<Subs
   if (res.status === 429) throw new RateLimitError();
   if (!res.ok) throw new Error(`elevenlabs subscription fetch failed: ${res.status}`);
 
-  const raw = (await res.json()) as SubscriptionResponse;
+  const raw: unknown = await res.json();
   console.log('[tokenomics] elevenlabs raw subscription response:', raw);
-  return raw;
+  // character_limit is the denominator of the reading; without it the mapper
+  // would report a confident 0%.
+  const limit = isRecord(raw) ? raw.character_limit : undefined;
+  const limitIsNumber =
+    (typeof limit === 'number' && Number.isFinite(limit)) ||
+    (typeof limit === 'string' && Number.isFinite(parseFloat(limit)));
+  if (!limitIsNumber) {
+    throw new ShapeError('elevenlabs', 'no character_limit');
+  }
+  return raw as SubscriptionResponse;
 }
 
 // ── Public API ────────────────────────────────────────────────

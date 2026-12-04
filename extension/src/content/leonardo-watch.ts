@@ -14,9 +14,13 @@
 import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
+import { relayConsentToMainWorld } from './consent-relay';
 
 // Must match LEO_TAG in leonardo-main.ts exactly.
 const LEO_TAG = '__tokenomics_leonardo_msg__';
+
+// leonardo-main.ts posts captured credentials only after this says the user agreed.
+relayConsentToMainWorld(LEO_TAG);
 
 window.addEventListener('message', async (event: MessageEvent) => {
   if (event.source !== window) return;

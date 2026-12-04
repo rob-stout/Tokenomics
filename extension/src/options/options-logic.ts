@@ -7,6 +7,7 @@ import type { ProviderOrderSetting, ProviderVisibilitySetting } from '../bridge-
 import { stampUserOrder } from '../provider-order';
 import { scheduleBridgeSend, type BridgeSendReason } from '../bridge';
 import type { ProviderId } from '../types';
+import { toWireDate } from '../wire-date';
 
 /** Raw chrome.storage.local.set wrapper — injected so tests can mock it. */
 export type StorageSetter = (
@@ -37,7 +38,8 @@ export async function applyVisibilityToggle(
     ...existingMap,
     [providerId]: {
       enabled,
-      lastChangedAt: new Date().toISOString(),
+      // Whole seconds, like the Mac writes them, so same-second stamps compare equal.
+      lastChangedAt: toWireDate(Date.now()) ?? new Date().toISOString(),
     },
   };
   await setStorage(updated);

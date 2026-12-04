@@ -265,3 +265,46 @@ test('live 2026-11-30: period_credits is what is LEFT; two jobs = 2m of 3h 20m',
     assert.match(snap.shortWindow.sublabelOverride ?? '', /^2m of 3h 20m/);
   }
 });
+
+// ── X3-1: a 200 without userData is "couldn't read", never 0% ──
+
+import { fetchMidjourneyUsage } from './midjourney';
+
+test('X3-1: user-account 200 with {} throws ShapeError', async () => {
+  const original = globalThis.fetch;
+  for (const body of [{}, { user: {} }, null]) {
+    globalThis.fetch = (async () => ({ status: 200, ok: true, json: async () => body })) as unknown as typeof fetch;
+    try {
+      await assert.rejects(fetchMidjourneyUsage(), (e: unknown) => e instanceof Error && e.name === 'ShapeError');
+    } finally {
+      globalThis.fetch = original;
+    }
+  }
+});
+
+// ── D10 / X3-3: reset day from plan_start ──
+
+function resetFor(planStart: number, now: number): string {
+  return mapToSnapshot(
+    {
+      user: { abilities: { subscription: { type: 'subscription', plan_type: 'basic', recurring: 'month' } } },
+      plans: PLANS,
+      userData: { updated: now, plan_start: planStart, period_credits: 12_000_000, credit_period_usage: 0 },
+    },
+    now,
+  ).shortWindow.resetsAt;
+}
+
+test('D10: plan_start on the 31st resets on the last day of a shorter month', () => {
+  const jan31 = Date.UTC(2026, 0, 31, 12);
+  assert.equal(resetFor(jan31, Date.UTC(2026, 1, 10)), new Date(Date.UTC(2026, 1, 28, 12)).toISOString());
+  const aug31 = Date.UTC(2026, 7, 31, 12);
+  assert.equal(resetFor(aug31, Date.UTC(2026, 8, 5)), new Date(Date.UTC(2026, 8, 30, 12)).toISOString());
+});
+
+test('X3-3: plan_start in seconds gives the same reset as in milliseconds', () => {
+  const start = Date.UTC(2026, 10, 30, 18, 36, 10);
+  const now = start + 3 * 86_400_000;
+  assert.equal(resetFor(start / 1000, now), resetFor(start, now));
+  assert.equal(resetFor(start, now), new Date(Date.UTC(2026, 11, 30, 18, 36, 10)).toISOString());
+});

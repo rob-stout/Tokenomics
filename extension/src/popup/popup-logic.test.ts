@@ -275,3 +275,63 @@ test('Codex CLI with no recent session (Mac "no date" reset) has nothing current
   const live = { ...none, shortWindow: { ...none.shortWindow, resetsAt: '2026-12-01T03:00:00Z', sublabelOverride: undefined } };
   assert.equal(memberHasNothingCurrent(live), false);
 });
+
+// ── C2: the banner never says "connected" while the Mac refuses the sync ──
+
+import { bridgeBannerKind } from './popup-logic';
+
+test('bridgeBannerKind: host ok:false after the last success → hostError, not connected', () => {
+  const now = 10_000_000;
+  const base = { lastBridgeSchemaVersion: 1, lastMacAppVersion: '2.10.5', status: [] };
+  assert.equal(bridgeBannerKind(null, now), null);
+  assert.equal(bridgeBannerKind({ ...base, lastSuccessAt: null }, now), 'note');
+  assert.equal(bridgeBannerKind({ ...base, lastSuccessAt: now - 1000 }, now), 'connected');
+  assert.equal(
+    bridgeBannerKind({ ...base, lastSuccessAt: null, lastHostError: { at: now - 1000, message: 'decode failed' } }, now),
+    'hostError',
+  );
+  assert.equal(
+    bridgeBannerKind({ ...base, lastSuccessAt: now - 2000, lastHostError: { at: now - 1000, message: 'x' } }, now),
+    'hostError',
+  );
+  // A success after the error wins.
+  assert.equal(
+    bridgeBannerKind({ ...base, lastSuccessAt: now - 500, lastHostError: { at: now - 1000, message: 'x' } }, now),
+    'connected',
+  );
+  assert.equal(
+    bridgeBannerKind({ ...base, lastSuccessAt: now - 500, status: [{ ts: now, level: 'error', message: 'x' }] }, now),
+    'unstable',
+  );
+});
+
+// ── D1: signed out looks signed out ──
+
+test('D1: provider with unauthenticated auth shows the sign-in state, not its old reading', () => {
+  const list = buildVisibleProviders({
+    visibility: {},
+    webSnapshots: { claude: makeWebSnapshot('claude', Date.now()) as ProviderUsageSnapshot },
+    nativeSnapshots: {},
+    signedOut: new Set(['claude']),
+  });
+  const claude = list.find((vp) => vp.providerId === 'claude');
+  assert.ok(claude);
+  assert.equal(claude.webSnapshot, null, 'old numbers must not be shown');
+  assert.equal(claude.signedOut, true);
+  const grok = list.find((vp) => vp.providerId === 'grok');
+  assert.equal(grok?.signedOut, false);
+});
+
+// ── X3-5: Refresh says what it couldn't read ──
+
+import { refreshNotice } from './popup-logic';
+
+test('X3-5: refresh notice names the providers that failed, and says nothing on success', () => {
+  const name = (id: string) => ({ udio: 'Udio', grok: 'Grok' } as Record<string, string>)[id] ?? id;
+  assert.equal(refreshNotice({ kind: 'REFRESH_COMPLETE' }, name), null);
+  assert.equal(refreshNotice({ kind: 'REFRESH_COMPLETE', failed: [] }, name), null);
+  assert.equal(refreshNotice({ kind: 'REFRESH_COMPLETE', failed: ['udio', 'grok'] }, name), 'Couldn’t refresh Udio, Grok');
+  assert.equal(refreshNotice({ kind: 'REFRESH_FAILED', error: 'x' }, name), 'Couldn’t refresh');
+  assert.equal(refreshNotice(undefined, name), 'Couldn’t refresh');
+  assert.match(refreshNotice({ kind: 'REFRESH_BACKOFF', until: Date.now() + 60_000 }, name) ?? '', /^Rate-limited until /);
+});
