@@ -227,8 +227,8 @@ struct UninstallView: View {
 
 // MARK: - Check-off row
 
-/// A row that, once checked, slides its text right and then pops the setup
-/// plan's check (`StepCheck`) into the room it opened. The check sits where the
+/// A row that, once checked, slides its text right and then pops the shared
+/// step check (`StepCheck`, the setup plan's mark) into the room it opened. The check sits where the
 /// text starts, next to what it confirms, rather than off at the far edge.
 /// Unchecked rows keep the confirmation layout exactly, and
 /// the list's hairlines stay put since the section draws them, not the row.
@@ -242,9 +242,11 @@ private struct CheckOffRow<Content: View>: View {
     @State private var textShifted: Bool
     @State private var checkShown: Bool
 
-    /// The setup plan's check size and its gap to the text.
-    private static var checkSize: CGFloat { 24 }
-    private static var textShift: CGFloat { checkSize + Tokens.Spacing.s4 }
+    /// Guide v4 `.check-row`: a 22pt icon column and a 14pt gap to the text
+    /// (written as the detect step writes it, so the two agree).
+    private static var checkSize: CGFloat { 22 }
+    private static var checkGap: CGFloat { Tokens.Spacing.s4 - 2 }
+    private static var textShift: CGFloat { checkSize + checkGap }
 
     init(isChecked: Bool, @ViewBuilder content: () -> Content) {
         self.isChecked = isChecked
@@ -259,11 +261,10 @@ private struct CheckOffRow<Content: View>: View {
             Spacer(minLength: 0)
         }
         .padding(.leading, textShifted ? Self.textShift : 0)
-        .overlay(alignment: .topLeading) {
+        // Centred on the row, like `.check-row`'s `align-items: center`.
+        .overlay(alignment: .leading) {
             if checkShown {
                 StepCheck(done: true, size: Self.checkSize)
-                    // Centred on the 14pt title's line rather than its top.
-                    .offset(y: -3)
                     .successPop()
                     .accessibilityLabel("Removed")
             }
