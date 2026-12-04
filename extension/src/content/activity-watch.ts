@@ -4,6 +4,7 @@
  * refresh that site now. Sends only the provider id — nothing from the page.
  */
 import browser from 'webextension-polyfill';
+import { hasConsent } from '../storage';
 import { watchActivity } from './after-activity';
 
 // Endpoints seen live (2026-11-30) or the sites' well-known send/generate calls.
@@ -19,8 +20,12 @@ const RULES: ReadonlyArray<{ host: RegExp; provider: string; send: RegExp }> = [
 const rule = RULES.find((r) => r.host.test(location.hostname));
 if (rule) {
   watchActivity(rule.send, () => {
-    void browser.runtime.sendMessage({ kind: 'SITE_ACTIVITY', provider: rule.provider }).catch(() => {
-      // Service worker restarting — its periodic poll catches up.
-    });
+    void (async () => {
+      // Before consent, not even "you used this site" leaves the page.
+      if (!(await hasConsent())) return;
+      await browser.runtime.sendMessage({ kind: 'SITE_ACTIVITY', provider: rule.provider }).catch(() => {
+        // Service worker restarting — its periodic poll catches up.
+      });
+    })();
   });
 }

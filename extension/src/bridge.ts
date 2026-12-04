@@ -29,6 +29,7 @@ import {
   type ProviderOrderSetting,
   type ProviderVisibilitySetting,
 } from './bridge-types';
+import { CONSENT_KEY, isConsentGranted } from './consent-state';
 import { adoptIncomingOrder } from './provider-order';
 import { toWireDate } from './wire-date';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
@@ -93,7 +94,8 @@ export interface BridgeState {
   lastHostError?: { at: number; message: string } | null;
 }
 
-export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping';
+/** `revoke`: consent was just withdrawn — tell the Mac to forget this browser's readings. */
+export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping' | 'revoke';
 
 // ── Internal state ───────────────────────────────────────────────
 
@@ -285,7 +287,48 @@ function requestSchemaVersion(state: BridgeState): number {
   return typeof mac === 'number' && mac >= 1 ? Math.min(BRIDGE_SCHEMA_VERSION, mac) : BRIDGE_SCHEMA_VERSION;
 }
 
-async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null> {
+async function hasStoredConsent(): Promise<boolean> {
+  return isConsentGranted((await storageGet([CONSENT_KEY]))[CONSENT_KEY]);
+}
+
+/**
+ * Sends one request. `lastError` is only readable inside the callback, so its
+ * message is captured there for the caller's status entry.
+ */
+function sendNative(request: BridgeRequest): Promise<{ response: unknown; error: string | null }> {
+  return new Promise((resolve) => {
+    chrome.runtime.sendNativeMessage(BRIDGE_HOST_NAME, request, (raw: unknown) => {
+      const lastError = chrome.runtime.lastError;
+      if (lastError) {
+        resolve({ response: null, error: lastError.message ?? 'unknown error' });
+        return;
+      }
+      resolve({ response: raw, error: null });
+    });
+  });
+}
+
+/**
+ * Before consent (or after "Stop reading and delete my data") the bridge only
+ * says the extension exists: no snapshots, no settings, and nothing from the
+ * reply is stored — the Mac's native readings are user data too. A `revoke`
+ * send also asks the Mac to drop what this browser bridged earlier.
+ */
+async function sendWithoutConsent(reason: BridgeSendReason): Promise<BridgeResponse | null> {
+  const request: BridgeRequest = {
+    schemaVersion: BRIDGE_SCHEMA_VERSION,
+    envelopeSentAt: toWireDate(Date.now()) ?? '',
+    extensionId: chrome.runtime.id,
+    snapshots: [],
+    ...(reason === 'revoke' ? { clearWebSnapshots: true } : {}),
+  };
+  const { response } = await sendNative(request);
+  return isOkResponse(response) ? response : null;
+}
+
+async function doSend(reason: BridgeSendReason): Promise<BridgeResponse | null> {
+  if (!(await hasStoredConsent())) return sendWithoutConsent(reason);
+
   // 1. Gather provider snapshots directly from chrome.storage.local (avoids
   //    pulling in webextension-polyfill — storage.ts owns those reads in prod,
   //    but bridge.ts must stay polyfill-free for test compatibility).
@@ -329,25 +372,20 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   };
 
   // 4. Send over NMH (callback → promise)
-  const response = await new Promise<BridgeResponse | null>((resolve) => {
-    chrome.runtime.sendNativeMessage(BRIDGE_HOST_NAME, request, (raw: unknown) => {
-      if (chrome.runtime.lastError) {
-        resolve(null);
-        return;
-      }
-      resolve(raw as BridgeResponse);
-    });
-  });
+  const { response, error: nativeError } = await sendNative(request);
+
+  // Consent may have been withdrawn while the Mac was answering: store nothing.
+  if (!(await hasStoredConsent())) return null;
 
   // 5. Load current bridge state for mutation
   const state = await loadBridgeState();
 
-  if (response === null) {
+  if (nativeError !== null) {
     // Error path — append status entry
-    const errMsg = 'sendNativeMessage failed: ' + (chrome.runtime.lastError?.message ?? 'unknown error');
+    const errMsg = 'sendNativeMessage failed: ' + nativeError;
     state.status = appendStatus(state.status, 'error', errMsg);
     // Only blank lastSuccessAt when the host is entirely absent
-    if (chrome.runtime.lastError?.message?.includes('host not found')) {
+    if (nativeError.includes('host not found')) {
       state.lastSuccessAt = null;
     }
     await saveBridgeState(state);
@@ -437,7 +475,8 @@ export function sendBridgeBatch(reason: BridgeSendReason): Promise<BridgeRespons
     });
     return inFlightPromise;
   }
-  followUpReason = reason;
+  // A pending revoke must not be replaced by a routine reason before it goes out.
+  if (followUpPromise === null || followUpReason !== 'revoke') followUpReason = reason;
   if (followUpPromise === null) {
     followUpPromise = inFlightPromise
       .catch(() => null)

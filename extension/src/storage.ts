@@ -4,6 +4,7 @@ import type { PerplexityCaps } from './perplexity';
 import { isProviderId, type ProviderId } from './types';
 import type { AuthState, BackoffState, CachedValue, ProviderUsageSnapshot } from './snapshot';
 import type { RenewalState } from './renewal';
+import { CONSENT_VERSION, isConsentGranted } from './consent-state';
 
 const KEYS = {
   selectedTab: 'selectedTab',
@@ -80,18 +81,25 @@ interface CachedOrgId {
 // ── Consent ────────────────────────────────────────────────────────
 //
 // Chrome Web Store User Data policy (Aug 2026): nothing may be read until the
-// user agrees to an in-extension disclosure. Every reader checks this first.
-// Bump CONSENT_VERSION whenever the disclosure's substance changes — users
-// who agreed to an older version are asked again.
+// user agrees to an in-extension disclosure. Every reader checks this first,
+// and every write of provider data re-checks it (see setProviderData), so a
+// read still in flight when the user withdraws can't put data back.
 
-// v2: added Suno (in-page read of suno.com's session cookie), Udio, and
-// user-pasted API keys for ElevenLabs / Leonardo. Neither shipped before v2.
-export const CONSENT_VERSION = 2;
+export { CONSENT_VERSION };
 
 export async function hasConsent(): Promise<boolean> {
   const result = await browser.storage.local.get(KEYS.consent);
-  const raw = result[KEYS.consent] as { version?: unknown } | undefined;
-  return typeof raw?.version === 'number' && raw.version >= CONSENT_VERSION;
+  return isConsentGranted(result[KEYS.consent]);
+}
+
+/**
+ * Writes provider data (usage, tokens, auth state, caches) only while consent
+ * stands. The check sits at the write because a fetch started before "Stop
+ * reading and delete my data" can finish after storage was cleared.
+ */
+export async function setProviderData(items: Record<string, unknown>): Promise<void> {
+  if (!(await hasConsent())) return;
+  await browser.storage.local.set(items);
 }
 
 export async function grantConsent(): Promise<void> {
@@ -148,7 +156,7 @@ export async function getCachedOrg(): Promise<CachedClaudeOrg | null> {
 
 export async function setCachedOrg(org: CachedClaudeOrg): Promise<void> {
   const cached: CachedOrgId = { value: org.id, plan: org.plan, expiresAt: Date.now() + ORG_ID_TTL_MS };
-  await browser.storage.local.set({ [KEYS.claudeOrgId]: cached });
+  await setProviderData({ [KEYS.claudeOrgId]: cached });
 }
 
 export async function clearCachedOrg(): Promise<void> {
@@ -165,7 +173,7 @@ export async function getClaudeSnapshot(): Promise<ProviderUsageSnapshot | null>
 }
 
 export async function setClaudeSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.claudeSnapshot]: snapshot });
+  await setProviderData({ [KEYS.claudeSnapshot]: snapshot });
 }
 
 // ── Claude auth state ───────────────────────────────────────
@@ -178,7 +186,7 @@ export async function getClaudeAuth(): Promise<AuthState> {
 }
 
 export async function setClaudeAuth(state: AuthState): Promise<void> {
-  await browser.storage.local.set({ [KEYS.claudeAuth]: state });
+  await setProviderData({ [KEYS.claudeAuth]: state });
 }
 
 // ── ChatGPT snapshot (derived from counter) ─────────────────
@@ -191,7 +199,7 @@ export async function getChatGPTSnapshot(): Promise<ProviderUsageSnapshot | null
 }
 
 export async function setChatGPTSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.chatgptSnapshot]: snapshot });
+  await setProviderData({ [KEYS.chatgptSnapshot]: snapshot });
 }
 
 /** Drop a stale estimate (e.g. the plan turned out to have no message cap). */
@@ -209,7 +217,7 @@ export async function getChatGPTEvents(): Promise<ChatGPTMessageEvent[]> {
 }
 
 export async function setChatGPTEvents(events: ChatGPTMessageEvent[]): Promise<void> {
-  await browser.storage.local.set({ [KEYS.chatgptEvents]: events });
+  await setProviderData({ [KEYS.chatgptEvents]: events });
 }
 
 // ── ChatGPT plan (auto-detected + manual override) ──────────
@@ -221,7 +229,7 @@ export async function getChatGPTPlanAuto(): Promise<ChatGPTPlan> {
 }
 
 export async function setChatGPTPlanAuto(plan: ChatGPTPlan): Promise<void> {
-  await browser.storage.local.set({ [KEYS.chatgptPlanAuto]: plan });
+  await setProviderData({ [KEYS.chatgptPlanAuto]: plan });
 }
 
 export async function getChatGPTPlanOverride(): Promise<ChatGPTPlan | null> {
@@ -264,7 +272,7 @@ export async function getElevenLabsFirebaseToken(): Promise<string | null> {
 }
 
 export async function setElevenLabsFirebaseToken(token: string): Promise<void> {
-  await browser.storage.local.set({ [KEYS.elevenLabsFirebaseToken]: token });
+  await setProviderData({ [KEYS.elevenLabsFirebaseToken]: token });
 }
 
 // ── Grok snapshot ───────────────────────────────────────────
@@ -277,7 +285,7 @@ export async function getGrokSnapshot(): Promise<ProviderUsageSnapshot | null> {
 }
 
 export async function setGrokSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.grokSnapshot]: snapshot });
+  await setProviderData({ [KEYS.grokSnapshot]: snapshot });
 }
 
 // ── Grok auth state ─────────────────────────────────────────
@@ -290,7 +298,7 @@ export async function getGrokAuth(): Promise<AuthState> {
 }
 
 export async function setGrokAuth(state: AuthState): Promise<void> {
-  await browser.storage.local.set({ [KEYS.grokAuth]: state });
+  await setProviderData({ [KEYS.grokAuth]: state });
 }
 
 // ── Perplexity snapshot ─────────────────────────────────────
@@ -303,7 +311,7 @@ export async function getPerplexitySnapshot(): Promise<ProviderUsageSnapshot | n
 }
 
 export async function setPerplexitySnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.perplexitySnapshot]: snapshot });
+  await setProviderData({ [KEYS.perplexitySnapshot]: snapshot });
 }
 
 // ── Perplexity auth state ───────────────────────────────────
@@ -316,7 +324,7 @@ export async function getPerplexityAuth(): Promise<AuthState> {
 }
 
 export async function setPerplexityAuth(state: AuthState): Promise<void> {
-  await browser.storage.local.set({ [KEYS.perplexityAuth]: state });
+  await setProviderData({ [KEYS.perplexityAuth]: state });
 }
 
 // ── Perplexity inferred caps (high-water-mark) ──────────────
@@ -335,7 +343,7 @@ export async function getPerplexityCaps(): Promise<PerplexityCaps> {
 }
 
 export async function setPerplexityCaps(caps: PerplexityCaps): Promise<void> {
-  await browser.storage.local.set({ [KEYS.perplexityCaps]: caps });
+  await setProviderData({ [KEYS.perplexityCaps]: caps });
 }
 
 // ── Plan caches (Perplexity settings, Grok subscriptions) ───
@@ -354,7 +362,7 @@ export async function setPlanCache<T>(provider: 'perplexity' | 'grok', value: Ca
   const result = await browser.storage.local.get(KEYS.planCache);
   const existing = result[KEYS.planCache];
   const all = existing && typeof existing === 'object' ? (existing as Record<string, unknown>) : {};
-  await browser.storage.local.set({ [KEYS.planCache]: { ...all, [provider]: value } });
+  await setProviderData({ [KEYS.planCache]: { ...all, [provider]: value } });
 }
 
 // ── Leonardo snapshot ───────────────────────────────────────
@@ -367,7 +375,7 @@ export async function getLeonardoSnapshot(): Promise<ProviderUsageSnapshot | nul
 }
 
 export async function setLeonardoSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.leonardoSnapshot]: snapshot });
+  await setProviderData({ [KEYS.leonardoSnapshot]: snapshot });
 }
 
 // ── Renewal tracking (learned cycle day; see renewal.ts) ────
@@ -387,7 +395,7 @@ export async function getRenewal(provider: RenewalProvider): Promise<RenewalStat
 }
 
 export async function setRenewal(provider: RenewalProvider, state: RenewalState): Promise<void> {
-  await browser.storage.local.set({ [RENEWAL_KEY[provider]]: state });
+  await setProviderData({ [RENEWAL_KEY[provider]]: state });
 }
 
 // ── Leonardo auth state ─────────────────────────────────────
@@ -400,7 +408,7 @@ export async function getLeonardoAuth(): Promise<AuthState> {
 }
 
 export async function setLeonardoAuth(state: AuthState): Promise<void> {
-  await browser.storage.local.set({ [KEYS.leonardoAuth]: state });
+  await setProviderData({ [KEYS.leonardoAuth]: state });
 }
 
 // ── Leonardo Cognito credentials (from content script) ──────
@@ -415,7 +423,7 @@ export async function getLeonardoCredentials(): Promise<{ idToken: string; userS
 }
 
 export async function setLeonardoCredentials(idToken: string, userSub: string): Promise<void> {
-  await browser.storage.local.set({
+  await setProviderData({
     [KEYS.leonardoIdToken]: idToken,
     [KEYS.leonardoUserSub]: userSub,
   });
@@ -498,7 +506,7 @@ export async function getSunoSnapshot(): Promise<ProviderUsageSnapshot | null> {
 }
 
 export async function setSunoSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.sunoSnapshot]: snapshot });
+  await setProviderData({ [KEYS.sunoSnapshot]: snapshot });
 }
 
 // ── Udio snapshot ───────────────────────────────────────────
@@ -511,7 +519,7 @@ export async function getUdioSnapshot(): Promise<ProviderUsageSnapshot | null> {
 }
 
 export async function setUdioSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.udioSnapshot]: snapshot });
+  await setProviderData({ [KEYS.udioSnapshot]: snapshot });
 }
 
 // ── Udio auth state ─────────────────────────────────────────
@@ -523,7 +531,7 @@ export async function getUdioAuth(): Promise<AuthState> {
 }
 
 export async function setUdioAuth(state: AuthState): Promise<void> {
-  await browser.storage.local.set({ [KEYS.udioAuth]: state });
+  await setProviderData({ [KEYS.udioAuth]: state });
 }
 
 // ── Rate-limit backoff (generalised per-provider) ──────────
@@ -555,7 +563,7 @@ async function setBackoffForKey(key: BackoffKey, state: BackoffState | null): Pr
   if (state === null) {
     await browser.storage.local.remove(key);
   } else {
-    await browser.storage.local.set({ [key]: state });
+    await setProviderData({ [key]: state });
   }
 }
 
@@ -587,7 +595,7 @@ export async function getMidjourneySnapshot(): Promise<ProviderUsageSnapshot | n
 }
 
 export async function setMidjourneySnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.midjourneySnapshot]: snapshot });
+  await setProviderData({ [KEYS.midjourneySnapshot]: snapshot });
 }
 
 // ── Midjourney auth state ───────────────────────────────────
@@ -600,7 +608,7 @@ export async function getMidjourneyAuth(): Promise<AuthState> {
 }
 
 export async function setMidjourneyAuth(state: AuthState): Promise<void> {
-  await browser.storage.local.set({ [KEYS.midjourneyAuth]: state });
+  await setProviderData({ [KEYS.midjourneyAuth]: state });
 }
 
 // ── Gemini consumer snapshot (web app, via content script) ──
@@ -613,7 +621,7 @@ export async function getGeminiConsumerSnapshot(): Promise<ProviderUsageSnapshot
 }
 
 export async function setGeminiConsumerSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.geminiConsumerSnapshot]: snapshot });
+  await setProviderData({ [KEYS.geminiConsumerSnapshot]: snapshot });
 }
 
 // ── ElevenLabs snapshot ─────────────────────────────────────
@@ -626,7 +634,7 @@ export async function getElevenLabsSnapshot(): Promise<ProviderUsageSnapshot | n
 }
 
 export async function setElevenLabsSnapshot(snapshot: ProviderUsageSnapshot): Promise<void> {
-  await browser.storage.local.set({ [KEYS.elevenLabsSnapshot]: snapshot });
+  await setProviderData({ [KEYS.elevenLabsSnapshot]: snapshot });
 }
 
 // ── ElevenLabs auth state ───────────────────────────────────
@@ -639,7 +647,7 @@ export async function getElevenLabsAuth(): Promise<AuthState> {
 }
 
 export async function setElevenLabsAuth(state: AuthState): Promise<void> {
-  await browser.storage.local.set({ [KEYS.elevenLabsAuth]: state });
+  await setProviderData({ [KEYS.elevenLabsAuth]: state });
 }
 
 // ── ElevenLabs rate-limit backoff ───────────────────────────

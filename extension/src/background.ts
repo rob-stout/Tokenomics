@@ -88,7 +88,9 @@ import {
   setUdioSnapshot,
   setLeonardoCredentials,
   hasConsent,
+  setProviderData,
 } from './storage';
+import { isConsentGranted } from './consent-state';
 import type { ProviderId } from './types';
 
 const CLAUDE_ALARM = 'claude-poll';
@@ -180,7 +182,15 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
-  if ('pinnedProvider' in changes) void updateBadge();
+  // "Stop reading and delete my data" clears storage: drop the badge and tell the
+  // Mac to forget what this browser bridged (older Mac apps ignore the request).
+  if ('consent' in changes && !isConsentGranted(changes['consent']?.newValue)) {
+    void clearBadge();
+    void sendBridgeBatch('revoke').catch(() => undefined);
+    return;
+  }
+  // Visibility also arrives from the Mac through the bridge.
+  if ('pinnedProvider' in changes || 'providerVisibility' in changes) void updateBadge();
   if ('chatgptPlanOverride' in changes || 'chatgptPlanAuto' in changes) {
     void recomputeChatGPTSnapshot();
   }
@@ -362,6 +372,9 @@ async function scheduleAlarms(): Promise<void> {
 // ── Claude poll ─────────────────────────────────────────────
 
 export async function pollClaude(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getBackoff();
   if (existing && Date.now() < existing.until && trigger !== 'manual') {
     console.log(`[tokenomics] skipping claude ${trigger} poll, backoff until`, new Date(existing.until));
@@ -404,6 +417,9 @@ function nextBackoff(prev: { nextDelayMs: number } | null) {
 // ── Midjourney poll ─────────────────────────────────────────
 
 export async function pollMidjourney(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getMidjourneyBackoff();
   if (existing && Date.now() < existing.until && trigger !== 'manual') {
     console.log(`[tokenomics] skipping midjourney ${trigger} poll, backoff until`, new Date(existing.until));
@@ -446,6 +462,9 @@ export async function pollMidjourney(trigger: 'install' | 'alarm' | 'manual'): P
  * elevenlabs.io).
  */
 export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getElevenLabsBackoff();
   if (existing && Date.now() < existing.until && trigger !== 'manual') {
     console.log(`[tokenomics] skipping elevenlabs ${trigger} poll, backoff until`, new Date(existing.until));
@@ -490,6 +509,9 @@ export async function pollElevenLabs(trigger: 'install' | 'alarm' | 'manual'): P
 // ── Grok poll ───────────────────────────────────────────────
 
 export async function pollGrok(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getGrokBackoff();
   if (existing && Date.now() < existing.until && trigger !== 'manual') {
     console.log(`[tokenomics] skipping grok ${trigger} poll, backoff until`, new Date(existing.until));
@@ -525,6 +547,9 @@ export async function pollGrok(trigger: 'install' | 'alarm' | 'manual'): Promise
 // ── Perplexity poll ─────────────────────────────────────────
 
 export async function pollPerplexity(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getPerplexityBackoff();
   if (existing && Date.now() < existing.until && trigger !== 'manual') {
     console.log(`[tokenomics] skipping perplexity ${trigger} poll, backoff until`, new Date(existing.until));
@@ -565,6 +590,9 @@ export async function pollPerplexity(trigger: 'install' | 'alarm' | 'manual'): P
 // ── Udio poll ───────────────────────────────────────────────
 
 export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getUdioBackoff();
   if (existing && Date.now() < existing.until && trigger !== 'manual') {
     console.log(`[tokenomics] skipping udio ${trigger} poll, backoff until`, new Date(existing.until));
@@ -574,7 +602,7 @@ export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise
   try {
     const stored = await browser.storage.local.get('udioPool');
     const { snapshot, pool } = await fetchUdioUsage((stored.udioPool as MonthlyPool | undefined) ?? null);
-    await browser.storage.local.set({ udioPool: pool });
+    await setProviderData({ udioPool: pool });
     await setUdioSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setUdioAuth('authenticated');
@@ -608,6 +636,9 @@ export async function pollUdio(trigger: 'install' | 'alarm' | 'manual'): Promise
  * the poll is skipped.
  */
 export async function pollLeonardo(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   const existing = await getLeonardoBackoff();
   if (existing && Date.now() < existing.until && trigger !== 'manual') {
     console.log(`[tokenomics] skipping leonardo ${trigger} poll, backoff until`, new Date(existing.until));
@@ -696,13 +727,16 @@ async function recordChatGPTMessage(model: string | null, ts: number): Promise<v
 }
 
 export async function recomputeChatGPTSnapshot(): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   // Exact first: chat limits (conversation/init) + Codex allowance (/wham/usage)
   // via the web session token.
   const stored = await browser.storage.local.get('chatgptCaps');
   const prior = (stored.chatgptCaps as ChatGPTCaps | undefined) ?? {};
   const exactReading = await fetchExactChatGPTReading(prior);
   if (exactReading) {
-    await browser.storage.local.set({ chatgptCaps: exactReading.caps });
+    await setProviderData({ chatgptCaps: exactReading.caps });
     const exact = exactReading.snapshot;
     await setChatGPTSnapshot(exact);
     scheduleBridgeSend('snapshot');
@@ -732,6 +766,9 @@ export async function recomputeChatGPTSnapshot(): Promise<void> {
 }
 
 async function redetectChatGPTPlan(trigger: 'install' | 'alarm' | 'manual'): Promise<void> {
+  // Re-checked here, at the fetch, not only by callers: every path (alarm, site
+  // activity, Mac command, plan change) must stop reading once consent is gone.
+  if (!(await hasConsent())) return;
   try {
     const plan = await detectChatGPTPlan();
     await setChatGPTPlanAuto(plan);
@@ -745,6 +782,10 @@ async function redetectChatGPTPlan(trigger: 'install' | 'alarm' | 'manual'): Pro
 // ── Toolbar badge ───────────────────────────────────────────
 
 async function updateBadge(): Promise<void> {
+  if (!(await hasConsent())) {
+    await clearBadge();
+    return;
+  }
   const [pinned, claude, chatgpt, midjourney, geminiConsumer, elevenlabs, grok, perplexity, leonardo, suno, udio] =
     await Promise.all([
       getPinnedProvider(),

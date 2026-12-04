@@ -807,3 +807,67 @@ test('M3-3: visibility saved during an in-flight send survives the reply', async
   assert.equal(stored.providerVisibility.midjourney.enabled, false);
   assert.equal(stored.providerVisibility.claude.enabled, true, "the Mac's entry is merged in");
 });
+
+// ── D8 / CD2-2: nothing is sent or stored without consent ──
+
+async function allStored(): Promise<Record<string, unknown>> {
+  return new Promise((r) => chrome.storage.local.get(null, r));
+}
+
+test('D8: without consent the heartbeat sends no data and stores nothing from the reply', async () => {
+  let sent: any = null;
+  mock = installMockChrome({
+    consent: false,
+    nativeMessageResponse: makeNativeResponse({
+      nativeSnapshots: [makeNativeSnapshot('codex', '2026-12-04T10:00:00Z')],
+      settings: { providerVisibility: { grok: { enabled: false, lastChangedAt: '2026-12-04T10:00:00Z' } }, providerOrder: { order: ['udio'], lastChangedAt: '2026-12-04T10:00:00Z' } },
+      commands: [{ kind: 'refreshWebProviders', issuedAt: '2026-12-04T10:00:00Z' }],
+    }),
+  });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+  let runs = 0;
+  registerRefreshWebProvidersHandler(() => { runs += 1; });
+  // A snapshot left behind must not be sent either.
+  await new Promise<void>((r) => chrome.storage.local.set({ grokSnapshot: { ...baseSnap, provider: 'grok' } }, r));
+
+  await sendBridgeBatch('heartbeat');
+
+  assert.ok(sent, 'the consent-less ping still tells the Mac the extension exists');
+  assert.deepEqual(sent.snapshots, []);
+  assert.equal(sent.settings, undefined);
+  assert.equal(sent.clearWebSnapshots, undefined, 'only a revoke asks the Mac to forget');
+  assert.deepEqual(Object.keys(await allStored()), ['grokSnapshot'], 'nothing from the reply is stored');
+  assert.equal(runs, 0);
+});
+
+test('CD2-2: a revoke send asks the Mac to forget this browser\'s web readings', async () => {
+  let sent: any = null;
+  mock = installMockChrome({ consent: false, nativeMessageResponse: makeNativeResponse() });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+
+  await sendBridgeBatch('revoke');
+
+  assert.equal(sent.clearWebSnapshots, true);
+  assert.deepEqual(sent.snapshots, []);
+  assert.deepEqual(await allStored(), {});
+});
+
+test('D8: consent withdrawn while the Mac is answering → the reply is not stored', async () => {
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, _msg, cb) => {
+    // "Stop reading and delete my data" lands mid-exchange.
+    (chrome.storage.local as any).set({ consent: undefined }, () =>
+      cb(makeNativeResponse({ nativeSnapshots: [makeNativeSnapshot('codex', '2026-12-04T10:00:00Z')] })));
+  };
+  (globalThis as any).chrome = mock;
+
+  await sendBridgeBatch('heartbeat');
+
+  const stored = await allStored();
+  assert.equal(stored['nativeSnapshots'], undefined);
+  assert.equal(stored['bridgeState'], undefined);
+});

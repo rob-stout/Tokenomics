@@ -59,6 +59,12 @@ export interface BridgeRequest {
   snapshots: BridgeSnapshot[];
   settings?: BridgeSettings;
   requestedActions?: { refreshNativeProviders?: boolean };
+  /**
+   * Sent once when the user chooses "Stop reading and delete my data": asks the
+   * Mac to forget the web readings this browser bridged. Optional; Mac apps that
+   * don't know it ignore it (their copy then ages out on its own).
+   */
+  clearWebSnapshots?: boolean;
 }
 
 export interface BridgeResponse {

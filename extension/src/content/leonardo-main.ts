@@ -17,6 +17,8 @@
  *   - ALL extension logic is inside try/catch and must NEVER alter, block,
  *     delay, or surface anything to the page's requests.
  *
+ * Nothing is posted until leonardo-watch.ts says the user agreed (GO, see
+ * consent-gate.ts); the hook only remembers the page's own values in memory.
  * When both idToken and userSub are captured (and at least one changed since
  * last post), results are forwarded to leonardo-watch.ts via window.postMessage.
  * The service worker does the periodic polling — no timer loop is needed here.
@@ -26,9 +28,7 @@
  * window.postMessage({ tag: LEO_TAG, kind: 'LEONARDO_TOKEN', ... }, '*').
  */
 
-// Make this file a TypeScript module so top-level const declarations don't
-// collide with other MAIN-world scripts (gemini-main.ts) in tsc's global scope.
-export {};
+import { createConsentGate, gateSignal } from './consent-gate';
 
 // --- constants shared with leonardo-watch.ts (must match exactly) ---
 const LEO_TAG = '__tokenomics_leonardo_msg__';
@@ -161,9 +161,26 @@ if (!w[GUARD_KEY]) {
     return null;
   }
 
+  // ── Consent gate ──────────────────────────────────────────────────────────
+  const gate = createConsentGate();
+  window.addEventListener('message', (event: MessageEvent) => {
+    if (event.source !== window) return;
+    const signal = gateSignal(event.data, LEO_TAG);
+    if (signal === 'STOP') {
+      gate.apply(signal);
+      // Post again after a later GO: storage was cleared, so the SW has nothing.
+      lastPostedIdToken = '';
+      lastPostedUserSub = '';
+    } else if (signal === 'GO' && gate.apply(signal)) {
+      maybePost();
+    }
+  });
+  window.postMessage({ tag: LEO_TAG, kind: 'READY' }, '*');
+
   // ── Posting helper ────────────────────────────────────────────────────────
 
   function maybePost(): void {
+    if (!gate.allowed) return;
     if (!cachedIdToken || !cachedUserSub) return;
     if (cachedIdToken === lastPostedIdToken && cachedUserSub === lastPostedUserSub) return;
     lastPostedIdToken = cachedIdToken;
