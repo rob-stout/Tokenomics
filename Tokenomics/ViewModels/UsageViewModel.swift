@@ -263,16 +263,8 @@ final class UsageViewModel {
     /// Usage state for menu bar icon rendering
     var menuBarState: UsageState {
         if visibleProviders.isEmpty {
-            // Check if any provider has a token
-            let hasAnyAuth = providerStates.values.contains { state in
-                switch state.connection {
-                case .connected, .authExpired, .needsKeychainAccess:
-                    return true
-                default:
-                    return false
-                }
-            }
-            return hasAnyAuth ? .error : .unauthenticated
+            return Self.anyUnhiddenProviderHasAuth(providerStates, hidden: hiddenProviders)
+                ? .error : .unauthenticated
         }
 
         // Use the worst (highest) utilization across connected providers
@@ -285,6 +277,24 @@ final class UsageViewModel {
             return .loading
         }
         return UsageState(utilization: worstUsage.shortWindow.utilization)
+    }
+
+    /// Whether a provider the user hasn't hidden has credentials. Hiding every
+    /// provider is a choice (pausing tracking), so it gets the empty rings, not
+    /// the red error triangle.
+    nonisolated static func anyUnhiddenProviderHasAuth(
+        _ states: [ProviderId: ProviderState],
+        hidden: Set<ProviderId>
+    ) -> Bool {
+        states.contains { id, state in
+            guard !hidden.contains(id) else { return false }
+            switch state.connection {
+            case .connected, .authExpired, .needsKeychainAccess:
+                return true
+            default:
+                return false
+            }
+        }
     }
 
     private func needsReauthorization(_ connection: ProviderConnectionState?) -> Bool {
@@ -316,10 +326,17 @@ final class UsageViewModel {
 
     /// Tooltip text for the menu bar — shows both windows per provider when available
     var menuBarTooltip: String {
-        let parts = visibleProviders.compactMap { id -> String? in
-            guard let usage = providerStates[id]?.usage else { return nil }
+        Self.menuBarTooltip(for: visibleProviders.compactMap { id in
+            providerStates[id]?.usage.map { (id, $0) }
+        })
+    }
+
+    /// Also the menu bar item's VoiceOver label, so each window is named by its
+    /// own label (Copilot's are Chat / Completions, not "5hr" / "7day").
+    nonisolated static func menuBarTooltip(for usages: [(ProviderId, ProviderUsageSnapshot)]) -> String {
+        let parts = usages.map { id, usage -> String in
             if let longWindow = usage.longWindow {
-                return "\(id.displayName): 5hr \(Int(usage.shortWindow.utilization))% | 7day \(Int(longWindow.utilization))%"
+                return "\(id.displayName): \(usage.shortWindow.label) \(Int(usage.shortWindow.utilization))% | \(longWindow.label) \(Int(longWindow.utilization))%"
             } else {
                 return "\(id.displayName): \(Int(usage.shortWindow.utilization))%"
             }
@@ -706,14 +723,44 @@ final class UsageViewModel {
         providerOrder = order
     }
 
+    /// `toIndex` is a position among the visible tabs (what the tab bar sees),
+    /// not in `orderedProviders`, which also holds hidden and unconnected ids.
     func moveProvider(_ provider: ProviderId, toIndex: Int) {
-        var order = orderedProviders
-        guard let fromIndex = order.firstIndex(of: provider),
-              fromIndex != toIndex,
-              order.indices.contains(toIndex) else { return }
-        let item = order.remove(at: fromIndex)
-        order.insert(item, at: toIndex)
-        providerOrder = order
+        guard let newOrder = Self.reorderedProviderOrder(
+            moving: provider,
+            toVisibleIndex: toIndex,
+            visible: visibleProviders,
+            order: orderedProviders
+        ) else { return }
+        providerOrder = newOrder
+    }
+
+    /// Pure helper for `moveProvider`: moves `provider` so that, among the
+    /// visible ids, it lands at `toIndex`. It goes just before the visible tab
+    /// it's dropped on when moving left, just after it when moving right, so the
+    /// ids in between (hidden ones included) keep their places. Nil for no-ops.
+    static func reorderedProviderOrder(
+        moving provider: ProviderId,
+        toVisibleIndex toIndex: Int,
+        visible: [ProviderId],
+        order: [ProviderId]
+    ) -> [ProviderId]? {
+        guard let fromVisible = visible.firstIndex(of: provider),
+              fromVisible != toIndex,
+              visible.indices.contains(toIndex) else { return nil }
+        let target = visible[toIndex]
+        var newOrder = order
+        guard let fromIndex = newOrder.firstIndex(of: provider) else { return nil }
+        newOrder.remove(at: fromIndex)
+        guard let targetIndex = newOrder.firstIndex(of: target) else { return nil }
+        newOrder.insert(provider, at: toIndex > fromVisible ? targetIndex + 1 : targetIndex)
+        return newOrder
+    }
+
+    /// Group by Company was switched: rewrite the widget file, which carries the
+    /// layout flag. A full refresh here used to poll every provider just to redraw.
+    func groupingDidChange() {
+        pushToWidgets()
     }
 
     /// Reorders brand tabs (brand-aggregation popover) by moving a brand's whole

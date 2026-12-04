@@ -200,6 +200,12 @@ struct BrandTabView: View {
         )
         // Native tooltip when icon-only and not selected
         .help(useIconOnly && !isSelected ? brand.displayName : "")
+        // VoiceOver: one named, selectable button per tab, also when icon-only
+        // (`.help` doesn't supply a label, and a tap gesture isn't a press action).
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(brand.displayName)
+        .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+        .accessibilityAction { selection = brand }
         // Tap selects; Cmd+drag reorders — same model as the menu bar items.
         .simultaneousGesture(TapGesture().onEnded {
             selection = brand

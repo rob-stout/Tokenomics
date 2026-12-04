@@ -9,16 +9,22 @@ import os
 /// meaningfully overridden in the test process.
 protocol NotificationCenterProtocol: Sendable {
     func add(_ request: UNNotificationRequest) async throws
-    func notificationSettings() async -> UNNotificationSettings
+    /// The status alone rather than `UNNotificationSettings`, which has no
+    /// public initializer, so a test fake can report "authorized".
+    func authorizationStatus() async -> UNAuthorizationStatus
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool
 }
 
-extension UNUserNotificationCenter: NotificationCenterProtocol {}
+extension UNUserNotificationCenter: NotificationCenterProtocol {
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        await notificationSettings().authorizationStatus
+    }
+}
 
 // MARK: - Alert State
 
 /// Per-(provider, window) state machine for hysteresis
-private enum AlertState {
+private enum AlertState: String, Codable {
     /// Watching for threshold crossing upward
     case idle
     /// Notification already sent; waiting for utilization to drop below (threshold - 10%) before re-arming
@@ -81,8 +87,17 @@ final class NotificationService: ObservableObject {
 
     // MARK: - Private State
 
-    /// Keyed by "<providerId>_<windowKey>" to track state per combination
-    private var alertStates: [String: AlertState] = [:]
+    /// Keyed by "<providerId>_<windowKey>" to track state per combination.
+    /// Persisted: kept in memory only, every relaunch (login, Sparkle update,
+    /// quit and reopen) started from idle and re-sent the same alert while
+    /// usage stayed above the threshold.
+    private var alertStates: [String: PersistedAlert] {
+        didSet { Self.saveAlertStates(alertStates) }
+    }
+
+    /// In-flight deliveries, so tests can wait for them before asserting.
+    /// Each removes itself when done.
+    private var deliveries: [UUID: Task<Void, Never>] = [:]
 
     /// Whether we've already received notification permission (or attempted to)
     private var permissionStatus: UNAuthorizationStatus = .notDetermined
@@ -102,6 +117,7 @@ final class NotificationService: ObservableObject {
     init(notificationCenter: (any NotificationCenterProtocol)? = nil) {
         self.notificationCenter = notificationCenter ?? UNUserNotificationCenter.current()
         deliversNotifications = notificationCenter != nil || !RuntimeEnvironment.isRunningTests
+        alertStates = Self.loadAlertStates()
         guard deliversNotifications else { return }
         Task { await refreshPermissionStatus() }
     }
@@ -218,15 +234,19 @@ final class NotificationService: ObservableObject {
         defaults.set(Array(exhausted), forKey: Self.exhaustedWindowsKey)
 
         guard let resetWindow, !windows.contains(where: { $0.1.utilization >= threshold }) else { return }
+        // Exhaustion is tracked either way so switching alerts back on later
+        // still works, but a user who muted this provider gets neither the
+        // banner nor the popover's celebration screen.
+        guard config.isEnabled else { return }
         logger.info("Reset after exhaustion for \(providerId.rawValue) — celebrating")
         var pending = defaults.dictionary(forKey: Self.pendingCelebrationKey) as? [String: String] ?? [:]
         pending[providerId.rawValue] = resetWindow.label
         defaults.set(pending, forKey: Self.pendingCelebrationKey)
-        if config.isEnabled { fireResetNotification(providerId: providerId, window: resetWindow) }
+        fireResetNotification(providerId: providerId, window: resetWindow)
     }
 
     private func fireResetNotification(providerId: ProviderId, window: WindowUsage) {
-        Task {
+        deliver { [self] in
             guard await ensurePermission() else { return }
             let content = UNMutableNotificationContent()
             content.title = "\(providerId.poolLabel) \(window.label) is ready again"
@@ -253,7 +273,10 @@ final class NotificationService: ObservableObject {
         config: SettingsService.NotificationConfig
     ) {
         let stateKey = "\(providerId.rawValue)_\(windowKey)"
-        let currentState = alertStates[stateKey] ?? .idle
+        let currentState = Self.carriedState(alertStates[stateKey], for: window, now: Date())
+        if alertStates[stateKey]?.state != currentState || alertStates[stateKey]?.resetsAt != window.resetsAt {
+            alertStates[stateKey] = PersistedAlert(state: currentState, resetsAt: window.resetsAt)
+        }
         let utilization = window.utilization
         let threshold = Double(config.threshold)
         let hysteresisFloor = threshold - 10.0
@@ -262,7 +285,8 @@ final class NotificationService: ObservableObject {
         case .idle:
             if utilization >= threshold {
                 // A threshold of 100 lands straight on the limit — one alert, not two.
-                alertStates[stateKey] = utilization >= 100 ? .limitHit : .alerted
+                alertStates[stateKey] = PersistedAlert(state: utilization >= 100 ? .limitHit : .alerted,
+                                                       resetsAt: window.resetsAt)
                 logger.debug("Threshold crossed for \(providerId.rawValue)/\(windowKey): \(utilization)% >= \(threshold)%")
                 fireNotification(
                     providerId: providerId,
@@ -275,7 +299,7 @@ final class NotificationService: ObservableObject {
         case .alerted:
             if utilization >= 100 {
                 // Already warned; now say why requests stopped.
-                alertStates[stateKey] = .limitHit
+                alertStates[stateKey] = PersistedAlert(state: .limitHit, resetsAt: window.resetsAt)
                 fireNotification(
                     providerId: providerId,
                     window: window,
@@ -284,14 +308,14 @@ final class NotificationService: ObservableObject {
                 )
             } else if utilization < hysteresisFloor {
                 // Usage has dropped enough — re-arm for the next crossing
-                alertStates[stateKey] = .idle
+                alertStates[stateKey] = PersistedAlert(state: .idle, resetsAt: window.resetsAt)
                 logger.debug("Re-armed \(providerId.rawValue)/\(windowKey): \(utilization)% < \(hysteresisFloor)%")
             }
 
         case .limitHit:
             if utilization < hysteresisFloor {
                 // Usage has dropped enough — re-arm for the next crossing
-                alertStates[stateKey] = .idle
+                alertStates[stateKey] = PersistedAlert(state: .idle, resetsAt: window.resetsAt)
                 logger.debug("Re-armed \(providerId.rawValue)/\(windowKey): \(utilization)% < \(hysteresisFloor)%")
             }
         }
@@ -334,7 +358,7 @@ final class NotificationService: ObservableObject {
         windowKey: String,
         utilization: Double
     ) {
-        Task {
+        deliver { [self] in
             // Request permission lazily — only when we actually need to fire
             guard await ensurePermission() else {
                 logger.info("Notification skipped — permission not granted for \(providerId.rawValue)")
@@ -394,7 +418,64 @@ final class NotificationService: ObservableObject {
     }
 
     private func refreshPermissionStatus() async {
-        let settings = await notificationCenter.notificationSettings()
-        permissionStatus = settings.authorizationStatus
+        permissionStatus = await notificationCenter.authorizationStatus()
+    }
+
+    private func deliver(_ work: @escaping @MainActor () async -> Void) {
+        let id = UUID()
+        // Main-actor task: it can't start (or finish) before this assignment.
+        deliveries[id] = Task { [weak self] in
+            await work()
+            self?.deliveries[id] = nil
+        }
+    }
+
+    /// Waits for every notification started so far. Tests call this before
+    /// counting what reached the (fake) center.
+    func waitForDeliveries() async {
+        for task in Array(deliveries.values) { await task.value }
+    }
+
+    // MARK: - Persisted alert state
+
+    /// One window's alert state plus the reset time it was recorded against.
+    private struct PersistedAlert: Codable, Equatable {
+        let state: AlertState
+        let resetsAt: Date
+    }
+
+    nonisolated static let alertStatesKey = "notificationAlertStates"
+
+    /// The state to continue from. A stored alert belongs to the window it was
+    /// sent for: once that window's reset time has passed and the provider
+    /// reports a later one, it's a new window and starts idle. Both conditions
+    /// are needed: rolling windows nudge `resetsAt` forward on every poll, and
+    /// some sources keep reporting a reset time that has already passed until
+    /// a new session starts, which alone would re-fire on every poll.
+    private static func carriedState(_ stored: PersistedAlert?, for window: WindowUsage, now: Date) -> AlertState {
+        guard let stored else { return .idle }
+        if stored.resetsAt <= now && window.resetsAt > stored.resetsAt { return .idle }
+        return stored.state
+    }
+
+    private static func loadAlertStates() -> [String: PersistedAlert] {
+        guard let data = AppDefaults.store.data(forKey: alertStatesKey) else { return [:] }
+        do {
+            return try JSONDecoder().decode([String: PersistedAlert].self, from: data)
+        } catch {
+            // Unreadable state only risks one repeated alert; start clean.
+            Logger(subsystem: "com.robstout.tokenomics", category: "NotificationService")
+                .error("Discarding unreadable alert states: \(error)")
+            return [:]
+        }
+    }
+
+    private static func saveAlertStates(_ states: [String: PersistedAlert]) {
+        do {
+            AppDefaults.store.set(try JSONEncoder().encode(states), forKey: alertStatesKey)
+        } catch {
+            Logger(subsystem: "com.robstout.tokenomics", category: "NotificationService")
+                .error("Couldn't save alert states: \(error)")
+        }
     }
 }

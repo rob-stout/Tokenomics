@@ -370,23 +370,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func handleGetURL(_ event: NSAppleEventDescriptor, withReplyEvent reply: NSAppleEventDescriptor) {
         guard let urlString = event.paramDescriptor(forKeyword: keyDirectObject)?.stringValue,
               let url = URL(string: urlString),
-              url.scheme == "tokenomics" else { return }
+              let route = DeepLinkRoute(url: url) else { return }
 
-        switch url.host {
-        case "share":
+        switch route {
+        case .share:
             showShareSheet()
-        case "open":
+        case .openPopover:
+            // An accessory app has no window to bring forward, so activating
+            // alone showed nothing. Open the popover after a beat, as
+            // ShowUsageIntent does, so the widget host has let go of focus.
             NSApp.activate(ignoringOtherApps: true)
-        case "refresh":
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                StatusItemPresenter.open()
+            }
+        case .refresh:
             // Widget refresh button. On a cold launch this lands before or
             // just after the startup poll — either way the data is fresh.
             // Hold widget reloads past the ↻ turn (600ms) so it isn't cut short.
             // The turn starts only once WidgetKit redraws after the tap, which can
             // trail this link by a few hundred ms — hence the margin.
             WidgetReloadGate.hold(for: 1.2)
-            NotificationCenter.default.post(name: .tokenomicsBridgeRefreshRequested, object: nil)
-        default:
-            break
+            RefreshThrottle.requestRefresh()
         }
     }
 
@@ -396,7 +400,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let items: [Any] = [shareText, shareURL]
 
         let picker = NSSharingServicePicker(items: items)
-        if let window = NSApp.windows.first(where: { $0.isVisible }) {
+        // An accessory app that isn't active may not show the picker at all.
+        NSApp.activate(ignoringOtherApps: true)
+        // Prefer the main menu bar item: the first visible window can be a
+        // status-bar replica on another display.
+        if let button = StatusItemPresenter.button {
+            picker.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        } else if let window = NSApp.windows.first(where: { $0.isVisible }) {
             let view = window.contentView ?? window.contentViewController?.view ?? NSView()
             picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
         }
@@ -436,6 +446,7 @@ struct MenuBarLabel: View {
         .help(viewModel.menuBarTooltip)
         .onAppear {
             UninstallWindowOpener.openWindow = openWindow
+            RefreshThrottle.isRefreshInProgress = { viewModel.isLoading } // app-lifetime view model
             // First-launch users go through the guided flow before polling so
             // the keychain / cross-app TCC prompts come from a known UI moment
             // (PermissionsStep) instead of firing blind on app launch.

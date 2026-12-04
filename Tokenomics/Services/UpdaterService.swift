@@ -162,8 +162,11 @@ final class UpdaterService: NSObject, SPUUpdaterDelegate, @preconcurrency SPUSta
     }
 
     func standardUserDriverWillFinishUpdateSession() {
-        // Return to menu-bar-only mode after the update dialog closes
-        NSApp.setActivationPolicy(.accessory)
+        // Return to menu-bar-only mode after the update dialog closes, unless
+        // onboarding or uninstall is still open: dropping to .accessory would
+        // take away its Dock icon. Sparkle closes its own windows right after
+        // this call, and the policy check waits a turn, so they don't count.
+        AccessoryPolicy.restoreIfNoWindowsRemain()
     }
 
     // MARK: - SPUUpdaterDelegate

@@ -29,10 +29,23 @@ struct ConfettiView: View {
         .accessibilityHidden(true)
         .task {
             // Stop the frame clock once everything has landed or left.
-            while !simulation.isFinished {
-                try? await Task.sleep(for: .milliseconds(250))
-            }
+            await Self.waitUntilFinished(simulation)
             isFinished = true
+        }
+    }
+
+    /// Returns once the simulation finishes or the calling task is cancelled.
+    /// Only the TimelineView advances the simulation, so once the view goes
+    /// away nothing will ever finish it; a cancelled `Task.sleep` throws at
+    /// once, and swallowing that error would spin a core until quit.
+    static func waitUntilFinished(_ simulation: ConfettiSimulation,
+                                  pollInterval: Duration = .milliseconds(250)) async {
+        while !simulation.isFinished {
+            do {
+                try await Task.sleep(for: pollInterval)
+            } catch {
+                return
+            }
         }
     }
 

@@ -98,6 +98,12 @@ struct ProviderTabView: View {
                 }
             )
             .help(useIconOnly && !isSelected ? provider.tabLabel : "")
+            // VoiceOver: one named, selectable button per tab, also when icon-only
+            // (`.help` doesn't supply a label, and a tap gesture isn't a press action).
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(provider.tabLabel)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { selection = provider }
             .simultaneousGesture(TapGesture().onEnded {
                 selection = provider
             })
