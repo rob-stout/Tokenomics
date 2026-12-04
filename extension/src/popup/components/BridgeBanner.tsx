@@ -13,6 +13,7 @@ interface Props {
  *   app. Not a warning — the extension works on its own. Shown only once
  *   storage has been loaded (bridgeState !== null).
  * - The Mac app answered but refused the sync: a caution saying so.
+ * - The host answered but the menu-bar app isn't running: a caution saying so.
  * - Recent success: "Mac app connected" in a subtle footer chip.
  * - Recent success but with error entries: small warning indicator instead.
  */
@@ -45,6 +46,14 @@ export function BridgeBanner({ bridgeState }: Props) {
         <span class="bridge-banner__text">
           Can’t sync with the Mac app. Updating Tokenomics on your Mac may fix it.
         </span>
+      </div>
+    );
+  }
+
+  if (kind === 'macNotRunning') {
+    return (
+      <div class="bridge-banner bridge-banner--caution" role="status">
+        <span class="bridge-banner__text">Mac app isn’t running. Open Tokenomics on your Mac to sync.</span>
       </div>
     );
   }

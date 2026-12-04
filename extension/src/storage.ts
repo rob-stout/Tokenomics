@@ -4,6 +4,7 @@ import type { PerplexityCaps } from './perplexity';
 import { isProviderId, type ProviderId } from './types';
 import type { AuthState, BackoffState, CachedValue, ProviderUsageSnapshot } from './snapshot';
 import type { RenewalState } from './renewal';
+import type { ExtensionMessage } from './messages';
 import { CONSENT_VERSION, isConsentGranted } from './consent-state';
 
 const KEYS = {
@@ -114,6 +115,10 @@ export async function grantConsent(): Promise<void> {
 
 /** Withdraws consent and deletes everything the extension has stored. */
 export async function revokeConsentAndClear(): Promise<void> {
+  // First (while our data still exists) the service worker asks the Mac to drop
+  // the readings this browser bridged; then everything local goes.
+  const notice: ExtensionMessage = { kind: 'REVOKE_CONSENT' };
+  await browser.runtime.sendMessage(notice).catch(() => undefined);
   await browser.storage.local.clear();
 }
 

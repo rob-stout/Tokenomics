@@ -8,7 +8,7 @@
  *   bridgeStatus             — BridgeStatusEntry[] ring buffer, cap 50 (convenience alias for
  *                              bridgeState.status; kept flat so the options page can read it cheaply)
  *   nativeSnapshots          — Record<string, BridgeSnapshot> — Mac-side provider snapshots,
- *                              keyed by provider id, last-capturedAt-wins.
+ *                              keyed by provider id; replaced by each ok reply's complete set.
  *   pendingRequestedActions  — Partial<{ refreshNativeProviders: boolean }> — written by the popup
  *                              or options page when the user requests a native refresh; cleared here
  *                              after being included in the next outbound envelope.
@@ -92,10 +92,14 @@ export interface BridgeState {
    * Optional: states stored by older builds don't have it.
    */
   lastHostError?: { at: number; message: string } | null;
+  /**
+   * From the last ok reply: false = the host answered but the menu-bar app isn't
+   * running, so native readings aren't live. null/absent = the host didn't say.
+   */
+  macAppRunning?: boolean | null;
 }
 
-/** `revoke`: consent was just withdrawn — tell the Mac to forget this browser's readings. */
-export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping' | 'revoke';
+export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping';
 
 // ── Internal state ───────────────────────────────────────────────
 
@@ -253,15 +257,17 @@ function mergeVisibility(
 }
 
 /**
- * Merges incoming nativeSnapshots into the existing map. Per provider,
- * the entry with the later capturedAt wins.
+ * The Mac's reply is the complete set of native snapshots: a provider missing
+ * from it was disconnected on the Mac (or the Mac app isn't running), so it is
+ * dropped rather than kept forever. Within one reply the later capturedAt wins.
+ * Returns null when the reply has no nativeSnapshots field at all, which says
+ * nothing about the Mac's providers, so the stored map is kept.
  */
-function mergeNativeSnapshots(
-  existing: Record<string, BridgeSnapshot>,
-  incoming: BridgeSnapshot[],
-): Record<string, BridgeSnapshot> {
-  const merged: Record<string, BridgeSnapshot> = { ...existing };
-  for (const snap of incoming) {
+function nativeSnapshotsFromReply(incoming: unknown): Record<string, BridgeSnapshot> | null {
+  if (!Array.isArray(incoming)) return null;
+  const merged: Record<string, BridgeSnapshot> = {};
+  for (const snap of incoming as BridgeSnapshot[]) {
+    if (!snap || typeof snap.provider !== 'string') continue;
     const current = merged[snap.provider];
     if (!current || stampMs(snap.capturedAt) > stampMs(current.capturedAt)) {
       merged[snap.provider] = snap;
@@ -311,23 +317,23 @@ function sendNative(request: BridgeRequest): Promise<{ response: unknown; error:
 /**
  * Before consent (or after "Stop reading and delete my data") the bridge only
  * says the extension exists: no snapshots, no settings, and nothing from the
- * reply is stored — the Mac's native readings are user data too. A `revoke`
- * send also asks the Mac to drop what this browser bridged earlier.
+ * reply is stored — the Mac's native readings are user data too. With
+ * `clearWebSnapshots` it also asks the Mac to drop what this browser bridged.
  */
-async function sendWithoutConsent(reason: BridgeSendReason): Promise<BridgeResponse | null> {
+async function sendWithoutConsent(clearWebSnapshots = false): Promise<BridgeResponse | null> {
   const request: BridgeRequest = {
     schemaVersion: BRIDGE_SCHEMA_VERSION,
     envelopeSentAt: toWireDate(Date.now()) ?? '',
     extensionId: chrome.runtime.id,
     snapshots: [],
-    ...(reason === 'revoke' ? { clearWebSnapshots: true } : {}),
+    ...(clearWebSnapshots ? { clearWebSnapshots: true } : {}),
   };
   const { response } = await sendNative(request);
   return isOkResponse(response) ? response : null;
 }
 
-async function doSend(reason: BridgeSendReason): Promise<BridgeResponse | null> {
-  if (!(await hasStoredConsent())) return sendWithoutConsent(reason);
+async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null> {
+  if (!(await hasStoredConsent())) return sendWithoutConsent();
 
   // 1. Gather provider snapshots directly from chrome.storage.local (avoids
   //    pulling in webextension-polyfill — storage.ts owns those reads in prod,
@@ -350,11 +356,10 @@ async function doSend(reason: BridgeSendReason): Promise<BridgeResponse | null> 
   }
 
   // 2. Gather settings and pending actions from storage
-  const stored = await storageGet(['providerVisibility', 'providerOrder', 'pendingRequestedActions', 'nativeSnapshots']);
+  const stored = await storageGet(['providerVisibility', 'providerOrder', 'pendingRequestedActions']);
   const providerOrder = stored['providerOrder'] as ProviderOrderSetting | undefined;
   const providerVisibility = (stored['providerVisibility'] as Record<string, ProviderVisibilitySetting>) ?? {};
   const requestedActions = (stored['pendingRequestedActions'] as Record<string, boolean>) ?? {};
-  const existingNativeSnapshots = (stored['nativeSnapshots'] as Record<string, BridgeSnapshot>) ?? {};
 
   // Clear pending actions before the send so we don't double-deliver on retry
   await storageSet({ pendingRequestedActions: {} });
@@ -406,9 +411,9 @@ async function doSend(reason: BridgeSendReason): Promise<BridgeResponse | null> 
   }
 
   // 6. Process successful response
-  // Merge nativeSnapshots
-  const mergedNative = mergeNativeSnapshots(existingNativeSnapshots, response.nativeSnapshots ?? []);
-  await storageSet({ nativeSnapshots: mergedNative });
+  // Replace nativeSnapshots with the reply's complete set (C4).
+  const replyNative = nativeSnapshotsFromReply((response as { nativeSnapshots?: unknown }).nativeSnapshots);
+  if (replyNative !== null) await storageSet({ nativeSnapshots: replyNative });
 
   // Merge providerVisibility into what's stored NOW: a toggle saved while this
   // round trip was in flight must not be overwritten by the copy sent with it.
@@ -454,6 +459,8 @@ async function doSend(reason: BridgeSendReason): Promise<BridgeResponse | null> 
   state.lastHostError = null;
   state.lastBridgeSchemaVersion = response.bridgeSchemaVersion ?? null;
   state.lastMacAppVersion = response.macAppVersion ?? null;
+  // Only a reply that says so counts; older hosts don't send the field (null = unknown).
+  state.macAppRunning = typeof response.macAppRunning === 'boolean' ? response.macAppRunning : null;
   state.status = appendStatus(state.status, 'ok', `Bridge ok — Mac app ${response.macAppVersion}`);
   await saveBridgeState(state);
 
@@ -461,6 +468,16 @@ async function doSend(reason: BridgeSendReason): Promise<BridgeResponse | null> 
 }
 
 // ── Public API ───────────────────────────────────────────────────
+
+/**
+ * "Stop reading and delete my data": ask the Mac to forget the web readings
+ * this browser bridged (top-level `clearWebSnapshots: true`). Called while the
+ * extension's own data is still in storage, before it is cleared, so the
+ * request goes out even if the clear wins any race. Stores nothing.
+ */
+export async function sendRevokeNotice(): Promise<void> {
+  await sendWithoutConsent(true);
+}
 
 /**
  * Force-flush whatever local state is pending. Single-flight: a call made while a
@@ -475,8 +492,7 @@ export function sendBridgeBatch(reason: BridgeSendReason): Promise<BridgeRespons
     });
     return inFlightPromise;
   }
-  // A pending revoke must not be replaced by a routine reason before it goes out.
-  if (followUpPromise === null || followUpReason !== 'revoke') followUpReason = reason;
+  followUpReason = reason;
   if (followUpPromise === null) {
     followUpPromise = inFlightPromise
       .catch(() => null)

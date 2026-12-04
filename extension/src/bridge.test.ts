@@ -69,6 +69,7 @@ import {
   sendBridgeBatch,
   scheduleBridgeSend,
   registerRefreshWebProvidersHandler,
+  sendRevokeNotice,
 } from './bridge';
 
 // ── Test 1: Wire serializer ──────────────────────────────────────
@@ -291,44 +292,85 @@ test('settings merge: local wins when its lastChangedAt is later', async () => {
   assert.equal(visibility['midjourney']?.lastChangedAt, T1);
 });
 
-// ── Test 6: nativeSnapshots stored; older does not overwrite ─────
+// ── Test 6 (C4): each ok reply's nativeSnapshots replace the stored map ──
 
-test('nativeSnapshots: response snapshot stored; older snapshot for same provider does not overwrite', async () => {
-  const NEWER = '2026-05-14T18:00:00.000Z';
-  const OLDER = '2026-05-14T16:00:00.000Z';
+async function storedNative(): Promise<Record<string, BridgeSnapshot> | undefined> {
+  const stored = await new Promise<Record<string, unknown>>((resolve) => {
+    chrome.storage.local.get(['nativeSnapshots'], resolve);
+  });
+  return stored['nativeSnapshots'] as Record<string, BridgeSnapshot> | undefined;
+}
 
-  const newerSnap = makeNativeSnapshot('codex', NEWER);
-  const olderSnap = makeNativeSnapshot('codex', OLDER);
-
-  // Use a mutable response holder so both calls share the same storage backing
-  let currentResponse = makeNativeResponse({ nativeSnapshots: [newerSnap] });
-
+test('C4: a native snapshot missing from an ok reply is removed', async () => {
+  let currentResponse: unknown = makeNativeResponse({
+    nativeSnapshots: [makeNativeSnapshot('codex', '2026-05-14T18:00:00Z'), makeNativeSnapshot('copilot', '2026-05-14T18:00:00Z')],
+  });
   mock = installMockChrome({});
-  mock.runtime.sendNativeMessage = (_host, _message, callback) => {
-    callback(currentResponse);
-  };
+  mock.runtime.sendNativeMessage = (_host, _message, callback) => callback(currentResponse);
   (globalThis as any).chrome = mock;
 
-  // First call — stores the newer snapshot
+  await sendBridgeBatch('snapshot');
+  assert.deepEqual(Object.keys((await storedNative()) ?? {}).sort(), ['codex', 'copilot']);
+
+  // Copilot disconnected on the Mac.
+  currentResponse = makeNativeResponse({ nativeSnapshots: [makeNativeSnapshot('codex', '2026-05-14T18:05:00Z')] });
+  await sendBridgeBatch('snapshot');
+  assert.deepEqual(Object.keys((await storedNative()) ?? {}), ['codex']);
+
+  // Mac app not running: the host sends an empty set — everything goes.
+  currentResponse = makeNativeResponse({ nativeSnapshots: [], macAppRunning: false });
+  await sendBridgeBatch('snapshot');
+  assert.deepEqual(await storedNative(), {});
+});
+
+test('C4: a reply with no nativeSnapshots field (old host) keeps the stored map', async () => {
+  const good = makeNativeSnapshot('codex', '2026-05-14T18:00:00Z');
+  let currentResponse: unknown = makeNativeResponse({ nativeSnapshots: [good] });
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, _message, callback) => callback(currentResponse);
+  (globalThis as any).chrome = mock;
   await sendBridgeBatch('snapshot');
 
-  let stored = await new Promise<Record<string, unknown>>((resolve) => {
-    chrome.storage.local.get(['nativeSnapshots'], resolve);
-  });
-  const map1 = stored['nativeSnapshots'] as Record<string, BridgeSnapshot>;
-  assert.ok(map1['codex'], 'codex snapshot should be stored');
-  assert.equal(map1['codex'].capturedAt, NEWER);
-
-  // Second call — response has an OLDER snapshot for the same provider
-  currentResponse = makeNativeResponse({ nativeSnapshots: [olderSnap] });
-
+  const { nativeSnapshots: _omit, ...withoutField } = makeNativeResponse();
+  currentResponse = withoutField;
   await sendBridgeBatch('snapshot');
+  assert.deepEqual(await storedNative(), { codex: good }, 'absent ≠ empty');
 
-  stored = await new Promise<Record<string, unknown>>((resolve) => {
-    chrome.storage.local.get(['nativeSnapshots'], resolve);
+  // ok:false never touches it either.
+  currentResponse = { ok: false, bridgeSchemaVersion: 1, nativeSnapshots: [], error: 'x' };
+  await sendBridgeBatch('snapshot');
+  assert.deepEqual(await storedNative(), { codex: good });
+});
+
+test('C4: within one reply the newer capturedAt wins for a duplicated provider', async () => {
+  mock = installMockChrome({
+    nativeMessageResponse: makeNativeResponse({
+      nativeSnapshots: [makeNativeSnapshot('codex', '2026-05-14T18:00:00Z'), makeNativeSnapshot('codex', '2026-05-14T16:00:00Z')],
+    }),
   });
-  const map2 = stored['nativeSnapshots'] as Record<string, BridgeSnapshot>;
-  assert.equal(map2['codex'].capturedAt, NEWER, 'Older incoming snapshot should not overwrite newer stored one');
+  (globalThis as any).chrome = mock;
+  await sendBridgeBatch('snapshot');
+  assert.equal((await storedNative())?.['codex']?.capturedAt, '2026-05-14T18:00:00Z');
+});
+
+// ── C3: macAppRunning is recorded; absent means unknown ──
+
+test('C3: macAppRunning from the reply is stored; an older host without it leaves null', async () => {
+  let currentResponse: unknown = makeNativeResponse({ macAppRunning: false });
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, _message, callback) => callback(currentResponse);
+  (globalThis as any).chrome = mock;
+  const state = async () =>
+    (await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['bridgeState'], r))).bridgeState;
+
+  await sendBridgeBatch('ping');
+  assert.equal((await state()).macAppRunning, false);
+  currentResponse = makeNativeResponse({ macAppRunning: true });
+  await sendBridgeBatch('ping');
+  assert.equal((await state()).macAppRunning, true);
+  currentResponse = makeNativeResponse();
+  await sendBridgeBatch('ping');
+  assert.equal((await state()).macAppRunning, null);
 });
 
 // ── Test 7: Error path ───────────────────────────────────────────
@@ -842,18 +884,22 @@ test('D8: without consent the heartbeat sends no data and stores nothing from th
   assert.equal(runs, 0);
 });
 
-test('CD2-2: a revoke send asks the Mac to forget this browser\'s web readings', async () => {
+test('CD2-2: the revoke notice asks the Mac to forget, at top level, while consent and data still exist', async () => {
   let sent: any = null;
-  mock = installMockChrome({ consent: false, nativeMessageResponse: makeNativeResponse() });
+  mock = installMockChrome({ nativeMessageResponse: makeNativeResponse({ nativeSnapshots: [makeNativeSnapshot('codex', '2026-12-04T10:00:00Z')] }) });
   const realSend = mock.runtime.sendNativeMessage;
   mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
   (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({ grokSnapshot: { ...baseSnap, provider: 'grok' } }, r));
+  const before = await allStored();
 
-  await sendBridgeBatch('revoke');
+  await sendRevokeNotice();
 
-  assert.equal(sent.clearWebSnapshots, true);
-  assert.deepEqual(sent.snapshots, []);
-  assert.deepEqual(await allStored(), {});
+  assert.equal(sent.clearWebSnapshots, true, 'top-level field');
+  assert.equal(sent.requestedActions, undefined);
+  assert.deepEqual(sent.snapshots, [], 'no readings sent with the revoke');
+  assert.equal(sent.settings, undefined);
+  assert.deepEqual(await allStored(), before, 'nothing stored from the reply');
 });
 
 test('D8: consent withdrawn while the Mac is answering → the reply is not stored', async () => {

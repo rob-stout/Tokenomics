@@ -256,10 +256,12 @@ export const BRIDGE_STALE_MS = 5 * 60 * 1000;
  * - `note`: no Mac app seen (or not recently) — the extension works on its own.
  * - `hostError`: the Mac host answers but refuses the sync (ok:false) — reachable,
  *   not syncing, so it must not read as connected.
+ * - `macNotRunning`: the host answered, but says the menu-bar app isn't running,
+ *   so nothing is syncing and its numbers aren't live.
  * - `unstable`: connected, with recent errors.
  * - `connected`: a recent exchange succeeded.
  */
-export type BridgeBannerKind = 'note' | 'hostError' | 'unstable' | 'connected';
+export type BridgeBannerKind = 'note' | 'hostError' | 'macNotRunning' | 'unstable' | 'connected';
 
 export function bridgeBannerKind(state: BridgeState | null, now: number): BridgeBannerKind | null {
   if (!state) return null;
@@ -269,7 +271,20 @@ export function bridgeBannerKind(state: BridgeState | null, now: number): Bridge
   if (hostErrorIsLatest && now - lastHostError.at < BRIDGE_STALE_MS) return 'hostError';
   const isConnected = lastSuccessAt !== null && now - lastSuccessAt < BRIDGE_STALE_MS;
   if (!isConnected) return 'note';
+  if (state.macAppRunning === false) return 'macNotRunning';
   return status.slice(-5).some((e) => e.level === 'error') ? 'unstable' : 'connected';
+}
+
+/**
+ * Native (Mac-read) snapshots to show. When the host says the menu-bar app isn't
+ * running, its last numbers are not live, so none are shown. An older host that
+ * doesn't say (null/absent) keeps today's behaviour.
+ */
+export function liveNativeSnapshots(
+  state: BridgeState | null,
+  nativeSnapshots: Record<string, BridgeSnapshot>,
+): Record<string, BridgeSnapshot> {
+  return state?.macAppRunning === false ? {} : nativeSnapshots;
 }
 
 // Re-export the full list for consumers that need to enumerate all known providers.

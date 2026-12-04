@@ -14,6 +14,8 @@ export type ExtensionMessage =
   /** Popup opened: sync with the Mac now instead of waiting for the next heartbeat. */
   | { kind: 'SYNC_NOW' }
   | { kind: 'CONSENT_GRANTED' }
+  /** "Stop reading and delete my data": tell the Mac to forget, before storage is cleared. */
+  | { kind: 'REVOKE_CONSENT' }
   | { kind: 'CHATGPT_MESSAGE'; model: string | null; ts: number }
   | { kind: 'CHATGPT_SET_PLAN'; plan: Exclude<ChatGPTPlan, 'unknown'> | 'auto' }
   | { kind: 'GEMINI_USAGE'; snapshot: ProviderUsageSnapshot }
