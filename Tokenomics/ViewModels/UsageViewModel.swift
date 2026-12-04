@@ -113,6 +113,7 @@ final class UsageViewModel {
 
     private let pollingService = PollingService()
     @ObservationIgnored private var activityMonitor: ActivityMonitor?
+    @ObservationIgnored private var systemEventMonitor: SystemEventMonitor?
 
     /// Polling is gated behind onboarding completion so first-launch users don't
     /// hit keychain / cross-app TCC prompts before the guided flow can explain
@@ -513,8 +514,9 @@ final class UsageViewModel {
                 await self?.fetchProvider(providerId)
             }
 
-            // Watch ~/.claude for activity to sleep/wake polling
+            // Watch the tools' folders for activity to sleep/wake polling
             startActivityMonitor()
+            startSystemEventMonitor()
         }
     }
 
@@ -594,9 +596,52 @@ final class UsageViewModel {
         activityMonitor?.start()
     }
 
+    /// Sleep/wake and network changes (audit A2-5). Waking counts as activity, so polling
+    /// isn't stuck at the idle cadence; when the network comes back, providers whose
+    /// last fetch failed are retried and not-connected ones re-checked straight away.
+    private func startSystemEventMonitor() {
+        let monitor = SystemEventMonitor(
+            onWake: { [weak self] in
+                guard let self else { return }
+                Task { await self.pollingService.noteActivity() }
+            },
+            onNetworkRestored: { [weak self] in
+                guard let self else { return }
+                self.redetectProviders()
+                self.retryFailedProviders()
+            }
+        )
+        monitor.start()
+        systemEventMonitor = monitor
+    }
+
+    /// Connected providers whose last fetch failed: the ones worth retrying once the
+    /// network is back. Pure for tests.
+    nonisolated static func providersToRetry(_ states: [ProviderId: ProviderState]) -> [ProviderId] {
+        states.filter { $0.value.connection.isConnected && $0.value.error != nil }
+            .map(\.key)
+            .sorted { $0.rawValue < $1.rawValue }
+    }
+
+    private func retryFailedProviders() {
+        guard !demoModeEnabled, pollingStarted else { return }
+        let ids = Self.providersToRetry(providerStates)
+        guard !ids.isEmpty else { return }
+        Task {
+            await withTaskGroup(of: Void.self) { group in
+                for id in ids {
+                    await pollingService.markFetched(id)
+                    group.addTask { await self.fetchProvider(id) }
+                }
+            }
+        }
+    }
+
     func stopPolling() {
         activityMonitor?.stop()
         activityMonitor = nil
+        systemEventMonitor?.stop()
+        systemEventMonitor = nil
         Task { await pollingService.stop() }
     }
 

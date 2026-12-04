@@ -19,11 +19,11 @@ final class GeminiSessionReaderTests: XCTestCase {
         try? FileManager.default.removeItem(at: home)
     }
 
-    private static let iso: ISO8601DateFormatter = {
+    private static var iso: ISO8601DateFormatter {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         return formatter
-    }()
+    }
 
     private func writeSession(_ name: String, messages: [String], modified: Date) throws {
         let chats = home.appendingPathComponent(".gemini/tmp/project/chats")

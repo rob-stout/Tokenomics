@@ -62,7 +62,8 @@ final class UsageViewModelStateTests: XCTestCase {
 
     // MARK: - Live view model with stub providers
 
-    private var preserved: PreservedDefaults?
+    // Set and restored on the test's own thread; tearDown is nonisolated.
+    nonisolated(unsafe) private var preserved: PreservedDefaults?
 
     override func tearDown() {
         preserved?.restore()
@@ -228,5 +229,23 @@ final class UsageViewModelStateTests: XCTestCase {
         XCTAssertTrue(UsageViewModel.shouldWriteWidgets(entryCount: 0, needsReauth: false, detectionDone: true))
         XCTAssertTrue(UsageViewModel.shouldWriteWidgets(entryCount: 0, needsReauth: true, detectionDone: false))
         XCTAssertTrue(UsageViewModel.shouldWriteWidgets(entryCount: 2, needsReauth: false, detectionDone: false))
+    }
+
+    // MARK: A2-5: wake and network return
+
+    func testNetworkRestored_onlyOfflineToOnlineCounts() {
+        XCTAssertTrue(SystemEventMonitor.isRestored(previous: false, current: true))
+        XCTAssertFalse(SystemEventMonitor.isRestored(previous: nil, current: true), "first report at start")
+        XCTAssertFalse(SystemEventMonitor.isRestored(previous: true, current: true))
+        XCTAssertFalse(SystemEventMonitor.isRestored(previous: true, current: false))
+    }
+
+    func testProvidersToRetry_areConnectedOnesWhoseFetchFailed() {
+        let failing = state(usage: nil, error: .networkUnavailable, synced: nil)
+        let fine = state(usage: snapshot(short: 1, resetsIn: 60), synced: now)
+        let signedOut = ProviderState(connection: .authExpired, usage: nil, error: .tokenExpired,
+                                      lastSynced: nil, isLoading: false)
+        XCTAssertEqual(UsageViewModel.providersToRetry([.claude: failing, .codex: fine, .runway: signedOut]),
+                       [.claude])
     }
 }
