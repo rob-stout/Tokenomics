@@ -221,6 +221,44 @@ final class UninstallServiceFileTests: XCTestCase {
         XCTAssertTrue(exists(chromeData))
         XCTAssertTrue(exists(otherManifest))
     }
+
+    /// Installs a manifest at every path the installer can write (every channel's
+    /// browser "installed"), then uninstalls: none may be left. Fails if a path is
+    /// added to the installer without the uninstaller removing it (R5).
+    func testRemovesEveryManifestTheInstallerCanWrite() throws {
+        let appSupport = home.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let all = NMHManifestInstaller.allManifestURLs(appSupportURL: appSupport)
+        for (_, url) in all {
+            // The channel's user-data folder, so the installer treats the browser as installed.
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent().deletingLastPathComponent(), withIntermediateDirectories: true)
+        }
+        let installed = NMHManifestInstaller.install(appSupportURL: appSupport, bridgePath: "/x/TokenomicsBridge")
+        XCTAssertEqual(installed.written, all.count)
+        XCTAssertEqual(installed.written + installed.skipped + installed.unchanged + installed.failed,
+                       all.count, "the installer writes nothing outside allManifestURLs")
+
+        service.removeBrowserManifests()
+
+        let leftovers = (FileManager.default.enumerator(at: home, includingPropertiesForKeys: nil)?
+            .compactMap { $0 as? URL } ?? [])
+            .filter { $0.lastPathComponent == manifest }
+        XCTAssertEqual(leftovers.map(\.path), [])
+    }
+
+    /// `brew uninstall --zap` must remove the same manifests as the in-app uninstaller.
+    /// The tap repo's copy of the cask is synced from this one at release (R5).
+    func testCaskZapListsEveryManifest() throws {
+        let cask = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Casks/tokenomics.rb")
+        let text = try String(contentsOf: cask, encoding: .utf8)
+        let appSupport = URL(fileURLWithPath: "/APPSUPPORT")
+        for (browser, url) in NMHManifestInstaller.allManifestURLs(appSupportURL: appSupport) {
+            let zapPath = url.path.replacingOccurrences(of: "/APPSUPPORT", with: "~/Library/Application Support")
+            XCTAssertTrue(text.contains("\"\(zapPath)\""), "zap is missing \(browser): \(zapPath)")
+        }
+    }
 }
 
 // MARK: - Preferences
@@ -520,6 +558,51 @@ final class UninstallViewModelTests: XCTestCase {
         XCTAssertEqual(fake.calls, 1)
         fake.finish(trashed: true)
         await settle()
+    }
+
+    // MARK: Writers stop first (R6)
+
+    /// The app's writers stop before the removal starts, once, so nothing can
+    /// recreate the files the run deletes.
+    func testWritersStopOnceBeforeTheRunStarts() async {
+        var events: [String] = []
+        let fake = self.fake!
+        model.stopWriters = { events.append("stop:runCalls=\(fake.calls)") }
+        model.uninstall()
+        model.uninstall()
+        await settleWithWriterStop()
+        XCTAssertEqual(events, ["stop:runCalls=0"])
+        XCTAssertEqual(fake.calls, 1)
+        fake.finish(trashed: true)
+        await settleWithWriterStop()
+        XCTAssertEqual(events.count, 1)
+    }
+
+    /// The writer stop adds suspension points before the run, so give the model's
+    /// tasks more turns than `settle` does.
+    private func settleWithWriterStop() async {
+        for _ in 0..<5 { await settle() }
+    }
+
+    /// Stopping the writers must not get in the way of the lifecycle rules:
+    /// a quit during the run is still held until it finishes.
+    func testHeldQuitStillWaitsWithWritersStopped() async {
+        var stopped = false
+        model.stopWriters = { stopped = true }
+        model.uninstall()
+        await settleWithWriterStop()
+        XCTAssertTrue(stopped)
+        XCTAssertFalse(requestQuit())
+        fake.finish(trashed: true)
+        await settleWithWriterStop()
+        XCTAssertEqual(terminateReplies, 1)
+    }
+
+    func testClosingBeforeUninstallDoesNotStopWriters() {
+        var stopped = false
+        model.stopWriters = { stopped = true }
+        model.windowClosed()
+        XCTAssertFalse(stopped, "a cancel leaves the app running normally")
     }
 }
 

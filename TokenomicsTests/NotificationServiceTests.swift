@@ -23,6 +23,30 @@ final class FakeNotificationCenter: NotificationCenterProtocol, @unchecked Senda
     func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { true }
 }
 
+/// Answers the next permission check slowly: the first of two deliveries fired back
+/// to back is then still waiting when the second one starts, which is exactly when
+/// unordered deliveries post out of order.
+final class SlowPermissionCenter: NotificationCenterProtocol, @unchecked Sendable {
+    let inner = FakeNotificationCenter()
+    private let lock = NSLock()
+    private var slowNext = false
+
+    func slowDownNextPermissionCheck() { lock.withLock { slowNext = true } }
+
+    func add(_ request: UNNotificationRequest) async throws { try await inner.add(request) }
+
+    func authorizationStatus() async -> UNAuthorizationStatus {
+        let slow = lock.withLock { () -> Bool in
+            defer { slowNext = false }
+            return slowNext
+        }
+        if slow { try? await Task.sleep(for: .milliseconds(100)) }
+        return .authorized
+    }
+
+    func requestAuthorization(options: UNAuthorizationOptions) async throws -> Bool { true }
+}
+
 // MARK: - NotificationService Hysteresis Tests
 //
 // Every service that could fire gets a FakeNotificationCenter, so the tests
@@ -85,7 +109,8 @@ final class NotificationServiceTests: XCTestCase {
         NotificationService(notificationCenter: center)
     }
 
-    /// Evaluates each value in turn, then waits for the deliveries to land.
+    /// Evaluates each value back to back, as overlapping fetches can, then waits for
+    /// the deliveries to land. Deliveries are ordered, so no wait between values.
     private func run(
         _ service: NotificationService,
         _ values: [Double],
@@ -97,10 +122,8 @@ final class NotificationServiceTests: XCTestCase {
             service.evaluate(providerId: provider,
                              snapshot: makeSnapshot(utilization: value, resetsAt: resetsAt),
                              connection: connection)
-            // Real polls are minutes apart. Deliveries are separate tasks, so
-            // without this wait back-to-back values can land out of order.
-            await service.waitForDeliveries()
         }
+        await service.waitForDeliveries()
     }
 
     // MARK: - Hysteresis: idle → alerted
@@ -139,6 +162,27 @@ final class NotificationServiceTests: XCTestCase {
         SettingsService.alertWindow = .short
         await run(makeService(), [80, 69, 80])
         XCTAssertEqual(center.identifiers.count, 2)
+    }
+
+    /// Two alerts fired back to back post in the order they were fired, even when
+    /// the first one's permission check is the slow one.
+    func testBackToBackAlerts_postInOrder() async {
+        writeNotificationConfig(threshold: 80)
+        SettingsService.alertWindow = .short
+        let slowCenter = SlowPermissionCenter()
+        let service = NotificationService(notificationCenter: slowCenter)
+        await service.waitForDeliveries()
+        // Let the init's own permission check finish before slowing the next one.
+        for _ in 0..<20 { await Task.yield() }
+        slowCenter.slowDownNextPermissionCheck()
+
+        for value in [80.0, 100.0] {
+            service.evaluate(providerId: .claude, snapshot: makeSnapshot(utilization: value),
+                             connection: .connected(plan: "Pro"))
+        }
+        await service.waitForDeliveries()
+
+        XCTAssertEqual(slowCenter.inner.titles, ["Claude 5-Hour Window at 80%", "Claude 5-Hour Window at 100%"])
     }
 
     /// Already warned, then hitting 100% says so once.

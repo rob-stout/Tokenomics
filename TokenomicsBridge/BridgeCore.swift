@@ -255,7 +255,10 @@ enum BridgeResponseComposer {
         macAppVersion: String,
         now: Date = Date()
     ) -> BridgeResponse {
-        // No mac-side.json means no menu-bar app has ever run on this account.
+        // No mac-side.json: the menu-bar app isn't here (never installed, as for a
+        // Safari-only App Store user, or uninstalled). Nothing is live, so `false`, and
+        // `macAppPresent: false` says why, so the extension doesn't ask the user to open
+        // an app they don't have.
         let macAppRunning: Bool? = macSide.map { $0.isMacAppRunning(at: now) } ?? false
         // A quit (or deleted) Mac app leaves its last numbers on disk. Serving them would
         // show frozen native usage as current, so send none until it's back.
@@ -280,7 +283,8 @@ enum BridgeResponseComposer {
             settings: settings,
             commands: commands,
             error: nil,
-            macAppRunning: macAppRunning
+            macAppRunning: macAppRunning,
+            macAppPresent: macSide != nil
         )
     }
 
@@ -381,10 +385,19 @@ enum BridgeFileIO {
     /// bridge call failed silently. Application Support has no such protection
     /// and the (unsandboxed) main app can use it too. This is the ONE place the
     /// path is defined so the helper and the app can't drift.
-    static func containerURL() -> URL? {
-        let url = FileManager.default.homeDirectoryForCurrentUser
+    ///
+    /// `creatingIfNeeded: false` is for callers that only read: the Mac app reads this
+    /// folder on every web-pool fetch, and creating it there would bring it back while
+    /// (or after) an uninstall deletes it. `home` is a test seam.
+    static func containerURL(
+        creatingIfNeeded: Bool = true,
+        home: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> URL? {
+        let url = home
             .appendingPathComponent("Library/Application Support/Tokenomics/Bridge", isDirectory: true)
-        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        if creatingIfNeeded {
+            try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        }
         return url
     }
 

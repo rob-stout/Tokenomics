@@ -97,6 +97,8 @@ export interface BridgeState {
    * running, so native readings aren't live. null/absent = the host didn't say.
    */
   macAppRunning?: boolean | null;
+  /** From the last ok reply: false = no menu-bar app on this Mac. null/absent = not said. */
+  macAppPresent?: boolean | null;
 }
 
 export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping';
@@ -114,6 +116,19 @@ let followUpReason: BridgeSendReason = 'snapshot';
 /** Debounce timer handle for scheduleBridgeSend. */
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
 let pendingReason: BridgeSendReason = 'snapshot';
+
+/**
+ * "Stop reading and delete my data" is under way: from this moment the bridge
+ * acts as if consent were gone, even though storage still holds it until the
+ * popup clears it (after the revoke notice is out).
+ */
+let revokeInProgress = false;
+/**
+ * The consent record that was revoked (its `grantedAt`). Until storage is cleared
+ * it still reads as granted, so it's matched here; a later grant has a new
+ * `grantedAt` and counts again. Reset once consent is seen gone.
+ */
+let revokedGrant: { grantedAt: unknown } | null = null;
 
 // ── Storage helpers (callback → promise) ─────────────────────────
 
@@ -226,7 +241,18 @@ async function loadBridgeState(): Promise<BridgeState> {
 }
 
 async function saveBridgeState(state: BridgeState): Promise<void> {
-  await storageSet({ bridgeState: state, bridgeStatus: state.status });
+  await storageSetWithConsent({ bridgeState: state, bridgeStatus: state.status });
+}
+
+/**
+ * Writes only while consent stands. Every write in `doSend` follows an await, and
+ * a revoke (and the storage clear after it) can land during any of them, so each
+ * one re-checks rather than trusting a check made earlier in the exchange.
+ */
+async function storageSetWithConsent(items: Record<string, unknown>): Promise<boolean> {
+  if (!(await hasStoredConsent())) return false;
+  await storageSet(items);
+  return true;
 }
 
 // ── Merge helpers ────────────────────────────────────────────────
@@ -294,7 +320,14 @@ function requestSchemaVersion(state: BridgeState): number {
 }
 
 async function hasStoredConsent(): Promise<boolean> {
-  return isConsentGranted((await storageGet([CONSENT_KEY]))[CONSENT_KEY]);
+  const raw = (await storageGet([CONSENT_KEY]))[CONSENT_KEY];
+  if (!isConsentGranted(raw)) {
+    // The revoked record is gone (storage cleared), so any consent from now on is new.
+    revokedGrant = null;
+    return false;
+  }
+  if (revokeInProgress) return false;
+  return revokedGrant === null || (raw as { grantedAt?: unknown }).grantedAt !== revokedGrant.grantedAt;
 }
 
 /**
@@ -362,7 +395,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   const requestedActions = (stored['pendingRequestedActions'] as Record<string, boolean>) ?? {};
 
   // Clear pending actions before the send so we don't double-deliver on retry
-  await storageSet({ pendingRequestedActions: {} });
+  await storageSetWithConsent({ pendingRequestedActions: {} });
 
   // 3. Build the request envelope
   const wireOrder = toWireOrder(providerOrder);
@@ -413,7 +446,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   // 6. Process successful response
   // Replace nativeSnapshots with the reply's complete set (C4).
   const replyNative = nativeSnapshotsFromReply((response as { nativeSnapshots?: unknown }).nativeSnapshots);
-  if (replyNative !== null) await storageSet({ nativeSnapshots: replyNative });
+  if (replyNative !== null) await storageSetWithConsent({ nativeSnapshots: replyNative });
 
   // Merge providerVisibility into what's stored NOW: a toggle saved while this
   // round trip was in flight must not be overwritten by the copy sent with it.
@@ -423,7 +456,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
       | Record<string, ProviderVisibilitySetting>
       | undefined) ?? {};
   const mergedVisibility = mergeVisibility(latestVisibility, responseVisibility);
-  await storageSet({ providerVisibility: mergedVisibility });
+  await storageSetWithConsent({ providerVisibility: mergedVisibility });
 
   // Adopt the Mac's order if newer. Re-read storage first: the options page may have
   // saved a reorder while this round trip was in flight, and that must not be clobbered.
@@ -431,7 +464,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   if (incomingOrder) {
     const latest = (await storageGet(['providerOrder']))['providerOrder'] as ProviderOrderSetting | undefined;
     const adopted = adoptIncomingOrder(latest, incomingOrder);
-    if (adopted) await storageSet({ providerOrder: adopted });
+    if (adopted) await storageSetWithConsent({ providerOrder: adopted });
   }
 
   // Dispatch commands
@@ -446,8 +479,9 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
         | undefined;
       const due = key !== '' ? last?.key !== key : !last || Date.now() - last.at > 10 * 60_000;
       if (due && refreshWebProvidersHandler) {
-        await storageSet({ lastBridgeRefresh: { key, at: Date.now() } });
-        refreshWebProvidersHandler();
+        if (await storageSetWithConsent({ lastBridgeRefresh: { key, at: Date.now() } })) {
+          refreshWebProvidersHandler();
+        }
       }
     } else {
       state.status = appendStatus(state.status, 'warn', `Unknown bridge command: ${cmd.kind}`);
@@ -461,6 +495,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   state.lastMacAppVersion = response.macAppVersion ?? null;
   // Only a reply that says so counts; older hosts don't send the field (null = unknown).
   state.macAppRunning = typeof response.macAppRunning === 'boolean' ? response.macAppRunning : null;
+  state.macAppPresent = typeof response.macAppPresent === 'boolean' ? response.macAppPresent : null;
   state.status = appendStatus(state.status, 'ok', `Bridge ok — Mac app ${response.macAppVersion}`);
   await saveBridgeState(state);
 
@@ -474,9 +509,26 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
  * this browser bridged (top-level `clearWebSnapshots: true`). Called while the
  * extension's own data is still in storage, before it is cleared, so the
  * request goes out even if the clear wins any race. Stores nothing.
+ *
+ * Each native message starts its own host process, and they take the bridge
+ * lock in whatever order they reach it. A send already in flight could merge
+ * this browser's readings back after the revoke, so the revoke waits for it
+ * (and its queued follow-up), and no new send carries readings from here on.
  */
 export async function sendRevokeNotice(): Promise<void> {
-  await sendWithoutConsent(true);
+  revokeInProgress = true;
+  if (debounceTimer !== null) {
+    clearTimeout(debounceTimer);
+    debounceTimer = null;
+  }
+  try {
+    const consent = (await storageGet([CONSENT_KEY]))[CONSENT_KEY] as { grantedAt?: unknown } | undefined;
+    if (isConsentGranted(consent)) revokedGrant = { grantedAt: consent?.grantedAt };
+    await Promise.all([inFlightPromise, followUpPromise].map((p) => p?.catch(() => null)));
+    await sendWithoutConsent(true);
+  } finally {
+    revokeInProgress = false;
+  }
 }
 
 /**

@@ -101,6 +101,13 @@ struct NMHManifestInstaller {
         }
     }
 
+    /// Every manifest path this installer can write: the main browsers plus the extra
+    /// channels. The uninstaller removes exactly this list, so a path added to either
+    /// group is removed too.
+    static func allManifestURLs(appSupportURL: URL) -> [(browserName: String, url: URL)] {
+        browserManifestURLs(appSupportURL: appSupportURL) + channelManifestURLs(appSupportURL: appSupportURL)
+    }
+
     // MARK: - Install
 
     /// Writes the NMH manifest to every supported browser's NativeMessagingHosts directory.
@@ -174,8 +181,7 @@ struct NMHManifestInstaller {
     /// installed, so this also removes the folders it emptied, up to (never
     /// including) `appSupportURL`.
     static func removeAll(appSupportURL: URL) {
-        let all = browserManifestURLs(appSupportURL: appSupportURL) + channelManifestURLs(appSupportURL: appSupportURL)
-        for (browserName, manifestURL) in all {
+        for (browserName, manifestURL) in allManifestURLs(appSupportURL: appSupportURL) {
             if FileManager.default.fileExists(atPath: manifestURL.path) {
                 do {
                     try FileManager.default.removeItem(at: manifestURL)

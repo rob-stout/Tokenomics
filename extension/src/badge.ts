@@ -19,7 +19,7 @@ export function pickBadgeValue(args: {
   const shown = new Map<ProviderId, number>();
   for (const [id, snap] of Object.entries(snapshots) as [ProviderId, ProviderUsageSnapshot | undefined][]) {
     if (!snap || signedOut.has(id) || visibility[id]?.enabled === false) continue;
-    const value = Math.round(effectiveUtilization(snap.shortWindow, now));
+    const value = Math.round(effectiveUtilization(snap.shortWindow, snap.capturedAt, now));
     if (Number.isFinite(value)) shown.set(id, value);
   }
   if (pinned) return shown.get(pinned) ?? null;

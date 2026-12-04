@@ -39,6 +39,14 @@ cask "tokenomics" do
     "~/Library/Application Support/Vivaldi/NativeMessagingHosts/com.tokenomics.bridge.json",
     "~/Library/Application Support/com.operasoftware.Opera/NativeMessagingHosts/com.tokenomics.bridge.json",
     "~/Library/Application Support/Arc/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/Chromium/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/Google/Chrome Dev/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/Microsoft Edge Beta/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/Microsoft Edge Dev/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/Microsoft Edge Canary/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/BraveSoftware/Brave-Browser-Beta/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/BraveSoftware/Brave-Browser-Nightly/NativeMessagingHosts/com.tokenomics.bridge.json",
+    "~/Library/Application Support/Arc/User Data/NativeMessagingHosts/com.tokenomics.bridge.json",
   ]
 
   caveats <<~EOS

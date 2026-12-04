@@ -364,3 +364,39 @@ test('C3: native snapshots are hidden while the Mac app is not running', () => {
   });
   assert.equal(list.some((vp) => vp.providerId === 'codex'), false);
 });
+
+// ── R1: no menu-bar app on this Mac is "works on its own", not "open the Mac app" ──
+
+test('R1: no mac-side file (Safari-only or uninstalled) reads as the neutral note', () => {
+  const now = 10_000_000;
+  const base = { lastSuccessAt: now - 1000, lastBridgeSchemaVersion: 1, lastMacAppVersion: 'unknown', status: [] };
+  assert.equal(bridgeBannerKind({ ...base, macAppRunning: false, macAppPresent: false }, now), 'note');
+  // Still hides any stored native readings: nothing is live.
+  const snaps = { codex: makeNativeSnapshot('codex', new Date().toISOString()) };
+  assert.deepEqual(liveNativeSnapshots({ ...base, macAppRunning: false, macAppPresent: false }, snaps), {});
+});
+
+test('R1: installed but quit (stale heartbeat) keeps the "not running" warning', () => {
+  const now = 10_000_000;
+  const base = { lastSuccessAt: now - 1000, lastBridgeSchemaVersion: 1, lastMacAppVersion: '2.10.6', status: [] };
+  assert.equal(bridgeBannerKind({ ...base, macAppRunning: false, macAppPresent: true }, now), 'macNotRunning');
+});
+
+test('R1: fresh heartbeat reads as connected', () => {
+  const now = 10_000_000;
+  const base = { lastSuccessAt: now - 1000, lastBridgeSchemaVersion: 1, lastMacAppVersion: '2.10.6', status: [] };
+  assert.equal(bridgeBannerKind({ ...base, macAppRunning: true, macAppPresent: true }, now), 'connected');
+});
+
+test('R1: a host without macAppPresent falls back on the "unknown" version', () => {
+  const now = 10_000_000;
+  const base = { lastSuccessAt: now - 1000, lastBridgeSchemaVersion: 1, status: [] };
+  // Older Safari handler with no mac-side.json: version "unknown".
+  assert.equal(bridgeBannerKind({ ...base, lastMacAppVersion: 'unknown', macAppRunning: false }, now), 'note');
+  assert.equal(
+    bridgeBannerKind({ ...base, lastMacAppVersion: 'unknown', macAppRunning: false, macAppPresent: null }, now),
+    'note',
+  );
+  // Older host with the file there: a real version, so the warning stays.
+  assert.equal(bridgeBannerKind({ ...base, lastMacAppVersion: '2.10.6', macAppRunning: false }, now), 'macNotRunning');
+});

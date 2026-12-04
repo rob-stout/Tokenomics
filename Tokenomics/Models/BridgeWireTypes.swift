@@ -80,6 +80,11 @@ struct BridgeResponse: Codable, Sendable {
     /// carries no native snapshots, so the extension doesn't show frozen Mac numbers as
     /// live. Optional: older extensions ignore it.
     var macAppRunning: Bool? = nil
+    /// False when there is no mac-side.json at all: the menu-bar app was never
+    /// installed (a Safari-only App Store user) or was uninstalled. Lets the extension
+    /// tell "no Mac app" (works on its own) apart from "installed but not running"
+    /// (open it to sync). Nil from hosts that predate it; older extensions ignore it.
+    var macAppPresent: Bool? = nil
 }
 
 // MARK: - Snapshot

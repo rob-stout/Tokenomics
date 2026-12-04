@@ -269,6 +269,42 @@ final class MacSideStateExporterAuditTests: XCTestCase {
                        "the heartbeat must stay stopped")
     }
 
+    /// R6: once an uninstall shuts the exporter down, neither the heartbeat, a write
+    /// already scheduled, a later change nor the quit-time mark brings the deleted
+    /// Bridge folder back.
+    func testShutDown_nothingRecreatesTheDeletedFolder() async throws {
+        let bridge = tempDir.appendingPathComponent("Bridge", isDirectory: true)
+        let mirror = tempDir.appendingPathComponent("Group", isDirectory: true)
+        let exporter = MacSideStateExporter(containerURL: bridge, mirrorURLs: [mirror])
+        await exporter.startHeartbeat(every: .milliseconds(50))
+        await exporter.setMacAppVersion("9.9.9") // a debounced write is pending
+
+        await exporter.shutDown()
+        // The uninstall deletes both folders.
+        try? FileManager.default.removeItem(at: bridge)
+        try? FileManager.default.removeItem(at: mirror)
+
+        await exporter.setProviderOrder(ProviderOrderSetting(order: ["claude"], lastChangedAt: Date()))
+        await exporter.markStopped()
+        // Several heartbeat intervals and the 250 ms debounce.
+        try await Task.sleep(for: .milliseconds(500))
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: bridge.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: mirror.path))
+    }
+
+    /// R6: reading the bridge folder's location doesn't create it, so a web-pool read
+    /// during or after an uninstall can't bring it back. Writers still get it created.
+    func testContainerURL_readOnlyDoesNotCreateTheFolder() throws {
+        let home = tempDir.appendingPathComponent("home", isDirectory: true)
+        let url = try XCTUnwrap(BridgeFileIO.containerURL(creatingIfNeeded: false, home: home))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        XCTAssertTrue(url.path.hasPrefix(home.path))
+
+        _ = BridgeFileIO.containerURL(home: home)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+    }
+
     /// A native provider disconnected while the app was closed must not be served
     /// from the previous session's file; settings must survive the relaunch.
     func testInit_dropsNativeSnapshotsFromDiskButKeepsSettings() async throws {

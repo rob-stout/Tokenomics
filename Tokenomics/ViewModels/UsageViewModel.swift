@@ -119,6 +119,8 @@ final class UsageViewModel {
     /// hit keychain / cross-app TCC prompts before the guided flow can explain
     /// them. Flipped true the first time `startPolling()` actually runs.
     @ObservationIgnored private var pollingStarted = false
+    /// Set once an uninstall starts (`shutDownForUninstall`); polling never restarts after.
+    @ObservationIgnored private(set) var isShutDownForUninstall = false
     let notificationService = NotificationService()
 
     @ObservationIgnored private var isDetecting = false
@@ -487,7 +489,7 @@ final class UsageViewModel {
 
         // Idempotent: callers (MenuBarLabel.onAppear and completeOnboarding)
         // can both invoke this without spinning up duplicate polling loops.
-        guard !pollingStarted else { return }
+        guard !pollingStarted, !isShutDownForUninstall else { return }
         pollingStarted = true
 
         // Wire bridge notification observers once polling starts. This is the
@@ -635,6 +637,19 @@ final class UsageViewModel {
                 }
             }
         }
+    }
+
+    /// The uninstall deletes the widget data and the bridge files this app writes, so
+    /// stop what writes them again: polling (whose results export and push widgets),
+    /// the activity and network monitors that wake it, and widget writes from any
+    /// fetch still finishing. Permanent: the app quits at the end of the uninstall.
+    func shutDownForUninstall() async {
+        isShutDownForUninstall = true
+        activityMonitor?.stop()
+        activityMonitor = nil
+        systemEventMonitor?.stop()
+        systemEventMonitor = nil
+        await pollingService.stop()
     }
 
     func stopPolling() {
@@ -1187,15 +1202,44 @@ final class UsageViewModel {
         Self.usageToKeep(usage, for: connection)
     }
 
+    // MARK: - Fetch ordering
+
+    /// Per provider, the number of the latest fetch started and of the newest one
+    /// applied. Several entry points fetch directly (poll loop, network-restored
+    /// retry, the popover's stale refresh, Refresh, the extension watcher), so two
+    /// fetches of one provider can overlap; the one that started later wins.
+    @ObservationIgnored private var fetchesStarted: [ProviderId: Int] = [:]
+    @ObservationIgnored private var newestFetchApplied: [ProviderId: Int] = [:]
+
+    private func beginFetch(_ id: ProviderId) -> Int {
+        let generation = (fetchesStarted[id] ?? 0) + 1
+        fetchesStarted[id] = generation
+        return generation
+    }
+
+    /// A fetch that started later has already been applied, so this one's result
+    /// (including an error path that puts back the numbers it started from) is stale.
+    private func isSuperseded(_ id: ProviderId, generation: Int) -> Bool {
+        (newestFetchApplied[id] ?? 0) > generation
+    }
+
     /// Actor reentrancy guard: a "not connected" result computed from a stale snapshot
-    /// must not overwrite a connection that was granted while we were awaiting.
-    private func applyFetched(_ newState: ProviderState, id: ProviderId, startedFrom start: ProviderState) {
+    /// must not overwrite a connection that was granted while we were awaiting. And an
+    /// older fetch finishing after a newer one must not put back older numbers.
+    private func applyFetched(
+        _ newState: ProviderState,
+        id: ProviderId,
+        startedFrom start: ProviderState,
+        generation: Int
+    ) {
+        guard !isSuperseded(id, generation: generation) else { return }
         if !start.connection.isConnected,
            !newState.connection.isConnected,
            providerStates[id]?.connection.isConnected == true {
             return
         }
         providerStates[id] = newState
+        newestFetchApplied[id] = generation
         clearExportedSnapshotIfNotShown(id)
     }
 
@@ -1218,6 +1262,7 @@ final class UsageViewModel {
         guard !demoModeEnabled else { return }
         guard let provider = providers[id] else { return }
         clearPassedResets()
+        let generation = beginFetch(id)
         let currentState = providerStates[id] ?? .empty
         if currentState.connection.isConnected {
             providerStates[id] = ProviderState(
@@ -1229,15 +1274,15 @@ final class UsageViewModel {
             )
         }
         var newState = await fetchSingleProvider(
-            id: id, provider: provider, currentState: currentState
+            id: id, provider: provider, currentState: currentState, generation: generation
         )
         // Just (re)connected with no numbers: fetch them now rather than leaving the tab
         // empty until the next poll. Cheap for Claude, which reuses the reading its
         // connection check just made (audit A8).
         if !currentState.connection.isConnected, newState.connection.isConnected, newState.usage == nil {
-            newState = await fetchSingleProvider(id: id, provider: provider, currentState: newState)
+            newState = await fetchSingleProvider(id: id, provider: provider, currentState: newState, generation: generation)
         }
-        applyFetched(newState, id: id, startedFrom: currentState)
+        applyFetched(newState, id: id, startedFrom: currentState, generation: generation)
         pushToWidgets()
     }
 
@@ -1254,15 +1299,16 @@ final class UsageViewModel {
         var changed = false
         for id in await bridgeFedProviderIds() {
             guard let provider = providers[id] else { continue }
+            let generation = beginFetch(id)
             let before = providerStates[id] ?? .empty
-            var after = await fetchSingleProvider(id: id, provider: provider, currentState: before)
+            var after = await fetchSingleProvider(id: id, provider: provider, currentState: before, generation: generation)
             // A pool that just became connected has no numbers yet — fetch them now rather
             // than on the next poll.
             if !before.connection.isConnected, after.connection.isConnected, after.usage == nil {
-                after = await fetchSingleProvider(id: id, provider: provider, currentState: after)
+                after = await fetchSingleProvider(id: id, provider: provider, currentState: after, generation: generation)
             }
             if Self.bridgeStateDiffers(before, after) { changed = true }
-            applyFetched(after, id: id, startedFrom: before)
+            applyFetched(after, id: id, startedFrom: before, generation: generation)
         }
         if changed { pushToWidgets() }
     }
@@ -1300,19 +1346,21 @@ final class UsageViewModel {
             }
         }
         let starts = Dictionary(uniqueKeysWithValues: providerPairs.map { ($0.0, providerStates[$0.0] ?? .empty) })
+        let generations = Dictionary(uniqueKeysWithValues: providerPairs.map { ($0.0, beginFetch($0.0)) })
         await withTaskGroup(of: (ProviderId, ProviderState).self) { group in
             for (id, provider) in providerPairs {
                 let currentState = providerStates[id] ?? .empty
+                let generation = generations[id] ?? 0
                 group.addTask {
                     let newState = await self.fetchSingleProvider(
-                        id: id, provider: provider, currentState: currentState
+                        id: id, provider: provider, currentState: currentState, generation: generation
                     )
                     return (id, newState)
                 }
             }
 
             for await (id, newState) in group {
-                applyFetched(newState, id: id, startedFrom: starts[id] ?? .empty)
+                applyFetched(newState, id: id, startedFrom: starts[id] ?? .empty, generation: generations[id] ?? 0)
             }
         }
         pushToWidgets()
@@ -1374,6 +1422,7 @@ final class UsageViewModel {
     /// Push current usage data to the shared App Group store for WidgetKit.
     /// Uses visibleProviders so the widget respects the user's sort order and hidden providers.
     private func pushToWidgets() {
+        guard !isShutDownForUninstall else { return }
         let entries: [(ProviderId, ProviderUsageSnapshot)] = visibleProviders.compactMap { id in
             guard let usage = providerStates[id]?.usage else { return nil }
             return (id, usage)
@@ -1385,10 +1434,14 @@ final class UsageViewModel {
         WidgetDataStore.write(providers: entries, syncedAt: syncedAt)
     }
 
+    /// `generation` is the fetch's number from `beginFetch`: a reading that a newer
+    /// fetch has already replaced is returned for `applyFetched` to drop, without
+    /// caching, alerting on or exporting it.
     private func fetchSingleProvider(
         id: ProviderId,
         provider: any UsageProvider,
-        currentState: ProviderState
+        currentState: ProviderState,
+        generation: Int
     ) async -> ProviderState {
         // Skip providers that aren't connected — just re-check detection
         guard currentState.connection.isConnected else {
@@ -1407,6 +1460,8 @@ final class UsageViewModel {
 
         do {
             let snapshot = try await provider.fetchUsage()
+            // `applyFetched` drops it either way; this just skips the side effects.
+            guard !isSuperseded(id, generation: generation) else { return currentState }
             SettingsService.cacheUsage(snapshot, for: id)
             // Evaluate thresholds after every successful fetch — except last-known web
             // readings: an alert (or "ready again") hours after the fact is noise. The
@@ -1426,7 +1481,9 @@ final class UsageViewModel {
             if let exporter = macSideStateExporter {
                 // A hidden provider isn't shown in the extension either (audit C4).
                 let bridgeSourced = await Self.isBridgeSourced(provider)
-                if hiddenProviders.contains(id) || bridgeSourced {
+                if isSuperseded(id, generation: generation) {
+                    // A newer fetch exported its own reading while we were awaiting.
+                } else if hiddenProviders.contains(id) || bridgeSourced {
                     await exporter.clearNativeSnapshot(provider: id.rawValue)
                 } else {
                     let bridgeSnap = makeBridgeSnapshot(from: snapshot, provider: id)

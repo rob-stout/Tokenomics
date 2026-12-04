@@ -96,33 +96,35 @@ async function loadBridgeState(): Promise<BridgeState | null> {
 // ── Snapshot rendering ────────────────────────────────────────────
 
 /**
- * Bar values for a window. Once its reset has passed, the stored fill belongs to
- * the old window (some readers only refresh while their site's tab is open), so
- * show it empty and "Resetting now" until a new reading arrives.
+ * Bar values for a window. Once its reset has passed since the reading was taken,
+ * the stored fill belongs to the old window (some readers only refresh while their
+ * site's tab is open), so show it empty and "Resetting now" until a new reading
+ * arrives. `capturedAt` is the reading's time (ms), per `hasWindowReset`.
  */
-function barProps(w: WindowUsage) {
-  if (hasWindowReset(w)) {
+function barProps(w: WindowUsage, capturedAt: number | undefined) {
+  if (hasWindowReset(w, capturedAt)) {
     return { label: w.label, utilization: 0, pace: 0, sublabel: 'Resetting now' };
   }
   return { label: w.label, utilization: w.utilization, pace: computePace(w), sublabel: formatTimeUntilReset(w) };
 }
 
 function renderUsageBars(snapshot: ProviderUsageSnapshot) {
+  const capturedAt = snapshot.capturedAt;
   const short = snapshot.shortWindow;
   const long = snapshot.longWindow;
   return (
     <div class="usage-stack">
-      <UsageBar {...barProps(short)} />
+      <UsageBar {...barProps(short, capturedAt)} />
       {long ? (
         <>
           <div class="usage-stack__divider" />
-          <UsageBar isLong {...barProps(long)} />
+          <UsageBar isLong {...barProps(long, capturedAt)} />
         </>
       ) : null}
       {(snapshot.extras.scopedWeekly ?? []).map((w) => (
         <>
           <div class="usage-stack__divider" />
-          <UsageBar isLong {...barProps(w)} />
+          <UsageBar isLong {...barProps(w, capturedAt)} />
         </>
       ))}
       {snapshot.extras.usageCredits ? (
@@ -151,17 +153,18 @@ function formatCredits(c: UsageCredits): string {
 }
 
 function renderNativeBars(snap: BridgeSnapshot, showFooter = true) {
+  const capturedAt = new Date(snap.capturedAt).getTime();
   const short: WindowUsage = bridgeWindowToWindowUsage(snap.shortWindow);
   const long: WindowUsage | null = snap.longWindow
     ? bridgeWindowToWindowUsage(snap.longWindow)
     : null;
   return (
     <div class="usage-stack">
-      <UsageBar {...barProps(short)} />
+      <UsageBar {...barProps(short, capturedAt)} />
       {long ? (
         <>
           <div class="usage-stack__divider" />
-          <UsageBar isLong {...barProps(long)} />
+          <UsageBar isLong {...barProps(long, capturedAt)} />
         </>
       ) : null}
       {showFooter ? <NativeFooter /> : null}

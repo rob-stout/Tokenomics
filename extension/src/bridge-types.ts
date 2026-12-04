@@ -82,6 +82,11 @@ export interface BridgeResponse {
    * it, which means "unknown" and keeps the earlier behaviour.
    */
   macAppRunning?: boolean;
+  /**
+   * False when the host found no trace of the menu-bar app (never installed, as for a
+   * Safari-only App Store user, or uninstalled). Optional: older hosts omit it.
+   */
+  macAppPresent?: boolean;
 }
 
 export const BRIDGE_HOST_NAME = 'com.tokenomics.bridge';

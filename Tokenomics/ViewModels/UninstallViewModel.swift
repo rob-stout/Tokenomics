@@ -58,6 +58,13 @@ final class UninstallViewModel {
     @ObservationIgnored private var pacingWake: (token: Int, continuation: CheckedContinuation<Void, Never>)?
     @ObservationIgnored private var pacingTokens = 0
 
+    /// Runs once when removal starts, before anything is deleted: stops the app's
+    /// own writers (bridge heartbeat and pending writes, polling, widget writes, the
+    /// extension-file watcher) so they can't recreate what the uninstall removes.
+    /// Set by the app at launch, where those services live; tests set a fake. The
+    /// quit-time sweep (`UninstallService`) still runs as the backstop.
+    @ObservationIgnored var stopWriters: (@MainActor () async -> Void)?
+
     @ObservationIgnored private let run: @MainActor (_ progress: @escaping @Sendable (Step) -> Void) async -> Bool
     @ObservationIgnored private let quit: @MainActor () -> Void
     @ObservationIgnored private let showWindow: @MainActor () -> Void
@@ -88,7 +95,9 @@ final class UninstallViewModel {
         guard phase == .confirming else { return }
         phase = .working(checked: 0)
         let (finishedSteps, progress) = AsyncStream.makeStream(of: Step.self)
+        let stopWriters = stopWriters
         let work = Task {
+            if let stopWriters { await stopWriters() }
             let trashed = await run { progress.yield($0) }
             // A run that skipped its reports (the test-process guard) is still
             // over, so every row may check.

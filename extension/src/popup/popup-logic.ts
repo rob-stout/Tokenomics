@@ -253,7 +253,8 @@ export function refreshNotice(
 export const BRIDGE_STALE_MS = 5 * 60 * 1000;
 
 /**
- * - `note`: no Mac app seen (or not recently) — the extension works on its own.
+ * - `note`: no Mac app seen (or not recently), or the host says there's no menu-bar
+ *   app on this Mac — the extension works on its own.
  * - `hostError`: the Mac host answers but refuses the sync (ok:false) — reachable,
  *   not syncing, so it must not read as connected.
  * - `macNotRunning`: the host answered, but says the menu-bar app isn't running,
@@ -271,8 +272,20 @@ export function bridgeBannerKind(state: BridgeState | null, now: number): Bridge
   if (hostErrorIsLatest && now - lastHostError.at < BRIDGE_STALE_MS) return 'hostError';
   const isConnected = lastSuccessAt !== null && now - lastSuccessAt < BRIDGE_STALE_MS;
   if (!isConnected) return 'note';
-  if (state.macAppRunning === false) return 'macNotRunning';
+  if (state.macAppRunning === false) return isMacAppAbsent(state) ? 'note' : 'macNotRunning';
   return status.slice(-5).some((e) => e.level === 'error') ? 'unstable' : 'connected';
+}
+
+/**
+ * "No menu-bar app on this Mac" (Safari-only App Store user, or uninstalled) — the
+ * extension works on its own, so that's a note, not a warning to open an app they
+ * don't have. Hosts that predate `macAppPresent` give it away another way: the Safari
+ * handler reports version "unknown" exactly when there's no mac-side.json, while the
+ * Chromium host reports its own bundle version.
+ */
+function isMacAppAbsent(state: BridgeState): boolean {
+  if (typeof state.macAppPresent === 'boolean') return !state.macAppPresent;
+  return state.lastMacAppVersion === 'unknown';
 }
 
 /**

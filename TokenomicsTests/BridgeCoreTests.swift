@@ -366,9 +366,23 @@ final class BridgeLivenessTests: XCTestCase {
         XCTAssertEqual(response.nativeSnapshots.count, 1)
     }
 
-    func testComposeWithoutMacSideFileReportsNotRunning() {
+    /// No mac-side.json = no menu-bar app here (Safari-only App Store user, or after an
+    /// uninstall). Nothing is live, and the reply says the app is absent so the extension
+    /// shows "works on its own" rather than "open the Mac app" (R1).
+    func testComposeWithoutMacSideFileReportsAppAbsent() {
         let response = BridgeResponseComposer.compose(macSide: nil, request: makeRequest(), macAppVersion: "unknown")
         XCTAssertEqual(response.macAppRunning, false)
+        XCTAssertEqual(response.macAppPresent, false)
+        XCTAssertTrue(response.nativeSnapshots.isEmpty)
+    }
+
+    /// Installed but quit: the file is there with a stale heartbeat, so the warning stays.
+    func testComposeWithStaleHeartbeatReportsPresentButNotRunning() {
+        var mac = makeMacState()
+        mac.heartbeatAt = Date(timeIntervalSince1970: 0)
+        let response = BridgeResponseComposer.compose(macSide: mac, request: makeRequest(), macAppVersion: "2.10.6")
+        XCTAssertEqual(response.macAppRunning, false)
+        XCTAssertEqual(response.macAppPresent, true)
     }
 
     /// Files from 2.10.5 have no heartbeat, so a newer reader can't tell.

@@ -95,9 +95,11 @@ final class NotificationService: ObservableObject {
         didSet { Self.saveAlertStates(alertStates) }
     }
 
-    /// In-flight deliveries, so tests can wait for them before asserting.
-    /// Each removes itself when done.
-    private var deliveries: [UUID: Task<Void, Never>] = [:]
+    /// The most recently queued delivery. Each one waits for the one before it, so
+    /// banners post in the order they were fired: two evaluations milliseconds apart
+    /// (Refresh overlapping a poll) must not post the 90% alert after the 100% one
+    /// under the same identifier. Tests wait on it before asserting.
+    private var lastDelivery: Task<Void, Never>?
 
     /// Whether we've already received notification permission (or attempted to)
     private var permissionStatus: UNAuthorizationStatus = .notDetermined
@@ -422,18 +424,21 @@ final class NotificationService: ObservableObject {
     }
 
     private func deliver(_ work: @escaping @MainActor () async -> Void) {
-        let id = UUID()
-        // Main-actor task: it can't start (or finish) before this assignment.
-        deliveries[id] = Task { [weak self] in
+        let previous = lastDelivery
+        lastDelivery = Task {
+            await previous?.value
             await work()
-            self?.deliveries[id] = nil
         }
     }
 
-    /// Waits for every notification started so far. Tests call this before
-    /// counting what reached the (fake) center.
+    /// Waits for every notification queued so far (each waits for the one before
+    /// it), including any queued while waiting. Tests call this before counting
+    /// what reached the (fake) center.
     func waitForDeliveries() async {
-        for task in Array(deliveries.values) { await task.value }
+        while let last = lastDelivery {
+            await last.value
+            if lastDelivery == last { return }
+        }
     }
 
     // MARK: - Persisted alert state
