@@ -107,22 +107,80 @@ struct BridgeCommand: Codable, Sendable {
     }
 }
 
+// MARK: - Dates on the wire
+
+/// ISO 8601 dates for the bridge, read and written without the OS's `.iso8601` strategy.
+///
+/// Why not `.iso8601`: the system strategy only accepts fractional seconds from the
+/// Swift 6.2 Foundation that shipped with macOS 26. The extension stamps every request
+/// with `toISOString()` (`"…00.123Z"`), so on macOS 14 and 15 every request failed to
+/// decode. Here the fraction is split off and parsed by hand, and only the whole-second
+/// remainder reaches `ISO8601DateFormatter` — a form every supported macOS accepts.
+/// So the result is the same on 14, 15 and 26+, and tests on any OS exercise it.
+enum BridgeDate {
+
+    /// Parses `2026-12-07T06:00:00Z`, `…00.123Z`, `…00.582303+00:00` (any number of
+    /// fraction digits). Nil for anything else.
+    static func parse(_ string: String) -> Date? {
+        guard let timeStart = string.firstIndex(of: "T"),
+              let dot = string[timeStart...].firstIndex(of: ".") else {
+            return wholeSecondFormatter().date(from: string)
+        }
+        let digitsStart = string.index(after: dot)
+        let digitsEnd = string[digitsStart...].firstIndex { !("0"..."9").contains($0) } ?? string.endIndex
+        let digits = string[digitsStart..<digitsEnd]
+        guard !digits.isEmpty, let fraction = Double("0." + digits) else { return nil }
+        let wholeSeconds = String(string[..<dot]) + string[digitsEnd...]
+        return wholeSecondFormatter().date(from: wholeSeconds)?.addingTimeInterval(fraction)
+    }
+
+    /// Whole-second UTC (`2026-12-07T06:00:00Z`), the one form every shipped extension
+    /// and Mac build reads. The fraction is truncated, not rounded, so a stamp is never
+    /// written later than the moment it records.
+    static func string(from date: Date) -> String {
+        let whole = Date(timeIntervalSince1970: floor(date.timeIntervalSince1970))
+        return wholeSecondFormatter().string(from: whole)
+    }
+
+    /// A fresh formatter per call: `ISO8601DateFormatter` isn't `Sendable`, and a bridge
+    /// message carries only a few dozen dates.
+    private static func wholeSecondFormatter() -> ISO8601DateFormatter {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime]
+        return formatter
+    }
+}
+
 // MARK: - JSON coding helpers
 
 extension JSONEncoder {
-    /// Shared encoder configured for bridge wire encoding (ISO 8601 dates).
+    /// Shared encoder for the bridge wire and files: whole-second UTC dates (see `BridgeDate`).
     static var bridge: JSONEncoder {
         let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
+        encoder.dateEncodingStrategy = .custom { date, encoder in
+            var container = encoder.singleValueContainer()
+            try container.encode(BridgeDate.string(from: date))
+        }
         return encoder
     }
 }
 
 extension JSONDecoder {
-    /// Shared decoder configured for bridge wire decoding (ISO 8601 dates).
+    /// Shared decoder for the bridge wire and files. Used by the Chromium host, the
+    /// Safari handler and the Mac app alike, so all three accept the same dates.
     static var bridge: JSONDecoder {
         let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let container = try decoder.singleValueContainer()
+            let raw = try container.decode(String.self)
+            guard let date = BridgeDate.parse(raw) else {
+                throw DecodingError.dataCorruptedError(
+                    in: container,
+                    debugDescription: "Expected an ISO 8601 date with a time zone, got \"\(raw)\""
+                )
+            }
+            return date
+        }
         return decoder
     }
 }
