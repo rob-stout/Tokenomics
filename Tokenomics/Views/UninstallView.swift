@@ -44,17 +44,9 @@ struct UninstallView: View {
     ]
 
     var body: some View {
+        // No in-window title: the native title bar already says "Uninstall
+        // Tokenomics". Onboarding only repeats its title on screens with a stepper.
         VStack(spacing: 0) {
-            // Titlebar-style header — same as ConnectorView's.
-            Text("Uninstall Tokenomics")
-                .font(Tokens.Typography.Onboarding.windowTitle)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
-                .frame(maxWidth: .infinity)
-                // Matches the 28pt below the footer buttons, so the window's top and
-                // bottom edges have the same breathing room.
-                .padding(.top, Tokens.Spacing.s5 + 4)
-                .padding(.bottom, Tokens.Spacing.s2)
-
             // The done state is drawn over the (hidden) confirmation so the window
             // keeps its size instead of jumping shorter.
             ZStack {
@@ -135,9 +127,10 @@ struct UninstallView: View {
                 .foregroundStyle(Tokens.Color.text(scheme))
                 .multilineTextAlignment(.center)
 
+            // Hand-broken into two balanced lines (fixed-width window).
             Text(appTrashed
-                 ? "Your AI tools, history and logins are right where you left them."
-                 : "Everything Tokenomics added is gone. Drag Tokenomics from Applications to the Trash to finish.")
+                 ? "All your AI tools, history, and logins\nare right where you left them."
+                 : "Everything Tokenomics added is gone. Drag Tokenomics\nfrom Applications to the Trash to finish.")
                 .font(Tokens.Typography.Onboarding.lede)
                 .foregroundStyle(Tokens.Color.textMuted(scheme))
                 .multilineTextAlignment(.center)
@@ -149,7 +142,7 @@ struct UninstallView: View {
                 .keyboardShortcut(.defaultAction)
                 .padding(.top, Tokens.Spacing.s7 - 12) // 36pt
 
-            Text("The browser extension stays until you remove it from your browser.")
+            Text("The browser extension stays until\nyou remove it from your browser.")
                 .font(Tokens.Typography.Onboarding.small)
                 .foregroundStyle(Tokens.Color.textSubtle(scheme))
                 .multilineTextAlignment(.center)
