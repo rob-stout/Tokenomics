@@ -1,5 +1,6 @@
 import browser from 'webextension-polyfill';
 import {
+  AuthError as ChatGPTAuthError,
   deriveSnapshot,
   detectChatGPTPlan,
   fetchExactChatGPTReading,
@@ -42,6 +43,9 @@ import {
   setChatGPTPlanAuto,
   setChatGPTPlanOverride,
   setChatGPTSnapshot,
+  setChatGPTAuth,
+  getSignedOutProviders,
+  AUTH_STORAGE_KEYS,
   setClaudeAuth,
   setClaudeSnapshot,
   setGeminiConsumerSnapshot,
@@ -94,6 +98,8 @@ import {
 } from './storage';
 import { isConsentGranted } from './consent-state';
 import type { ProviderId } from './types';
+import type { ProviderVisibilitySetting } from './bridge-types';
+import { pickBadgeValue } from './badge';
 
 const CLAUDE_ALARM = 'claude-poll';
 const MIDJOURNEY_ALARM = 'midjourney-poll';
@@ -179,7 +185,12 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
   else if (alarm.name === UDIO_ALARM) void pollUdio('alarm');
   else if (alarm.name === PLAN_REDETECT_ALARM) void redetectChatGPTPlan('alarm');
   else if (alarm.name === CHATGPT_ALARM) void recomputeChatGPTSnapshot();
-  else if (alarm.name === BRIDGE_HEARTBEAT_ALARM) void sendBridgeBatch('heartbeat').catch(() => undefined);
+  else if (alarm.name === BRIDGE_HEARTBEAT_ALARM) {
+    void sendBridgeBatch('heartbeat').catch(() => undefined);
+    // A window can reset with no new reading (Gemini/Suno read only while their
+    // tab is open); re-evaluating each minute drops it from the badge.
+    void updateBadge();
+  }
 });
 
 browser.storage.onChanged.addListener((changes, area) => {
@@ -191,8 +202,15 @@ browser.storage.onChanged.addListener((changes, area) => {
     void sendBridgeBatch('revoke').catch(() => undefined);
     return;
   }
-  // Visibility also arrives from the Mac through the bridge.
-  if ('pinnedProvider' in changes || 'providerVisibility' in changes) void updateBadge();
+  // Visibility also arrives from the Mac through the bridge; a sign-in state
+  // flip changes what the badge may count.
+  if (
+    'pinnedProvider' in changes ||
+    'providerVisibility' in changes ||
+    AUTH_STORAGE_KEYS.some((key) => key in changes)
+  ) {
+    void updateBadge();
+  }
   if ('chatgptPlanOverride' in changes || 'chatgptPlanAuto' in changes) {
     void recomputeChatGPTSnapshot();
   }
@@ -748,8 +766,19 @@ export async function recomputeChatGPTSnapshot(): Promise<void> {
   // via the web session token.
   const stored = await browser.storage.local.get('chatgptCaps');
   const prior = (stored.chatgptCaps as ChatGPTCaps | undefined) ?? {};
-  const exactReading = await fetchExactChatGPTReading(prior);
+  let exactReading: Awaited<ReturnType<typeof fetchExactChatGPTReading>>;
+  try {
+    exactReading = await fetchExactChatGPTReading(prior);
+  } catch (err) {
+    if (!(err instanceof ChatGPTAuthError)) throw err;
+    // Signed out: no estimate either (it would count against a plan we can't see).
+    await setChatGPTAuth('unauthenticated');
+    await updateBadge();
+    console.log('[tokenomics] chatgpt not signed in');
+    return;
+  }
   if (exactReading) {
+    await setChatGPTAuth('authenticated');
     await setProviderData({ chatgptCaps: exactReading.caps });
     const exact = exactReading.snapshot;
     await setChatGPTSnapshot(exact);
@@ -826,13 +855,12 @@ async function updateBadge(): Promise<void> {
   if (suno) live.suno = suno;
   if (udio) live.udio = udio;
 
-  let value: number | null = null;
-  if (pinned && live[pinned]) {
-    value = Math.round(live[pinned]!.shortWindow.utilization);
-  } else if (!pinned) {
-    const utils = Object.values(live).map((s) => Math.round(s!.shortWindow.utilization));
-    if (utils.length > 0) value = Math.max(...utils);
-  }
+  const [signedOut, visibilityResult] = await Promise.all([
+    getSignedOutProviders(),
+    browser.storage.local.get('providerVisibility'),
+  ]);
+  const visibility = (visibilityResult['providerVisibility'] as Record<string, ProviderVisibilitySetting> | undefined) ?? {};
+  const value = pickBadgeValue({ pinned, snapshots: live, visibility, signedOut, now: Date.now() });
 
   if (value === null) {
     await clearBadge();

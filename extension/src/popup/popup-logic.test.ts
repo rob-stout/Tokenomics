@@ -304,3 +304,20 @@ test('bridgeBannerKind: host ok:false after the last success → hostError, not 
     'unstable',
   );
 });
+
+// ── D1: signed out looks signed out ──
+
+test('D1: provider with unauthenticated auth shows the sign-in state, not its old reading', () => {
+  const list = buildVisibleProviders({
+    visibility: {},
+    webSnapshots: { claude: makeWebSnapshot('claude', Date.now()) as ProviderUsageSnapshot },
+    nativeSnapshots: {},
+    signedOut: new Set(['claude']),
+  });
+  const claude = list.find((vp) => vp.providerId === 'claude');
+  assert.ok(claude);
+  assert.equal(claude.webSnapshot, null, 'old numbers must not be shown');
+  assert.equal(claude.signedOut, true);
+  const grok = list.find((vp) => vp.providerId === 'grok');
+  assert.equal(grok?.signedOut, false);
+});

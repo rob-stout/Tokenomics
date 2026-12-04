@@ -15,6 +15,7 @@ const KEYS = {
   claudeAuth: 'claudeAuth',
   claudeBackoff: 'claudeBackoff',
   chatgptSnapshot: 'chatgptSnapshot',
+  chatgptAuth: 'chatgptAuth',
   chatgptEvents: 'chatgptEvents',
   chatgptPlanAuto: 'chatgptPlanAuto',
   chatgptPlanOverride: 'chatgptPlanOverride',
@@ -205,6 +206,39 @@ export async function setChatGPTSnapshot(snapshot: ProviderUsageSnapshot): Promi
 /** Drop a stale estimate (e.g. the plan turned out to have no message cap). */
 export async function clearChatGPTSnapshot(): Promise<void> {
   await browser.storage.local.remove(KEYS.chatgptSnapshot);
+}
+
+export async function setChatGPTAuth(state: AuthState): Promise<void> {
+  await setProviderData({ [KEYS.chatgptAuth]: state });
+}
+
+// ── Sign-in state, all readers at once ──────────────────────
+
+const AUTH_KEYS: Partial<Record<ProviderId, string>> = {
+  claude: KEYS.claudeAuth,
+  chatgpt: KEYS.chatgptAuth,
+  midjourney: KEYS.midjourneyAuth,
+  elevenlabs: KEYS.elevenLabsAuth,
+  grok: KEYS.grokAuth,
+  perplexity: KEYS.perplexityAuth,
+  leonardo: KEYS.leonardoAuth,
+  udio: KEYS.udioAuth,
+};
+
+/** Storage keys whose change can flip a provider between signed in and signed out. */
+export const AUTH_STORAGE_KEYS: readonly string[] = Object.values(AUTH_KEYS);
+
+/**
+ * Providers whose last read was refused as signed out / expired. Their stored
+ * reading is kept (the Mac ages it out) but must not be shown as current.
+ */
+export async function getSignedOutProviders(): Promise<Set<ProviderId>> {
+  const result = await browser.storage.local.get([...AUTH_STORAGE_KEYS]);
+  const out = new Set<ProviderId>();
+  for (const [id, key] of Object.entries(AUTH_KEYS)) {
+    if (result[key] === 'unauthenticated') out.add(id as ProviderId);
+  }
+  return out;
 }
 
 // ── ChatGPT counter (rolling log of message events) ─────────

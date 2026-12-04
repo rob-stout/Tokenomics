@@ -101,6 +101,8 @@ export interface VisibleProvider {
   webSnapshot: ProviderUsageSnapshot | null;
   /** Null when there is no native snapshot for this provider. */
   nativeSnapshot: BridgeSnapshot | null;
+  /** The provider's site refused the last read as signed out / expired. */
+  signedOut: boolean;
 }
 
 type WebSnapshotMap = Partial<Record<ProviderId, ProviderUsageSnapshot>>;
@@ -125,8 +127,14 @@ export function buildVisibleProviders(args: {
   webSnapshots: WebSnapshotMap;
   nativeSnapshots: Record<string, BridgeSnapshot>;
   order?: readonly string[];
+  /**
+   * Web providers whose last read was refused as signed out. Their stored
+   * reading is old news, so it's treated as no data (the sign-in state shows).
+   */
+  signedOut?: ReadonlySet<ProviderId>;
 }): VisibleProvider[] {
   const { visibility, webSnapshots, nativeSnapshots, order } = args;
+  const signedOut = args.signedOut ?? new Set<ProviderId>();
   const result: VisibleProvider[] = [];
 
   // Helper: check if a provider is enabled. Default is true when no entry exists.
@@ -140,11 +148,12 @@ export function buildVisibleProviders(args: {
   for (const id of WEB_PROVIDERS) {
     if (!isEnabled(id)) continue;
 
-    const webSnap = webSnapshots[id] ?? null;
+    const isSignedOut = signedOut.has(id);
+    const webSnap = isSignedOut ? null : (webSnapshots[id] ?? null);
     const nativeSnap = nativeSnapshots[id] ?? null;
 
     const source = pickSource(webSnap, nativeSnap);
-    result.push({ providerId: id, source, webSnapshot: webSnap, nativeSnapshot: nativeSnap });
+    result.push({ providerId: id, source, webSnapshot: webSnap, nativeSnapshot: nativeSnap, signedOut: isSignedOut });
   }
 
   // Native-only providers — only shown when enabled AND have native data.
@@ -158,7 +167,7 @@ export function buildVisibleProviders(args: {
     // The user hasn't connected the Mac app (or the provider is disabled there).
     if (!nativeSnap) continue;
 
-    result.push({ providerId: id, source: 'native', webSnapshot: null, nativeSnapshot: nativeSnap });
+    result.push({ providerId: id, source: 'native', webSnapshot: null, nativeSnapshot: nativeSnap, signedOut: false });
   }
 
   return sortByOrder(result, (vp) => vp.providerId, order);
