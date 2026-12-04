@@ -332,9 +332,7 @@ struct AutoConnectStep: View {
         resolve: { .init(connected: [.claude, .cursor, .copilot], hasRemaining: true) },
         onFinished: { _ in }
     )
-    .padding(.top, Tokens.Spacing.s6)
-    .padding(.horizontal, 40)
-    .padding(.bottom, Tokens.Spacing.s5 + 4)
+    .windowBody()
     .frame(width: 720, height: 560)
     .background(Tokens.DynamicColor.bg)
     .preferredColorScheme(.light)
@@ -345,9 +343,7 @@ struct AutoConnectStep: View {
         resolve: { .init(connected: [.claude, .cursor, .copilot], hasRemaining: true) },
         onFinished: { _ in }
     )
-    .padding(.top, Tokens.Spacing.s6)
-    .padding(.horizontal, 40)
-    .padding(.bottom, Tokens.Spacing.s5 + 4)
+    .windowBody()
     .frame(width: 720, height: 560)
     .background(Tokens.DynamicColor.bg)
     .preferredColorScheme(.dark)
@@ -358,9 +354,7 @@ struct AutoConnectStep: View {
         resolve: { .init(connected: [.claude], hasRemaining: false) },
         onFinished: { _ in }
     )
-    .padding(.top, Tokens.Spacing.s6)
-    .padding(.horizontal, 40)
-    .padding(.bottom, Tokens.Spacing.s5 + 4)
+    .windowBody()
     .frame(width: 720, height: 560)
     .background(Tokens.DynamicColor.bg)
     .preferredColorScheme(.light)
