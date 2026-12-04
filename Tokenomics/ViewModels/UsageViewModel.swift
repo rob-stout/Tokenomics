@@ -706,14 +706,38 @@ final class UsageViewModel {
         providerOrder = order
     }
 
+    /// `toIndex` is a position among the visible tabs (what the tab bar sees),
+    /// not in `orderedProviders`, which also holds hidden and unconnected ids.
     func moveProvider(_ provider: ProviderId, toIndex: Int) {
-        var order = orderedProviders
-        guard let fromIndex = order.firstIndex(of: provider),
-              fromIndex != toIndex,
-              order.indices.contains(toIndex) else { return }
-        let item = order.remove(at: fromIndex)
-        order.insert(item, at: toIndex)
-        providerOrder = order
+        guard let newOrder = Self.reorderedProviderOrder(
+            moving: provider,
+            toVisibleIndex: toIndex,
+            visible: visibleProviders,
+            order: orderedProviders
+        ) else { return }
+        providerOrder = newOrder
+    }
+
+    /// Pure helper for `moveProvider`: moves `provider` so that, among the
+    /// visible ids, it lands at `toIndex`. It goes just before the visible tab
+    /// it's dropped on when moving left, just after it when moving right, so the
+    /// ids in between (hidden ones included) keep their places. Nil for no-ops.
+    static func reorderedProviderOrder(
+        moving provider: ProviderId,
+        toVisibleIndex toIndex: Int,
+        visible: [ProviderId],
+        order: [ProviderId]
+    ) -> [ProviderId]? {
+        guard let fromVisible = visible.firstIndex(of: provider),
+              fromVisible != toIndex,
+              visible.indices.contains(toIndex) else { return nil }
+        let target = visible[toIndex]
+        var newOrder = order
+        guard let fromIndex = newOrder.firstIndex(of: provider) else { return nil }
+        newOrder.remove(at: fromIndex)
+        guard let targetIndex = newOrder.firstIndex(of: target) else { return nil }
+        newOrder.insert(provider, at: toIndex > fromVisible ? targetIndex + 1 : targetIndex)
+        return newOrder
     }
 
     /// Reorders brand tabs (brand-aggregation popover) by moving a brand's whole
