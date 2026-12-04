@@ -242,9 +242,7 @@ private struct PermissionsPreviewWrapper: View {
 
     var body: some View {
         PermissionsStepBody(didDeny: didDeny, onContinue: {}, onBack: {})
-            .padding(.top, Tokens.Spacing.s6)
-            .padding(.horizontal, 40)
-            .padding(.bottom, Tokens.Spacing.s5 + 4)
+            .windowBody()
             .frame(width: 720, height: 560)
             .background(Tokens.DynamicColor.bg)
     }
