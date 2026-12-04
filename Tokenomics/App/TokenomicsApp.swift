@@ -40,16 +40,19 @@ struct TokenomicsApp: App {
     var body: some Scene {
         MenuBarExtra {
             PopoverView(viewModel: viewModel, updaterService: updaterService)
-                .onAppear {
-                    // Wire the exporter reference once the popover is ready.
-                    // This is idempotent — assigning the same actor reference again is harmless.
-                    viewModel.macSideStateExporter = appDelegate.macSideStateExporter
-                }
         } label: {
             // First-launch routing + polling kickoff live inside MenuBarLabel so
             // the view's environment (openWindow) is available. startPolling()
             // is gated on hasCompletedOnboarding inside the view model.
             MenuBarLabel(viewModel: viewModel)
+                .onAppear {
+                    // Hand the view model the bridge exporter at launch, not on the first
+                    // popover open: until then every native reading went unexported and
+                    // the extension kept showing the previous session's numbers. Order
+                    // against MenuBarLabel's own onAppear doesn't matter: both run in this
+                    // main-actor turn, and polling's first export happens in a later Task.
+                    viewModel.macSideStateExporter = appDelegate.macSideStateExporter
+                }
         }
         .menuBarExtraStyle(.window)
 
