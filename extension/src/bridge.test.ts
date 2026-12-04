@@ -669,3 +669,87 @@ test('C5: same-second stamps — the local value wins the tie', async () => {
   const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['providerVisibility'], r));
   assert.equal(stored.providerVisibility.grok.enabled, false);
 });
+
+// ── C2: a host `ok:false` is a failure, not a sync ──
+
+test('C2: ok:false leaves lastSuccessAt unchanged, records the error, and stores nothing from the reply', async () => {
+  let runs = 0;
+  mock = installMockChrome({
+    nativeMessageResponse: {
+      ok: false,
+      bridgeSchemaVersion: 1,
+      macAppVersion: '2.10.5',
+      ackedAt: '2026-12-04T10:00:00Z',
+      nativeSnapshots: [makeNativeSnapshot('codex', '2026-12-04T10:00:00Z')],
+      settings: { providerVisibility: { grok: { enabled: false, lastChangedAt: '2030-01-01T00:00:00Z' } } },
+      commands: [{ kind: 'refreshWebProviders', issuedAt: '2026-12-04T10:00:00Z' }],
+      error: 'decode failed: x',
+    },
+  });
+  (globalThis as any).chrome = mock;
+  registerRefreshWebProvidersHandler(() => { runs += 1; });
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    bridgeState: { lastSuccessAt: 1234, lastBridgeSchemaVersion: 1, lastMacAppVersion: '2.10.5', status: [] },
+  }, r));
+
+  const result = await sendBridgeBatch('ping');
+
+  assert.equal(result, null);
+  const stored = await new Promise<Record<string, any>>((r) =>
+    chrome.storage.local.get(['bridgeState', 'nativeSnapshots', 'providerVisibility'], r));
+  assert.equal(stored.bridgeState.lastSuccessAt, 1234, 'lastSuccessAt must not move');
+  const last = stored.bridgeState.status.at(-1);
+  assert.equal(last.level, 'error');
+  assert.ok(last.message.includes('decode failed: x'));
+  assert.equal(stored.bridgeState.lastHostError.message, 'decode failed: x');
+  assert.equal(stored.nativeSnapshots, undefined, 'no native snapshots merged');
+  assert.equal(stored.providerVisibility, undefined, 'no settings merged');
+  assert.equal(runs, 0, 'no commands dispatched');
+});
+
+test('C2: a later ok:true clears the host error', async () => {
+  mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    bridgeState: { lastSuccessAt: null, lastBridgeSchemaVersion: 1, lastMacAppVersion: null, status: [], lastHostError: { at: 1, message: 'x' } },
+  }, r));
+  await sendBridgeBatch('ping');
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['bridgeState'], r));
+  assert.equal(stored.bridgeState.lastHostError, null);
+  assert.ok(stored.bridgeState.lastSuccessAt > 0);
+});
+
+// ── CD2-4: never claim a newer schema than the Mac speaks ──
+
+test('CD2-4: request schemaVersion never exceeds the version the Mac last reported', async () => {
+  let sent: any = null;
+  mock = installMockChrome({ nativeMessageResponse: makeNativeResponse() });
+  const realSend = mock.runtime.sendNativeMessage;
+  mock.runtime.sendNativeMessage = (host, msg, cb) => { sent = msg; realSend(host, msg, cb); };
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({
+    consent: { version: 99 },
+    bridgeState: { lastSuccessAt: null, lastBridgeSchemaVersion: 0, lastMacAppVersion: null, status: [] },
+  }, r));
+  await sendBridgeBatch('ping');
+  assert.equal(sent.schemaVersion, BRIDGE_SCHEMA_VERSION, 'nonsense (<1) reports are ignored');
+
+  await new Promise<void>((r) => chrome.storage.local.set({
+    bridgeState: { lastSuccessAt: null, lastBridgeSchemaVersion: 7, lastMacAppVersion: null, status: [] },
+  }, r));
+  await sendBridgeBatch('ping');
+  assert.equal(sent.schemaVersion, BRIDGE_SCHEMA_VERSION, 'a newer Mac gets our own version');
+});
+
+test('CD2-4: an ok:false reply still records the schema the host speaks', async () => {
+  mock = installMockChrome({
+    nativeMessageResponse: { ok: false, bridgeSchemaVersion: 1, error: 'unsupported schemaVersion 2' },
+  });
+  (globalThis as any).chrome = mock;
+  await new Promise<void>((r) => chrome.storage.local.set({ consent: { version: 99 } }, r));
+  await sendBridgeBatch('ping');
+  const stored = await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['bridgeState'], r));
+  assert.equal(stored.bridgeState.lastBridgeSchemaVersion, 1);
+});

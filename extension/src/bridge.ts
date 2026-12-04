@@ -85,6 +85,12 @@ export interface BridgeState {
   lastMacAppVersion: string | null;
   /** Ring buffer, capped at BRIDGE_STATUS_CAP entries. */
   status: BridgeStatusEntry[];
+  /**
+   * The Mac host answered but refused the exchange (`ok:false`): reachable but not
+   * syncing, which the popup must not show as "connected". Cleared on success.
+   * Optional: states stored by older builds don't have it.
+   */
+  lastHostError?: { at: number; message: string } | null;
 }
 
 export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping';
@@ -261,6 +267,21 @@ function mergeNativeSnapshots(
 
 // ── Core send ────────────────────────────────────────────────────
 
+function isOkResponse(raw: unknown): raw is BridgeResponse {
+  return typeof raw === 'object' && raw !== null && (raw as { ok?: unknown }).ok === true;
+}
+
+/**
+ * Never claim a newer schema than the Mac last said it speaks: the host rejects a
+ * request whose schemaVersion is above its own outright, and extensions update
+ * long before Mac apps do. This only works while new request fields stay
+ * optional, so a version bump must be additive (older hosts ignore unknown keys).
+ */
+function requestSchemaVersion(state: BridgeState): number {
+  const mac = state.lastBridgeSchemaVersion;
+  return typeof mac === 'number' && mac >= 1 ? Math.min(BRIDGE_SCHEMA_VERSION, mac) : BRIDGE_SCHEMA_VERSION;
+}
+
 async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null> {
   // 1. Gather provider snapshots directly from chrome.storage.local (avoids
   //    pulling in webextension-polyfill — storage.ts owns those reads in prod,
@@ -294,8 +315,9 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
 
   // 3. Build the request envelope
   const wireOrder = toWireOrder(providerOrder);
+  const priorState = await loadBridgeState();
   const request: BridgeRequest = {
-    schemaVersion: BRIDGE_SCHEMA_VERSION,
+    schemaVersion: requestSchemaVersion(priorState),
     envelopeSentAt: toWireDate(Date.now()) ?? '',
     extensionId: chrome.runtime.id,
     snapshots,
@@ -325,6 +347,19 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
     if (chrome.runtime.lastError?.message?.includes('host not found')) {
       state.lastSuccessAt = null;
     }
+    await saveBridgeState(state);
+    return null;
+  }
+
+  // The host answers every failure (undecodable request, unsupported schema,
+  // oversized message, no bridge folder) with a well-formed `ok:false` frame.
+  if (!isOkResponse(response)) {
+    const raw = response as Partial<BridgeResponse> | undefined;
+    const message = typeof raw?.error === 'string' && raw.error !== '' ? raw.error : 'unknown error';
+    state.status = appendStatus(state.status, 'error', `Mac bridge error: ${message}`);
+    state.lastHostError = { at: Date.now(), message };
+    // The error frame still says which schema the host speaks; the next request uses it.
+    if (typeof raw?.bridgeSchemaVersion === 'number') state.lastBridgeSchemaVersion = raw.bridgeSchemaVersion;
     await saveBridgeState(state);
     return null;
   }
@@ -370,6 +405,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
 
   // Update state on success
   state.lastSuccessAt = Date.now();
+  state.lastHostError = null;
   state.lastBridgeSchemaVersion = response.bridgeSchemaVersion ?? null;
   state.lastMacAppVersion = response.macAppVersion ?? null;
   state.status = appendStatus(state.status, 'ok', `Bridge ok — Mac app ${response.macAppVersion}`);

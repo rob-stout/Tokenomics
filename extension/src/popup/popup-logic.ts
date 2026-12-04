@@ -5,6 +5,7 @@
  * snapshots into a single ordered list, filtered by per-provider visibility.
  */
 
+import type { BridgeState } from '../bridge';
 import type { BridgeSnapshot, ProviderVisibilitySetting } from '../bridge-types';
 import type { ProviderUsageSnapshot } from '../snapshot';
 import { sortByOrder } from '../provider-order';
@@ -212,6 +213,31 @@ export function bridgeWindowToWindowUsage(w: BridgeSnapshot['shortWindow']): {
  */
 export function isWebProvider(id: ProviderId): boolean {
   return (WEB_PROVIDERS as readonly string[]).includes(id);
+}
+
+// ── Mac app banner ───────────────────────────────────────────────
+
+/** Beyond this the last exchange is too old to call the Mac app connected. */
+export const BRIDGE_STALE_MS = 5 * 60 * 1000;
+
+/**
+ * - `note`: no Mac app seen (or not recently) — the extension works on its own.
+ * - `hostError`: the Mac host answers but refuses the sync (ok:false) — reachable,
+ *   not syncing, so it must not read as connected.
+ * - `unstable`: connected, with recent errors.
+ * - `connected`: a recent exchange succeeded.
+ */
+export type BridgeBannerKind = 'note' | 'hostError' | 'unstable' | 'connected';
+
+export function bridgeBannerKind(state: BridgeState | null, now: number): BridgeBannerKind | null {
+  if (!state) return null;
+  const { lastSuccessAt, lastHostError, status } = state;
+  const hostErrorIsLatest =
+    !!lastHostError && (lastSuccessAt === null || lastHostError.at >= lastSuccessAt);
+  if (hostErrorIsLatest && now - lastHostError.at < BRIDGE_STALE_MS) return 'hostError';
+  const isConnected = lastSuccessAt !== null && now - lastSuccessAt < BRIDGE_STALE_MS;
+  if (!isConnected) return 'note';
+  return status.slice(-5).some((e) => e.level === 'error') ? 'unstable' : 'connected';
 }
 
 // Re-export the full list for consumers that need to enumerate all known providers.
