@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import os
 
@@ -474,9 +475,13 @@ actor GuidedInstallRunner {
 
     /// A stream that ends when `process` exits. Set it up before `run()` so a
     /// process that exits instantly can't be missed.
-    private static func exitSignal(for process: Process) -> AsyncStream<Void> {
+    private static func exitSignal(
+        for process: Process,
+        onExit: @escaping @Sendable () -> Void = {}
+    ) -> AsyncStream<Void> {
         let (signal, continuation) = AsyncStream<Void>.makeStream()
         process.terminationHandler = { _ in
+            onExit()
             continuation.yield()
             continuation.finish()
         }
@@ -717,6 +722,54 @@ actor GuidedInstallRunner {
         "'" + string.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
+    // MARK: - Quit cleanup
+
+    /// Identifies one started process in the quit registry.
+    private struct ProcessGroupID: Hashable, Sendable {
+        let id = UUID()
+    }
+
+    private struct QuitRegistry {
+        var groups: [ProcessGroupID: pid_t] = [:]
+        var observerInstalled = false
+    }
+
+    private static let quitRegistry = OSAllocatedUnfairLock(initialState: QuitRegistry())
+
+    /// Sign-in CLIs we start are stopped when Tokenomics quits.
+    ///
+    /// **Why:** they don't end with us. gemini relaunches itself as a child node
+    /// and waits for the browser sign-in with a local web server open, so after a
+    /// quit mid-sign-in it kept running, orphaned, for as long as its own timeout.
+    /// Only sign-in CLIs are tracked: an install that's already underway is left
+    /// to finish rather than cut off halfway.
+    private static func stopOnQuit(remember group: ProcessGroupID, pid: pid_t) {
+        let installObserver = quitRegistry.withLock { registry -> Bool in
+            registry.groups[group] = pid
+            defer { registry.observerInstalled = true }
+            return !registry.observerInstalled
+        }
+        guard installObserver else { return }
+        // The token is never removed: the observer lives as long as the app.
+        _ = NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification, object: nil, queue: nil
+        ) { _ in
+            stopTrackedProcessesForQuit()
+        }
+    }
+
+    private static func stopOnQuit(forget group: ProcessGroupID) {
+        quitRegistry.withLock { _ = $0.groups.removeValue(forKey: group) }
+    }
+
+    /// Signals every tracked sign-in CLI and its children. Runs at quit.
+    static func stopTrackedProcessesForQuit() {
+        let pids = quitRegistry.withLock { Array($0.groups.values) }
+        for pid in pids where pid > 0 && getpgid(pid) == pid {
+            kill(-pid, SIGTERM)
+        }
+    }
+
     // MARK: - Private process runner
 
     private func runProcess(
@@ -743,9 +796,14 @@ actor GuidedInstallRunner {
         // Wait for exit without blocking the actor. `waitUntilExit()` would hold the
         // actor for the process's whole life, so `cancel()` couldn't run until a
         // long-lived CLI (the interactive `gemini`) exited on its own — i.e. never.
-        let exitSignal = Self.exitSignal(for: process)
+        // Forgotten the moment it exits, so quitting can never signal a reused pid.
+        let processGroup = ProcessGroupID()
+        let exitSignal = Self.exitSignal(for: process) { Self.stopOnQuit(forget: processGroup) }
 
         try process.run()
+        Self.stopOnQuit(remember: processGroup, pid: process.processIdentifier)
+        // An instant exit may have run the forget above before this remember.
+        if !process.isRunning { Self.stopOnQuit(forget: processGroup) }
         Self.log.info("[GuidedInstallRunner] \(executable.lastPathComponent) \(args.joined(separator: " ")) (pid=\(process.processIdentifier))")
 
         // One scanner for both pipes: gh prints the code and the URL on separate lines.

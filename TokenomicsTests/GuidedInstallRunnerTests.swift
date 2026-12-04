@@ -93,6 +93,27 @@ final class GuidedInstallRunnerTests: XCTestCase {
 
         for _ in 0..<3 { handle.writeStdin("y\n") }
     }
+    /// A sign-in CLI must not outlive Tokenomics: quitting mid-sign-in used to
+    /// leave gemini (and the node child it starts) running, orphaned.
+    func testQuittingStopsARunningSignInCommandAndItsChildren() async throws {
+        let runner = GuidedInstallRunner()
+        let handle = try await runner.runCommand(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            args: ["-c", "sleep 31 & echo child $!; wait"])
+
+        let started = Date()
+        var childPID: pid_t?
+        for await event in handle.events {
+            if case .stdout(let line) = event, line.hasPrefix("child ") {
+                childPID = pid_t(line.dropFirst("child ".count))
+                GuidedInstallRunner.stopTrackedProcessesForQuit()
+            }
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(started), 5)
+        let child = try XCTUnwrap(childPID)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotEqual(kill(child, 0), 0, "the CLI's child is still running")
+    }
 }
 
 final class OutputLineSplitterTests: XCTestCase {
