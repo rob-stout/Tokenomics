@@ -238,3 +238,132 @@ final class BridgeWireTypesTests: XCTestCase {
         XCTAssertEqual(decoded.planLabel, "Max 5")
     }
 }
+
+// MARK: - Bridge dates (C1)
+//
+// These call `BridgeDate` and `JSONDecoder.bridge` directly, so they check the parser
+// itself rather than how lenient the macOS running the tests happens to be: the system
+// `.iso8601` strategy accepts these strings on macOS 26+ and rejects them on 14 and 15.
+
+final class BridgeDateTests: XCTestCase {
+
+    /// 2026-12-07T06:00:00Z
+    private let base: TimeInterval = 1_796_623_200
+
+    func testParse_acceptsOneToNineFractionDigits() throws {
+        let cases: [(String, TimeInterval)] = [
+            ("2026-12-07T06:00:00.1Z", 0.1),
+            ("2026-12-07T06:00:00.12Z", 0.12),
+            ("2026-12-07T06:00:00.123Z", 0.123),
+            ("2026-12-07T06:00:00.1234Z", 0.1234),
+            ("2026-12-07T06:00:00.12345Z", 0.12345),
+            ("2026-12-07T06:00:00.123456Z", 0.123456),
+            ("2026-12-07T06:00:00.1234567Z", 0.1234567),
+            ("2026-12-07T06:00:00.12345678Z", 0.12345678),
+            ("2026-12-07T06:00:00.123456789Z", 0.123456789),
+        ]
+        for (string, fraction) in cases {
+            let date = try XCTUnwrap(BridgeDate.parse(string), string)
+            XCTAssertEqual(date.timeIntervalSince1970, base + fraction, accuracy: 1e-6, string)
+        }
+    }
+
+    func testParse_acceptsWholeSecondsAndOffsets() throws {
+        XCTAssertEqual(try XCTUnwrap(BridgeDate.parse("2026-12-07T06:00:00Z")).timeIntervalSince1970, base)
+        XCTAssertEqual(try XCTUnwrap(BridgeDate.parse("2026-12-07T06:00:00+00:00")).timeIntervalSince1970, base)
+        XCTAssertEqual(try XCTUnwrap(BridgeDate.parse("2026-12-07T07:00:00+01:00")).timeIntervalSince1970, base)
+        // Claude's resets_at shape: microseconds plus a numeric offset.
+        let claude = try XCTUnwrap(BridgeDate.parse("2026-11-26T03:19:59.582303+00:00"))
+        XCTAssertEqual(claude.timeIntervalSince1970, 1_795_663_199.582303, accuracy: 1e-6)
+    }
+
+    func testParse_rejectsMalformedAndZonelessStrings() {
+        for bad in ["", "garbage", "2026-12-07", "2026-12-07T06:00:00", "2026-12-07T06:00:00.Z",
+                    "2026-12-07T06:00:00.123", "Mon, 07 Dec 2026 06:00:00 GMT"] {
+            XCTAssertNil(BridgeDate.parse(bad), bad)
+        }
+    }
+
+    /// Older extensions and Mac builds read whole seconds only, so that's all the Mac writes.
+    func testEncoder_writesWholeSecondUTC() throws {
+        let stamp = ProviderOrderSetting(order: ["claude"], lastChangedAt: Date(timeIntervalSince1970: base + 0.9))
+        let json = try XCTUnwrap(String(data: JSONEncoder.bridge.encode(stamp), encoding: .utf8))
+        XCTAssertTrue(json.contains("\"2026-12-07T06:00:00Z\""), json)
+    }
+
+    /// The shapes the extension really sends: `toISOString()` envelope and capture
+    /// stamps, plus pass-through provider resets with 6-digit fractions.
+    func testDecoder_acceptsWhatBridgeTsEmits() throws {
+        let json = """
+        {"schemaVersion":1,"envelopeSentAt":"2026-12-04T14:56:03.222Z","extensionId":"x",
+         "snapshots":[
+          {"provider":"claude","capturedAt":"2026-12-04T10:00:00.123Z","planLabel":"Max",
+           "shortWindow":{"label":"5h","utilization":0.4,"resetsAt":"2026-11-26T03:19:59.582303+00:00","windowDurationSec":18000},
+           "longWindow":null},
+          {"provider":"perplexity","capturedAt":"2026-12-04T10:00:00Z","planLabel":"Pro",
+           "shortWindow":{"label":"Week","utilization":0.1,"resetsAt":"2026-12-07T19:11:48.858000Z","windowDurationSec":604800},
+           "longWindow":null}],
+         "settings":{"providerVisibility":{"grok":{"enabled":false,"lastChangedAt":"2026-12-04T10:00:05.900Z"}}}}
+        """
+        let request = try JSONDecoder.bridge.decode(BridgeRequest.self, from: Data(json.utf8))
+        XCTAssertEqual(request.envelopeSentAt.timeIntervalSince1970, 1_796_396_163.222, accuracy: 1e-3)
+        XCTAssertEqual(request.snapshots.map(\.provider), ["claude", "perplexity"])
+        XCTAssertEqual(request.snapshots[0].capturedAt.timeIntervalSince1970, 1_796_378_400.123, accuracy: 1e-3)
+        XCTAssertEqual(request.snapshots[1].shortWindow.resetsAt.timeIntervalSince1970, 1_796_670_708.858, accuracy: 1e-3)
+        XCTAssertTrue(request.droppedSnapshots.isEmpty)
+        XCTAssertEqual(request.settings?.providerVisibility["grok"]?.enabled, false)
+    }
+}
+
+// MARK: - Lossy snapshot decoding (CD2-1) and the clear flag (CD2-2)
+
+final class BridgeRequestDecodingTests: XCTestCase {
+
+    private func snapshotJSON(_ provider: String, resetsAt: String = "2026-12-07T06:00:00Z", utilization: String = "0.5") -> String {
+        """
+        {"provider":"\(provider)","capturedAt":"2026-12-04T10:00:00.123Z","planLabel":"Pro",
+         "shortWindow":{"label":"5h","utilization":\(utilization),"resetsAt":"\(resetsAt)","windowDurationSec":18000},
+         "longWindow":null}
+        """
+    }
+
+    private func requestJSON(snapshots: [String], extra: String = "") -> Data {
+        Data("""
+        {"schemaVersion":1,"envelopeSentAt":"2026-12-04T10:00:00.000Z","extensionId":"x",
+         "snapshots":[\(snapshots.joined(separator: ","))]\(extra)}
+        """.utf8)
+    }
+
+    func testOneUndecodableSnapshotDoesNotRejectTheRequest() throws {
+        let data = requestJSON(snapshots: [
+            snapshotJSON("chatgpt"),
+            snapshotJSON("perplexity", resetsAt: "2026-12-07"),   // date only
+            snapshotJSON("grok", utilization: "null"),             // NaN serialised by JSON.stringify
+            snapshotJSON("midjourney"),
+        ])
+        let request = try JSONDecoder.bridge.decode(BridgeRequest.self, from: data)
+        XCTAssertEqual(request.snapshots.map(\.provider), ["chatgpt", "midjourney"])
+        XCTAssertEqual(request.droppedSnapshots.count, 2)
+    }
+
+    func testClearWebSnapshots_readFromTopLevelOrRequestedActions() throws {
+        let none = try JSONDecoder.bridge.decode(BridgeRequest.self, from: requestJSON(snapshots: []))
+        XCTAssertFalse(none.wantsWebSnapshotsCleared)
+
+        let topLevel = try JSONDecoder.bridge.decode(
+            BridgeRequest.self, from: requestJSON(snapshots: [], extra: ",\"clearWebSnapshots\":true"))
+        XCTAssertTrue(topLevel.wantsWebSnapshotsCleared)
+
+        let inActions = try JSONDecoder.bridge.decode(
+            BridgeRequest.self, from: requestJSON(snapshots: [], extra: ",\"requestedActions\":{\"clearWebSnapshots\":true}"))
+        XCTAssertTrue(inActions.wantsWebSnapshotsCleared)
+    }
+
+    /// The bookkeeping field never goes on the wire.
+    func testDroppedSnapshotsIsNotEncoded() throws {
+        var request = try JSONDecoder.bridge.decode(BridgeRequest.self, from: requestJSON(snapshots: []))
+        request.droppedSnapshots = ["x"]
+        let json = try XCTUnwrap(String(data: JSONEncoder.bridge.encode(request), encoding: .utf8))
+        XCTAssertFalse(json.contains("droppedSnapshots"))
+    }
+}

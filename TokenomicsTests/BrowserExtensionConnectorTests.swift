@@ -455,3 +455,64 @@ final class BrowserExtensionConnectorTests: XCTestCase {
         XCTAssertFalse(state.isFresh(within: 5))   // 10s ago > 5s window → stale
     }
 }
+
+// MARK: - Install destination per default browser (X3-6)
+
+/// Reports a specific default-browser bundle ID.
+struct StubBundleIDBrowserDetector: DefaultBrowserDetector {
+    let bundleID: String?
+
+    @MainActor func isSafariDefault() -> Bool { bundleID == "com.apple.Safari" }
+    @MainActor func defaultBrowserBundleID() -> String? { bundleID }
+}
+
+final class BrowserExtensionDestinationTests: XCTestCase {
+
+    func testBrowserKind_mapsBundleIDs() {
+        XCTAssertEqual(BrowserExtensionConnector.browserKind(forBundleID: "com.apple.Safari"), .safari)
+        XCTAssertEqual(BrowserExtensionConnector.browserKind(forBundleID: "com.microsoft.edgemac"), .edge)
+        XCTAssertEqual(BrowserExtensionConnector.browserKind(forBundleID: "com.microsoft.edgemac.Beta"), .edge)
+        XCTAssertEqual(BrowserExtensionConnector.browserKind(forBundleID: "org.mozilla.firefox"), .unsupported)
+        XCTAssertEqual(BrowserExtensionConnector.browserKind(forBundleID: "com.google.Chrome"), .other)
+        XCTAssertEqual(BrowserExtensionConnector.browserKind(forBundleID: "com.brave.Browser"), .other)
+        XCTAssertEqual(BrowserExtensionConnector.browserKind(forBundleID: nil), .other)
+    }
+
+    private func connector(bundleID: String?, opener: StubURLOpener, clock: StubConnectorClock = StubConnectorClock()) -> BrowserExtensionConnector {
+        BrowserExtensionConnector(
+            webCompanion: StubWebCompanionService(state: .stale()),
+            clock: clock,
+            opener: opener,
+            browserDetector: StubBundleIDBrowserDetector(bundleID: bundleID)
+        )
+    }
+
+    func testEdgeDefault_opensEdgeAddOns() async {
+        let opener = StubURLOpener()
+        let connector = connector(bundleID: "com.microsoft.edgemac", opener: opener)
+
+        guard case .confirmingInstall(_, _, _, _, _, let primaryLabel, _) = await connector.currentStep() else {
+            return XCTFail("Expected the install step")
+        }
+        XCTAssertEqual(primaryLabel, "Open Edge Add-ons")
+        await connector.performPrimaryAction()
+        XCTAssertEqual(opener.openedURLs.last?.host, "microsoftedge.microsoft.com")
+        XCTAssertTrue(opener.openedURLs.last?.absoluteString.contains("akeboakoapnlcliaebljgefnihpmohhk") == true)
+    }
+
+    /// Firefox can't install the extension, so no store is opened and no
+    /// "Connecting" wait starts for a heartbeat that can't come.
+    func testFirefoxDefault_opensHelpPageWithoutPolling() async {
+        let opener = StubURLOpener()
+        let clock = StubConnectorClock()
+        let connector = connector(bundleID: "org.mozilla.firefox", opener: opener, clock: clock)
+
+        await connector.performPrimaryAction()
+
+        XCTAssertEqual(opener.openedURLs.last?.host, "trytokenomics.com")
+        guard case .confirmingInstall = await connector.currentStep() else {
+            return XCTFail("Should stay on the install step, not show Connecting")
+        }
+        XCTAssertEqual(clock.sleepCallCount, 0)
+    }
+}

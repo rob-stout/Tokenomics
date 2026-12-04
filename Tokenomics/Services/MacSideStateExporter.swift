@@ -27,12 +27,13 @@ actor MacSideStateExporter {
     init(containerURL: URL? = BridgeFileIO.containerURL(), mirrorURLs: [URL] = []) {
         self.containerURL = containerURL
         self.mirrorURLs = mirrorURLs
-        // Load existing mac-side.json on startup so state survives relaunches.
-        if let url = containerURL {
-            self.currentMacSideState = Self.readFromDisk(containerURL: url) ?? Self.emptyState()
-        } else {
-            self.currentMacSideState = Self.emptyState()
-        }
+        // Load existing mac-side.json on startup so settings and commands survive
+        // relaunches. Native snapshots don't: the first poll after launch re-exports
+        // every provider that's still connected, and one disconnected, signed out or
+        // uninstalled while the app was closed would otherwise be served forever.
+        var state = containerURL.flatMap(Self.readFromDisk(containerURL:)) ?? Self.emptyState()
+        state.nativeSnapshots = [:]
+        self.currentMacSideState = state
     }
 
     // MARK: - Public API
@@ -83,6 +84,21 @@ actor MacSideStateExporter {
         scheduleWrite()
     }
 
+    /// Stamps `heartbeatAt` now and then every `interval` while the app runs, so the
+    /// bridge hosts can tell a running menu-bar app from a file left behind after a quit.
+    /// Idempotent. Call once at launch.
+    func startHeartbeat(every interval: Duration = .seconds(60)) {
+        guard heartbeatTask == nil else { return }
+        heartbeatTask = Task { [weak self] in
+            while !Task.isCancelled {
+                // Weak so the loop ends once the exporter is gone, and never holds it
+                // alive across the sleep.
+                guard await self?.beat() != nil else { return }
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
     /// The timestamp of the last successful disk write. Useful for diagnostics.
     var lastWrittenAt: Date? { _lastWrittenAt }
 
@@ -93,6 +109,13 @@ actor MacSideStateExporter {
     private var currentMacSideState: MacSideState
     private var _lastWrittenAt: Date?
     private var pendingWriteTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
+
+    /// Doesn't touch `updatedAt`: that records data changes, the heartbeat only liveness.
+    private func beat() {
+        currentMacSideState.heartbeatAt = Date()
+        scheduleWrite()
+    }
 
     private func scheduleWrite() {
         pendingWriteTask?.cancel()

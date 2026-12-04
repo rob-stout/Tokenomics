@@ -35,20 +35,37 @@ struct WorkspaceURLOpener: URLOpener {
 
 /// Detects the user's default browser so the connector can route to the right
 /// install destination. Safari can only get the extension via the Mac App
-/// Store companion app — every other browser uses the Chrome Web Store.
+/// Store companion app, Edge has its own store, and other Chromium browsers use
+/// the Chrome Web Store (see `BrowserExtensionConnector.browserKind(forBundleID:)`).
 protocol DefaultBrowserDetector: Sendable {
     @MainActor func isSafariDefault() -> Bool
+    /// The default browser's bundle identifier, so Edge can be sent to its own store.
+    @MainActor func defaultBrowserBundleID() -> String?
+}
+
+extension DefaultBrowserDetector {
+    /// Detectors that only know "Safari or not" keep working: not-Safari maps to the
+    /// Chrome Web Store as before.
+    @MainActor func defaultBrowserBundleID() -> String? {
+        isSafariDefault() ? WorkspaceDefaultBrowserDetector.safariBundleID : nil
+    }
 }
 
 /// Production detector — asks Launch Services which app would open an https
 /// URL (the standard way to read the default browser) and checks its bundle
 /// identifier against Safari's.
 struct WorkspaceDefaultBrowserDetector: DefaultBrowserDetector {
+    static let safariBundleID = "com.apple.Safari"
+
     @MainActor func isSafariDefault() -> Bool {
+        defaultBrowserBundleID() == Self.safariBundleID
+    }
+
+    @MainActor func defaultBrowserBundleID() -> String? {
         guard let appURL = NSWorkspace.shared.urlForApplication(toOpen: URL(string: "https://apple.com")!) else {
-            return false
+            return nil
         }
-        return Bundle(url: appURL)?.bundleIdentifier == "com.apple.Safari"
+        return Bundle(url: appURL)?.bundleIdentifier
     }
 }
 
@@ -105,6 +122,17 @@ actor BrowserExtensionConnector: ProviderConnector {
         string: "https://chromewebstore.google.com/detail/nolficmmhjkgmoclepbclpmefilhlejl"
     )!
 
+    /// Edge Add-ons listing (the ID allowed in the NMH manifest). Installing from the
+    /// Chrome Web Store in Edge needs "Allow extensions from other stores" and puts the
+    /// user on a second ID and update channel.
+    private static let edgeAddOnsURL = URL(
+        string: "https://microsoftedge.microsoft.com/addons/detail/akeboakoapnlcliaebljgefnihpmohhk"
+    )!
+
+    /// Help page listing the browsers the extension works in, for a default browser
+    /// that can't install it.
+    private static let browserHelpURL = URL(string: "https://trytokenomics.com/help/browsers")!
+
     /// App Store listing URL for "Tokenomics for Safari" — the sandboxed Mac
     /// App Store companion app that hosts the Safari Web Extension. Safari has
     /// no unpacked/dev-keypair install path (unlike Chrome), so it's the only
@@ -131,11 +159,36 @@ actor BrowserExtensionConnector: ProviderConnector {
     private static let installFootnote = "The extension reads your usage numbers, not your prompts, messages, or files. It talks to the AI sites you use and to Tokenomics on your Mac, and nowhere else."
 
     /// Which store the "install the extension" step should point at. Safari
-    /// only ever gets the extension through its Mac App Store companion app;
-    /// every other browser goes to the Chrome Web Store listing.
-    private enum BrowserKind: Sendable {
+    /// only ever gets the extension through its Mac App Store companion app.
+    enum BrowserKind: Sendable, Equatable {
         case safari
+        case edge
+        /// Firefox and its builds: no Chrome Web Store, no native messaging host.
+        case unsupported
+        /// Chrome, Brave, Arc, any other or unknown browser: the Chrome Web Store.
         case other
+    }
+
+    /// Maps the default browser to an install destination. Unknown browsers go to the
+    /// Chrome Web Store, as before: most Mac browsers that aren't Safari or Firefox are
+    /// Chromium builds that can install from it. Bundle IDs: Edge `com.microsoft.edgemac`
+    /// (+ `.Beta`/`.Dev`/`.Canary`), Firefox `org.mozilla.firefox` and other Mozilla builds.
+    static func browserKind(forBundleID bundleID: String?) -> BrowserKind {
+        guard let id = bundleID?.lowercased() else { return .other }
+        if id == WorkspaceDefaultBrowserDetector.safariBundleID.lowercased() { return .safari }
+        if id.hasPrefix("com.microsoft.edgemac") { return .edge }
+        if id.hasPrefix("org.mozilla.") { return .unsupported }
+        return .other
+    }
+
+    /// Where the install CTA goes for each kind.
+    static func destinationURL(for browser: BrowserKind) -> URL {
+        switch browser {
+        case .safari: return appStoreURL
+        case .edge: return edgeAddOnsURL
+        case .unsupported: return browserHelpURL
+        case .other: return webStoreURL
+        }
     }
 
     /// The "install the extension" step. Rendered with `ConfirmInstallStep`, which
@@ -159,7 +212,16 @@ actor BrowserExtensionConnector: ProviderConnector {
                 // The CTA opens the Help page on supported browsers, so say that.
                 primaryLabel: "See browser options"
             )
-        case .other:
+        case .unsupported:
+            return .confirmingInstall(
+                title: "Use Chrome, Edge, Brave or Arc",
+                body: "The Tokenomics extension doesn't run in your default browser. Install it in Chrome, Edge, Brave or Arc to read your web usage — ChatGPT, Gemini, and more — or skip this step and come back later.",
+                commandPreview: nil,
+                footnote: Self.installFootnote,
+                skipLabel: "Skip for now",
+                primaryLabel: "See browser options"
+            )
+        case .edge, .other:
             return .confirmingInstall(
                 title: "Install the browser extension",
                 body: "Tokenomics reads your web usage — ChatGPT, Gemini, and more — through a lightweight browser extension. Install it and come back; we'll detect it automatically.",
@@ -168,7 +230,7 @@ actor BrowserExtensionConnector: ProviderConnector {
                 skipLabel: "Skip for now",
                 // Same reasoning as the Safari branch — the CTA opens the
                 // Chrome Web Store, so the button should say that.
-                primaryLabel: "Open Chrome Web Store"
+                primaryLabel: browser == .edge ? "Open Edge Add-ons" : "Open Chrome Web Store"
             )
         }
     }
@@ -276,14 +338,15 @@ actor BrowserExtensionConnector: ProviderConnector {
         let generation = flowGeneration
         let browser = await detectedBrowserKind()
         guard generation == flowGeneration, activePhase == .none else { return }
-        let destinationURL = browser == .safari ? Self.appStoreURL : Self.webStoreURL
+        let destinationURL = Self.destinationURL(for: browser)
         await opener.open(destinationURL)
-        Self.log.info("Opened install destination for \(browser == .safari ? "Safari" : "other browser"): \(destinationURL)")
-        // Safari's page only explains which browsers work today; there is nothing
-        // to install yet, so a "Connecting the extension" screen would be untrue.
-        // Staying on this step still notices a connection: each check in
-        // `currentStep()` looks for a fresh heartbeat.
-        guard browser != .safari else { return }
+        Self.log.info("Opened install destination for \(String(describing: browser)): \(destinationURL)")
+        // Safari's page (and the help page for browsers that can't install it) only
+        // explains which browsers work; there is nothing to install there, so a
+        // "Connecting the extension" screen would be untrue. Staying on this step
+        // still notices a connection: each check in `currentStep()` looks for a
+        // fresh heartbeat.
+        guard browser == .edge || browser == .other else { return }
         activePhase = .polling
         // Kick off the background poll loop so the connector drives forward
         // without relying solely on the VM's 1.5s general poll cadence.
@@ -347,7 +410,7 @@ actor BrowserExtensionConnector: ProviderConnector {
         if let cachedBrowserKind {
             return cachedBrowserKind
         }
-        let kind: BrowserKind = await browserDetector.isSafariDefault() ? .safari : .other
+        let kind = Self.browserKind(forBundleID: await browserDetector.defaultBrowserBundleID())
         cachedBrowserKind = kind
         return kind
     }
