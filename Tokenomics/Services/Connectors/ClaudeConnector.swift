@@ -376,7 +376,12 @@ actor ClaudeConnector: ProviderConnector {
     /// The one place onboarding triggers the macOS keychain dialog. The next poll
     /// tick re-checks the connection, which now hits the shared cache.
     private func requestKeychainAccess() async {
-        switch await ClaudeCredentialStore.shared.requestAccess() {
+        let generation = flowGeneration
+        let result = await ClaudeCredentialStore.shared.requestAccess()
+        // The macOS dialog can stay up for a long time; if the user left or started
+        // over meanwhile, its answer is about a screen that's gone.
+        guard generation == flowGeneration else { return }
+        switch result {
         case .needsAuthorization:
             didDenyKeychainAccess = true
         case .found, .notFound, .staleToken:
