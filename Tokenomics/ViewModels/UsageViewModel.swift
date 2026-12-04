@@ -289,11 +289,22 @@ final class UsageViewModel {
         return UsageState(utilization: worstUsage.shortWindow.utilization)
     }
 
+    /// The user has to act before this provider can show numbers again. Includes
+    /// `.unavailable` (Gemini CLI with a personal Google login): otherwise a menu bar
+    /// whose only provider is unavailable spins as "loading" forever (audit A2-2).
     private func needsReauthorization(_ connection: ProviderConnectionState?) -> Bool {
         switch connection {
-        case .needsKeychainAccess, .authExpired: return true
+        case .needsKeychainAccess, .authExpired, .unavailable: return true
         default: return false
         }
+    }
+
+    /// Why a provider can't be used, for the popover to show in place of its bars.
+    /// Nil unless the provider is `.unavailable` (today: Gemini CLI signed in with a
+    /// personal Google account, which Google no longer serves).
+    func unavailableReason(for id: ProviderId) -> String? {
+        if case .unavailable(let reason) = providerStates[id]?.connection { return reason }
+        return nil
     }
 
     /// Menu bar data for Smart mode (worst-of-N), respects visibility settings
@@ -1046,15 +1057,23 @@ final class UsageViewModel {
     }
 
     /// Frozen numbers must not read as live: once a provider needs re-authorization
-    /// its old usage would otherwise keep driving the menu bar ring, widgets and badge.
-    private func usageToKeep(
+    /// (or can't be used at all) its old usage would otherwise keep driving the menu
+    /// bar ring, widgets and badge — e.g. a Gemini tab frozen on its last day forever.
+    nonisolated static func usageToKeep(
         _ usage: ProviderUsageSnapshot?,
         for connection: ProviderConnectionState
     ) -> ProviderUsageSnapshot? {
         switch connection {
-        case .needsKeychainAccess, .authExpired: return nil
+        case .needsKeychainAccess, .authExpired, .unavailable: return nil
         default: return usage
         }
+    }
+
+    private func usageToKeep(
+        _ usage: ProviderUsageSnapshot?,
+        for connection: ProviderConnectionState
+    ) -> ProviderUsageSnapshot? {
+        Self.usageToKeep(usage, for: connection)
     }
 
     /// Actor reentrancy guard: a "not connected" result computed from a stale snapshot

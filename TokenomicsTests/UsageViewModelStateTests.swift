@@ -72,7 +72,8 @@ final class UsageViewModelStateTests: XCTestCase {
 
     /// Keys a stub-driven view model writes: the usage cache for the ids under test.
     private func preserveCache(for ids: [ProviderId]) {
-        preserved = PreservedDefaults(keys: ids.flatMap { ["cachedUsage_\($0.rawValue)", "cachedUsageTime_\($0.rawValue)"] })
+        preserved = PreservedDefaults(keys: ["hiddenProviders", "selectedTab"]
+            + ids.flatMap { ["cachedUsage_\($0.rawValue)", "cachedUsageTime_\($0.rawValue)"] })
     }
 
     /// A connected Runway stub with numbers, fetched once through the real path.
@@ -126,5 +127,25 @@ final class UsageViewModelStateTests: XCTestCase {
         await vm.fetchProvider(.runway)
         XCTAssertEqual(vm.providerStates[.runway]?.connection, .connected(plan: "API"))
         XCTAssertEqual(vm.providerStates[.runway]?.usage?.shortWindow.utilization, 33)
+    }
+
+    // MARK: A2-2: an unavailable provider shows no frozen numbers
+
+    func testUsageToKeep_unavailable_dropsFrozenNumbers() {
+        let usage = snapshot(short: 30, resetsIn: 3600)
+        XCTAssertNil(UsageViewModel.usageToKeep(usage, for: .unavailable(reason: "Personal Google accounts no longer work")))
+        XCTAssertNil(UsageViewModel.usageToKeep(usage, for: .authExpired))
+        XCTAssertNotNil(UsageViewModel.usageToKeep(usage, for: .connected(plan: "Pro")))
+    }
+
+    func testMenuBar_onlyProviderUnavailable_isError_notLoading() async {
+        preserveCache(for: [.gemini])
+        let reason = "Personal Google accounts no longer work with Gemini CLI"
+        let stub = StubUsageProvider(id: .gemini, connection: .unavailable(reason: reason))
+        let vm = UsageViewModel(providers: [.gemini: stub])
+        await vm.fetchProvider(.gemini) // not connected → re-check → .unavailable
+        XCTAssertEqual(vm.unavailableReason(for: .gemini), reason)
+        XCTAssertNil(vm.providerStates[.gemini]?.usage)
+        XCTAssertEqual(vm.menuBarState, .error)
     }
 }
