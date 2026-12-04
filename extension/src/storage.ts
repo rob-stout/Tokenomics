@@ -40,7 +40,10 @@ const KEYS = {
   // remaining-only with no totals and no plan field, so the cap is the max
   // remaining ever observed).
   perplexityCaps: 'perplexityCaps',
+  /** Legacy shared plan cache (read-only fallback); see PLAN_CACHE_KEY. */
   planCache: 'planCache',
+  perplexityPlanCache: 'perplexityPlanCache',
+  grokPlanCache: 'grokPlanCache',
   // Leonardo
   leonardoSnapshot: 'leonardoSnapshot',
   leonardoAuth: 'leonardoAuth',
@@ -387,21 +390,30 @@ export async function setPerplexityCaps(caps: PerplexityCaps): Promise<void> {
 
 // ── Plan caches (Perplexity settings, Grok subscriptions) ───
 
-export async function getPlanCache<T>(provider: 'perplexity' | 'grok'): Promise<CachedValue<T> | null> {
-  const result = await browser.storage.local.get(KEYS.planCache);
-  const all = result[KEYS.planCache];
-  if (!all || typeof all !== 'object') return null;
-  const raw = (all as Record<string, unknown>)[provider];
+// One key per provider: Grok and Perplexity poll on the same alarm period, and a
+// shared map written read-modify-write let one poll put back the other's old entry.
+const PLAN_CACHE_KEY: Record<'perplexity' | 'grok', string> = {
+  perplexity: KEYS.perplexityPlanCache,
+  grok: KEYS.grokPlanCache,
+};
+
+function asCachedValue<T>(raw: unknown): CachedValue<T> | null {
   if (!raw || typeof raw !== 'object') return null;
   const c = raw as CachedValue<T>;
   return typeof c.at === 'number' && c.value !== undefined ? c : null;
 }
 
+export async function getPlanCache<T>(provider: 'perplexity' | 'grok'): Promise<CachedValue<T> | null> {
+  const result = await browser.storage.local.get([PLAN_CACHE_KEY[provider], KEYS.planCache]);
+  const own = asCachedValue<T>(result[PLAN_CACHE_KEY[provider]]);
+  if (own) return own;
+  // Entries written before the per-provider keys; they age out within the cache TTL.
+  const legacy = result[KEYS.planCache];
+  return legacy && typeof legacy === 'object' ? asCachedValue<T>((legacy as Record<string, unknown>)[provider]) : null;
+}
+
 export async function setPlanCache<T>(provider: 'perplexity' | 'grok', value: CachedValue<T>): Promise<void> {
-  const result = await browser.storage.local.get(KEYS.planCache);
-  const existing = result[KEYS.planCache];
-  const all = existing && typeof existing === 'object' ? (existing as Record<string, unknown>) : {};
-  await setProviderData({ [KEYS.planCache]: { ...all, [provider]: value } });
+  await setProviderData({ [PLAN_CACHE_KEY[provider]]: value });
 }
 
 // ── Leonardo snapshot ───────────────────────────────────────
