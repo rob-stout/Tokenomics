@@ -121,4 +121,39 @@ final class WindowUsageTests: XCTestCase {
         XCTAssertNotEqual(window.timeUntilReset, "Resets today")
         XCTAssertNotEqual(window.timeUntilReset, "Resets tomorrow")
     }
+
+    // MARK: - Passed resets (A4)
+
+    func testClearingPassedResets_zeroesPassedResetOnly() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let passed = WindowUsage(label: "5-Hour Window", utilization: 100,
+                                 resetsAt: now.addingTimeInterval(-60), windowDuration: 5 * 3600)
+        let future = WindowUsage(label: "7-Day Window", utilization: 40,
+                                 resetsAt: now.addingTimeInterval(3600), windowDuration: 7 * 86_400)
+        let sentinel = WindowUsage(label: "Extra", utilization: 7, resetsAt: .distantFuture,
+                                   windowDuration: 0, sublabelOverride: "No usage yet")
+        let snapshot = ProviderUsageSnapshot(shortWindow: passed, longWindow: future, planLabel: "Max",
+                                             extraUsage: nil, creditsBalance: nil, extraWindows: [sentinel, passed])
+
+        guard let cleared = snapshot.clearingPassedResets(now: now) else {
+            return XCTFail("a passed reset must produce a cleared copy")
+        }
+        XCTAssertEqual(cleared.shortWindow.utilization, 0)
+        XCTAssertEqual(cleared.shortWindow.label, "5-Hour Window")
+        XCTAssertEqual(cleared.shortWindow.sublabelOverride, WindowUsage.resetPendingText)
+        XCTAssertEqual(cleared.shortWindow.resetsAt, .distantFuture)
+        XCTAssertEqual(cleared.longWindow?.utilization, 40, "future reset is unchanged")
+        XCTAssertEqual(cleared.extraWindows?.first?.utilization, 7, ".distantFuture is unchanged")
+        XCTAssertEqual(cleared.extraWindows?.last?.utilization, 0)
+        XCTAssertEqual(cleared.planLabel, "Max")
+    }
+
+    func testClearingPassedResets_nothingPassed_returnsNil() {
+        let now = Date()
+        let window = WindowUsage(label: "5-Hour Window", utilization: 50,
+                                 resetsAt: now.addingTimeInterval(60), windowDuration: 5 * 3600)
+        let snapshot = ProviderUsageSnapshot(shortWindow: window, longWindow: nil, planLabel: "",
+                                             extraUsage: nil, creditsBalance: nil)
+        XCTAssertNil(snapshot.clearingPassedResets(now: now))
+    }
 }

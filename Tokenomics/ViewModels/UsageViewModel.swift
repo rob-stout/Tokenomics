@@ -328,11 +328,32 @@ final class UsageViewModel {
         return parts.joined(separator: "\n")
     }
 
-    /// Overall sync text (uses the most recent sync time across providers)
+    /// Age of the numbers on screen, for the footer's "Updated …" line: the OLDEST
+    /// reading among the selected tab's visible pools (all visible pools when nothing is
+    /// selected). Taking the newest across every provider let a Codex file read every
+    /// minute vouch for Claude numbers an hour old.
     var lastSynced: Date? {
-        providerStates.values
-            .compactMap(\.lastSynced)
-            .max()
+        let visible = visibleProviders
+        let onScreen = selectedTab.map { tab in visible.filter { $0.brand == tab.brand } } ?? []
+        return Self.dataAge(of: (onScreen.isEmpty ? visible : onScreen).compactMap { providerStates[$0] })
+    }
+
+    /// Oldest `lastSynced` among states that are showing numbers. Pure for tests.
+    nonisolated static func dataAge(of states: [ProviderState]) -> Date? {
+        states.filter { $0.usage != nil }.compactMap(\.lastSynced).min()
+    }
+
+    /// One line for a pool whose last fetch failed while older numbers stay on screen,
+    /// e.g. "Couldn't refresh · last read 40m ago". Nil when there's nothing to flag.
+    /// The popover renders it under that pool (see `refreshProblemNote(for:now:)`).
+    func refreshProblemNote(for id: ProviderId) -> String? {
+        providerStates[id].flatMap { Self.refreshProblemNote(for: $0) }
+    }
+
+    nonisolated static func refreshProblemNote(for state: ProviderState, now: Date = Date()) -> String? {
+        guard state.error != nil, state.usage != nil else { return nil }
+        guard let synced = state.lastSynced else { return "Couldn't refresh" }
+        return "Couldn't refresh · last read \(WebPoolFreshness.ageText(since: synced, now: now)) ago"
     }
 
     /// Whether any provider is currently loading
@@ -387,6 +408,9 @@ final class UsageViewModel {
                 )
             }
         }
+
+        // Yesterday's cached 95% must not come back if that window has since reset.
+        clearPassedResets()
 
         // Migration: pre-onboarding-flow versions never set hasCompletedOnboarding.
         // Treat any user with cached usage as already onboarded so the upgrade
@@ -939,6 +963,36 @@ final class UsageViewModel {
         return providerStates[.claude]?.connection.isConnected == true
     }
 
+    // MARK: - Passed resets
+
+    /// Usage as it may be shown: windows whose reset has passed are emptied, so a fetch
+    /// that keeps failing (429 backoff, offline, 5xx) can't hold a reset window at its
+    /// old number. `CodexProvider.window(_:now:)` already does this for fresh reads.
+    nonisolated static func usageClearingPassedResets(
+        _ usage: ProviderUsageSnapshot?,
+        for id: ProviderId,
+        now: Date = Date()
+    ) -> ProviderUsageSnapshot? {
+        guard let usage, !id.resetsAtIsRunOutEstimate else { return usage }
+        return usage.clearingPassedResets(now: now) ?? usage
+    }
+
+    /// Applies `usageClearingPassedResets` to every stored state. Runs before each fetch,
+    /// so every surface (popover, menu bar, widgets) drops a reset window within a poll
+    /// tick even when that provider's own fetch isn't due or keeps failing.
+    private func clearPassedResets(now: Date = Date()) {
+        for (id, state) in providerStates where !id.resetsAtIsRunOutEstimate {
+            guard let cleared = state.usage?.clearingPassedResets(now: now) else { continue }
+            providerStates[id] = ProviderState(
+                connection: state.connection,
+                usage: cleared,
+                error: state.error,
+                lastSynced: state.lastSynced,
+                isLoading: state.isLoading
+            )
+        }
+    }
+
     /// Frozen numbers must not read as live: once a provider needs re-authorization
     /// its old usage would otherwise keep driving the menu bar ring, widgets and badge.
     private func usageToKeep(
@@ -969,6 +1023,7 @@ final class UsageViewModel {
         // alerts against slammed demo values, so demo mode skips live fetches here.
         guard !demoModeEnabled else { return }
         guard let provider = providers[id] else { return }
+        clearPassedResets()
         let currentState = providerStates[id] ?? .empty
         if currentState.connection.isConnected {
             providerStates[id] = ProviderState(
@@ -995,6 +1050,7 @@ final class UsageViewModel {
     /// minute, and reloading widget timelines that often would burn WidgetKit's budget.
     func refreshBridgeProviders() async {
         guard !demoModeEnabled, pollingStarted else { return }
+        clearPassedResets()
         var changed = false
         for id in await bridgeFedProviderIds() {
             guard let provider = providers[id] else { continue }
@@ -1030,6 +1086,7 @@ final class UsageViewModel {
 
     /// Fetch all providers concurrently (used by manual refresh)
     private func fetchAllProviders() async {
+        clearPassedResets()
         for (id, _) in providerPairs {
             let currentState = providerStates[id] ?? .empty
             if currentState.connection.isConnected {
@@ -1204,9 +1261,10 @@ final class UsageViewModel {
                     isLoading: false
                 )
             }
+            // The old numbers stay (marked by `error`), minus any window that has reset.
             return ProviderState(
                 connection: currentState.connection,
-                usage: currentState.usage,
+                usage: Self.usageClearingPassedResets(currentState.usage, for: id),
                 error: error,
                 lastSynced: currentState.lastSynced,
                 isLoading: false
@@ -1214,7 +1272,7 @@ final class UsageViewModel {
         } catch {
             return ProviderState(
                 connection: currentState.connection,
-                usage: currentState.usage,
+                usage: Self.usageClearingPassedResets(currentState.usage, for: id),
                 error: .unexpectedError(underlying: error),
                 lastSynced: currentState.lastSynced,
                 isLoading: false
