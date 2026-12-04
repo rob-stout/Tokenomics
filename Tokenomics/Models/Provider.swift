@@ -559,10 +559,11 @@ extension ProviderUsageSnapshot {
     /// `WindowUsage.clearedIfReset`), or nil when nothing has reset. Applies to cached,
     /// frozen and failed-fetch snapshots alike, so a passed reset never keeps showing
     /// its old number on any surface.
-    func clearingPassedResets(now: Date) -> ProviderUsageSnapshot? {
-        let short = shortWindow.clearedIfReset(now: now)
-        let long = longWindow?.clearedIfReset(now: now)
-        let extras = extraWindows?.map { $0.clearedIfReset(now: now) }
+    func clearingPassedResets(now: Date, readAt: Date? = nil) -> ProviderUsageSnapshot? {
+        let readAt = capturedAt ?? readAt
+        let short = shortWindow.clearedIfReset(now: now, readAt: readAt)
+        let long = longWindow?.clearedIfReset(now: now, readAt: readAt)
+        let extras = extraWindows?.map { $0.clearedIfReset(now: now, readAt: readAt) }
         let extrasChanged = extras?.contains { $0 != nil } ?? false
         guard short != nil || long != nil || extrasChanged else { return nil }
         return ProviderUsageSnapshot(
@@ -606,11 +607,14 @@ struct WindowUsage: Codable, Sendable {
     /// Sublabel for a window whose reset time passed before a fresh reading arrived.
     static let resetPendingText = "Reset — refreshing…"
 
-    /// Once `resetsAt` has passed the window has started over, so the old percentage is
-    /// known to be wrong — whether or not a fetch has confirmed it yet. Returns the
-    /// emptied window, or nil when this one hasn't reset (or has no real reset time).
-    func clearedIfReset(now: Date) -> WindowUsage? {
+    /// Once `resetsAt` has passed the window has started over, so a percentage read
+    /// before then is known to be wrong — whether or not a fetch has confirmed it yet.
+    /// A reading taken *after* its own reset time (a provider that rolls over late, or
+    /// reports a day-granular date) is the server's current number and is kept.
+    /// Returns the emptied window, or nil when this one hasn't reset since `readAt`.
+    func clearedIfReset(now: Date, readAt: Date? = nil) -> WindowUsage? {
         guard resetsAt != .distantFuture, resetsAt <= now else { return nil }
+        if let readAt, readAt >= resetsAt { return nil }
         return WindowUsage(
             label: label,
             utilization: 0,

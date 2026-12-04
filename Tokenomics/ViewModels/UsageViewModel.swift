@@ -1144,10 +1144,11 @@ final class UsageViewModel {
     nonisolated static func usageClearingPassedResets(
         _ usage: ProviderUsageSnapshot?,
         for id: ProviderId,
+        readAt: Date?,
         now: Date = Date()
     ) -> ProviderUsageSnapshot? {
         guard let usage, !id.resetsAtIsRunOutEstimate else { return usage }
-        return usage.clearingPassedResets(now: now) ?? usage
+        return usage.clearingPassedResets(now: now, readAt: readAt) ?? usage
     }
 
     /// Applies `usageClearingPassedResets` to every stored state. Runs before each fetch,
@@ -1155,7 +1156,7 @@ final class UsageViewModel {
     /// tick even when that provider's own fetch isn't due or keeps failing.
     private func clearPassedResets(now: Date = Date()) {
         for (id, state) in providerStates where !id.resetsAtIsRunOutEstimate {
-            guard let cleared = state.usage?.clearingPassedResets(now: now) else { continue }
+            guard let cleared = state.usage?.clearingPassedResets(now: now, readAt: state.lastSynced) else { continue }
             providerStates[id] = ProviderState(
                 connection: state.connection,
                 usage: cleared,
@@ -1479,7 +1480,7 @@ final class UsageViewModel {
             // The old numbers stay (marked by `error`), minus any window that has reset.
             return ProviderState(
                 connection: currentState.connection,
-                usage: Self.usageClearingPassedResets(currentState.usage, for: id),
+                usage: Self.usageClearingPassedResets(currentState.usage, for: id, readAt: currentState.lastSynced),
                 error: error,
                 lastSynced: currentState.lastSynced,
                 isLoading: false
@@ -1487,7 +1488,7 @@ final class UsageViewModel {
         } catch {
             return ProviderState(
                 connection: currentState.connection,
-                usage: Self.usageClearingPassedResets(currentState.usage, for: id),
+                usage: Self.usageClearingPassedResets(currentState.usage, for: id, readAt: currentState.lastSynced),
                 error: .unexpectedError(underlying: error),
                 lastSynced: currentState.lastSynced,
                 isLoading: false

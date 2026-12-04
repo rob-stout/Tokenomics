@@ -25,14 +25,23 @@ final class UsageViewModelStateTests: XCTestCase {
 
     func testPassedReset_isEmptiedForRealResets() {
         let usage = snapshot(short: 100, resetsIn: -60)
-        let shown = UsageViewModel.usageClearingPassedResets(usage, for: .claude, now: now)
+        let shown = UsageViewModel.usageClearingPassedResets(
+            usage, for: .claude, readAt: now.addingTimeInterval(-3600), now: now)
         XCTAssertEqual(shown?.shortWindow.utilization, 0)
+    }
+
+    /// A reading taken after its own reset time is the server's current number
+    /// (late rollover, day-granular reset dates): keep it.
+    func testReadingTakenAfterItsResetTime_isKept() {
+        let usage = snapshot(short: 100, resetsIn: -60)
+        let shown = UsageViewModel.usageClearingPassedResets(usage, for: .copilot, readAt: now, now: now)
+        XCTAssertEqual(shown?.shortWindow.utilization, 100)
     }
 
     func testPassedRunOutEstimate_isKeptForPrepaidCredits() {
         let usage = snapshot(short: 80, resetsIn: -60)
         for id in [ProviderId.runway, .stableDiffusion] {
-            XCTAssertEqual(UsageViewModel.usageClearingPassedResets(usage, for: id, now: now)?.shortWindow.utilization, 80)
+            XCTAssertEqual(UsageViewModel.usageClearingPassedResets(usage, for: id, readAt: nil, now: now)?.shortWindow.utilization, 80)
         }
     }
 
