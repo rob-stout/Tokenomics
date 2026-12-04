@@ -15,9 +15,35 @@ actor CopilotProvider: UsageProvider {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "CopilotProvider")
 
+    private let ghLocator: CLILocator
+
+    /// - Parameters:
+    ///   - home: Folder holding `.config/gh`. Injected so tests use a temp folder.
+    ///   - fixedGhPath: Same fixed locations `CopilotConnector` checks.
+    ///   - findInLoginShell: Same login-shell search the connector uses after
+    ///     "Already have gh?", so a copy it found (mise, nix, …) works here too.
+    init(
+        home: URL = FileManager.default.homeDirectoryForCurrentUser,
+        fixedGhPath: @escaping @Sendable () -> URL? = { ConnectorSystem.live.ghPath() },
+        findInLoginShell: @escaping @Sendable (String) async -> URL? = { await LoginShell.find($0) }
+    ) {
+        // gh's sign-in file is the evidence worth a login-shell search for.
+        self.ghLocator = CLILocator(
+            commandName: "gh",
+            evidenceFile: home.appendingPathComponent(".config/gh/hosts.yml"),
+            fixedPath: fixedGhPath,
+            findInLoginShell: findInLoginShell
+        )
+    }
+
+    /// Where `gh` is on this Mac, found the same way the onboarding connector finds it.
+    func ghExecutable() async -> URL? {
+        await ghLocator.locate()
+    }
+
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
-        guard let token = readToken() else {
+        guard let token = readToken(gh: await ghExecutable()) else {
             if isGitHubCLIInstalled() { return .installedNoAuth }
             return .notInstalled
         }
@@ -34,7 +60,7 @@ actor CopilotProvider: UsageProvider {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        guard let token = readToken() else {
+        guard let token = readToken(gh: await ghExecutable()) else {
             throw AppError.notAuthenticated
         }
 
@@ -45,19 +71,16 @@ actor CopilotProvider: UsageProvider {
     // MARK: - Token Reading
 
     /// Read token via `gh auth token` (gh stores tokens in the system keyring)
-    private func readToken() -> String? {
+    private func readToken(gh: URL?) -> String? {
         // Check for a manually-saved PAT first (legacy fallback)
         if let pat = CopilotKeychainService.readPAT() {
             return pat
         }
 
-        let ghPaths = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh"]
-        guard let ghPath = ghPaths.first(where: { FileManager.default.fileExists(atPath: $0) }) else {
-            return nil
-        }
+        guard let gh else { return nil }
 
         let process = Process()
-        process.executableURL = URL(fileURLWithPath: ghPath)
+        process.executableURL = gh
         process.arguments = ["auth", "token"]
 
         let pipe = Pipe()
