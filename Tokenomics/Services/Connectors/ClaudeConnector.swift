@@ -53,6 +53,9 @@ actor ClaudeConnector: ProviderConnector {
         case confirmingInstall
         /// Running Anthropic's native installer.
         case installingCLI(progress: Double?)
+        /// Asking the installed Claude Code for its version before the sign-in
+        /// preview, which describes what Terminal will do for that version.
+        case checkingVersion
         /// Window 3 — numbered preview of the sign-in; "Open Terminal" fires from here.
         case previewingSignIn
         /// Asking macOS to open Terminal. Can take as long as the user leaves the
@@ -118,7 +121,7 @@ actor ClaudeConnector: ProviderConnector {
         }
 
         switch activePhase {
-        case .lookingForSkippedTool:
+        case .lookingForSkippedTool, .checkingVersion:
             return .detecting
 
         case .confirmingInstall:
@@ -419,11 +422,16 @@ actor ClaudeConnector: ProviderConnector {
 
     /// Checks the installed version (once per binary) before showing the sign-in
     /// preview, so the preview describes what Terminal will actually do.
+    ///
+    /// `claude --version` can take seconds. Meanwhile the phase says so: with no
+    /// phase, a poll would run the full check and put back the screen the user just
+    /// left (the keychain step, or a sign-in button that seems dead).
     private func enterSignInPreview() async {
         let generation = flowGeneration
         if let binary = claudeURL(), legacySignInByPath[binary.path] == nil {
+            activePhase = .checkingVersion
             let version = await system.toolVersion(binary)
-            guard generation == flowGeneration else { return }
+            guard generation == flowGeneration, case .checkingVersion = activePhase else { return }
             legacySignInByPath[binary.path] = !Self.supportsAuthLogin(versionLine: version)
         }
         guard generation == flowGeneration else { return }

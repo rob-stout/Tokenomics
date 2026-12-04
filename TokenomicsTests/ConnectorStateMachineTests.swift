@@ -137,7 +137,8 @@ private func makeSystem(
     inLoginShell: Set<String> = [],
     terminalGate: Gate? = nil,
     terminalResult: GuidedInstallRunner.TerminalLaunchResult = .opened,
-    claudeVersion: String? = "2.1.334 (Claude Code)"
+    claudeVersion: String? = "2.1.334 (Claude Code)",
+    versionGate: Gate? = nil
 ) -> ConnectorSystem {
     ConnectorSystem(
         homebrewPath: { installed.contains("brew") ? tool("brew") : nil },
@@ -152,7 +153,10 @@ private func makeSystem(
             return terminalResult
         },
         openURL: { recorder.recordURL($0) },
-        toolVersion: { _ in claudeVersion }
+        toolVersion: { _ in
+            await versionGate?.wait()
+            return claudeVersion
+        }
     )
 }
 
@@ -522,6 +526,7 @@ final class ClaudeConnectorStateTests: XCTestCase {
         terminalGate: Gate? = nil,
         terminalResult: GuidedInstallRunner.TerminalLaunchResult = .opened,
         version: String? = "2.1.334 (Claude Code)",
+        versionGate: Gate? = nil,
         cancelledInstallsReportFailure: Bool = false
     ) -> (ClaudeConnector, FakeRunner, SystemRecorder) {
         let recorder = SystemRecorder()
@@ -531,7 +536,8 @@ final class ClaudeConnectorStateTests: XCTestCase {
             runner: runner,
             system: makeSystem(
                 recorder: recorder, installed: installed, inLoginShell: inLoginShell,
-                terminalGate: terminalGate, terminalResult: terminalResult, claudeVersion: version),
+                terminalGate: terminalGate, terminalResult: terminalResult,
+                claudeVersion: version, versionGate: versionGate),
             updateShellPath: {}
         )
         return (connector, runner, recorder)
@@ -603,6 +609,44 @@ final class ClaudeConnectorStateTests: XCTestCase {
         XCTAssertTrue(body.contains("as part of its setup"))
         await connector.advancePreview()
         XCTAssertEqual(recorder.terminalCommands, ["'/fake/bin/claude'"])
+    }
+
+    /// "Sign in again" on the keychain step waits for `claude --version`. Polls
+    /// during that wait put the keychain step back on screen.
+    func testSignInAgainFromTheKeychainStepDoesNotBounceBack() async {
+        let gate = Gate()  // `claude --version` hasn't answered yet
+        let (connector, _, _) = makeConnector(state: .needsKeychainAccess, installed: ["claude"], versionGate: gate)
+        let keychainStep = await connector.currentStep()
+        XCTAssertEqual(confirmTitle(keychainStep), "Allow keychain access")
+
+        let signIn = Task { await connector.skipInstall() }  // "Sign in again"
+        await eventually("checking while the version is read") { await connector.currentStep() == .detecting }
+        let stillChecking = await connector.currentStep()
+        XCTAssertEqual(stillChecking, .detecting)
+
+        gate.open()
+        await signIn.value
+        guard case .previewExternalSteps(let headline, _, _, _, _, _, _) = await connector.currentStep() else {
+            return XCTFail("Expected the sign-in preview")
+        }
+        XCTAssertEqual(headline, "Sign in to Claude Code again")
+    }
+
+    func testSignInButtonShowsProgressWhileTheVersionIsRead() async {
+        let gate = Gate()
+        let (connector, _, _) = makeConnector(state: .installedNoAuth, installed: ["claude"], versionGate: gate)
+        _ = await connector.currentStep()  // "Checking your Mac" once
+        let needsAction = await connector.currentStep()
+        XCTAssertEqual(needsAction, .needsAction)
+
+        let signIn = Task { await connector.performPrimaryAction() }  // "Sign in with Anthropic"
+        await eventually("checking while the version is read") { await connector.currentStep() == .detecting }
+
+        gate.open()
+        await signIn.value
+        guard case .previewExternalSteps = await connector.currentStep() else {
+            return XCTFail("Expected the sign-in preview")
+        }
     }
 
     func testAuthLoginVersionCheck() {
