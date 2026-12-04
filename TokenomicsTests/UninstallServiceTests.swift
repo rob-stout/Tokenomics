@@ -164,6 +164,24 @@ final class UninstallServiceFileTests: XCTestCase {
         }
     }
 
+    // MARK: Child processes
+
+    func testWaitsForAStoppedProcessToExit() throws {
+        let sleeper = Process()
+        sleeper.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        sleeper.arguments = ["30"]
+        try sleeper.run()
+        let pid = sleeper.processIdentifier
+        XCTAssertFalse(UninstallService.waitForExit([pid], timeout: 0.2), "Still running before it's stopped")
+        XCTAssertEqual(kill(pid, SIGTERM), 0)
+        XCTAssertTrue(UninstallService.waitForExit([pid], timeout: 3))
+        XCTAssertFalse(sleeper.isRunning)
+    }
+
+    func testWaitingForNothingReturnsAtOnce() {
+        XCTAssertTrue(UninstallService.waitForExit([], timeout: 0))
+    }
+
     func testMissingFilesAreFine() {
         service.removeSupportFiles()
         service.removeBrowserManifests()

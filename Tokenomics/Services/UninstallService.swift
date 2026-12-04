@@ -40,12 +40,12 @@ struct UninstallService: Sendable {
     /// Returns false if the app couldn't be moved to the Trash (everything else
     /// is still removed), so the window can ask them to drag it there instead.
     ///
-    /// Order matters: stop our own child processes first (a half-finished npm
-    /// install would otherwise keep writing into `~/.tokenomics-cli` after it's
-    /// removed), then clean up external state so it's all gone even if the final
-    /// bundle move fails. The cleanup runs off the main thread: deleting the
-    /// private CLI copies (thousands of files) or waiting on a Keychain prompt
-    /// would otherwise freeze the window.
+    /// Order matters: stop our own child processes first and give them a moment
+    /// to exit (a half-finished npm install would otherwise keep writing into
+    /// `~/.tokenomics-cli` after it's removed), then clean up external state so
+    /// it's all gone even if the final bundle move fails. The cleanup runs off the
+    /// main thread: deleting the private CLI copies (thousands of files) or
+    /// waiting on a Keychain prompt would otherwise freeze the window.
     @MainActor
     func uninstall() async -> Bool {
         // A test that reaches this by mistake would wipe the developer's own
@@ -137,16 +137,40 @@ struct UninstallService: Sendable {
     /// from the deleted `~/.tokenomics-cli`. `Process` starts each child in its
     /// own process group, so signalling the group also reaches its children
     /// (npm's node, the CLI's helpers).
+    ///
+    /// Signalling only asks them to stop, so this then waits (briefly) until
+    /// they've gone; otherwise one could still be writing into
+    /// `~/.tokenomics-cli` as it's deleted. One that ignores the signal for
+    /// longer than that can still leave a file behind.
     private static func stopChildProcesses() {
+        var signalled: [pid_t] = []
         for pid in childProcessIDs() {
             let group = getpgid(pid)
             // Never signal our own group: that would include this app.
             let target = (group == pid && group != getpgrp()) ? -pid : pid
             if kill(target, SIGTERM) == 0 {
+                signalled.append(target)
                 log.info("Stopped child process \(pid)")
             } else if errno != ESRCH {
                 log.error("Couldn't stop child process \(pid): errno \(errno)")
             }
+        }
+        if !waitForExit(signalled, timeout: 2) {
+            log.error("A child process was still running 2s after being stopped")
+        }
+    }
+
+    /// Returns true once every target is gone, false at the timeout. Targets are
+    /// as passed to `kill`: a process ID, or a negated process-group ID.
+    static func waitForExit(_ targets: [pid_t], timeout: TimeInterval) -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        var remaining = targets
+        while true {
+            // Signal 0 only checks existence; EPERM means it exists but isn't ours.
+            remaining = remaining.filter { kill($0, 0) == 0 || errno == EPERM }
+            if remaining.isEmpty { return true }
+            if Date() >= deadline { return false }
+            usleep(50_000)
         }
     }
 
