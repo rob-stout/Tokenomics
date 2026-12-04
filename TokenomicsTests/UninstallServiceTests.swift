@@ -326,15 +326,18 @@ final class UninstallViewModelTests: XCTestCase {
 
     private var fake: FakeRun!
     private var quits = 0
+    private var windowShows = 0
     private var model: UninstallViewModel!
 
     override func setUp() async throws {
-        fake = FakeRun()
         quits = 0
-        let fake = fake!
+        windowShows = 0
+        let fake = FakeRun()
+        self.fake = fake
         model = UninstallViewModel(
             run: { await fake.run() },
-            quit: { [weak self] in self?.quits += 1 }
+            quit: { [weak self] in self?.quits += 1 },
+            showWindow: { [weak self] in self?.windowShows += 1 }
         )
     }
 
@@ -378,6 +381,32 @@ final class UninstallViewModelTests: XCTestCase {
         fake.finish(trashed: true)
         await settle()
         XCTAssertEqual(quits, 1)
+    }
+
+    func testClosingWhileWorkingShowsTheWindowAgainIfTheAppIsntInTheTrash() async {
+        model.uninstall()
+        await settle()
+        model.windowClosed()
+        fake.finish(trashed: false)
+        await settle()
+        XCTAssertEqual(quits, 0, "Quitting would hide 'drag the app to the Trash'")
+        XCTAssertEqual(windowShows, 1)
+        XCTAssertEqual(model.phase, .done(appTrashed: false))
+        model.windowAppeared()
+        model.windowClosed()
+        XCTAssertEqual(quits, 1, "Closing the done screen quits")
+    }
+
+    func testReopeningTheWindowMidRunReachesTheDoneScreen() async {
+        model.uninstall()
+        await settle()
+        model.windowClosed()
+        model.windowAppeared()
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(quits, 0)
+        XCTAssertEqual(windowShows, 0)
+        XCTAssertEqual(model.phase, .done(appTrashed: true))
     }
 
     func testASecondUninstallClickDoesNothing() async {

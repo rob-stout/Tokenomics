@@ -143,6 +143,7 @@ struct UninstallWindowRoot: View {
             onDone: { model.done() }
         )
         .onAppear {
+            model.windowAppeared()
             NSApplication.shared.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -163,6 +164,26 @@ struct UninstallWindowRoot: View {
             if !anotherWindowOpen {
                 NSApplication.shared.setActivationPolicy(.accessory)
             }
+        }
+    }
+}
+
+/// Lets `UninstallViewModel` bring its window back after it was closed, when
+/// the app couldn't be moved to the Trash and the person must be told to drag
+/// it there. The action comes from the menu-bar label, which exists for the
+/// app's whole life, unlike the uninstall window's own views.
+@MainActor
+enum UninstallWindowOpener {
+    static var openWindow: OpenWindowAction?
+
+    static func open() {
+        if let openWindow {
+            openWindow(id: "uninstall")
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            // Shouldn't happen (the label sets it at launch). Showing the app in
+            // Finder at least points at what's left to drag to the Trash.
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
         }
     }
 }
@@ -353,6 +374,7 @@ struct MenuBarLabel: View {
         .accessibilityLabel(viewModel.menuBarTooltip)
         .help(viewModel.menuBarTooltip)
         .onAppear {
+            UninstallWindowOpener.openWindow = openWindow
             // First-launch users go through the guided flow before polling so
             // the keychain / cross-app TCC prompts come from a known UI moment
             // (PermissionsStep) instead of firing blind on app launch.
