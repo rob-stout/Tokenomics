@@ -17,7 +17,10 @@ actor PollingService {
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "PollingService")
 
     private var task: Task<Void, Never>?
-    private let tickInterval: TimeInterval = 60 // Check every minute
+    private let tickInterval: TimeInterval
+    /// One task per provider fetch in flight. Each provider runs on its own, so a slow or
+    /// hung one (captive portal, stuck subprocess) can't hold up the others or the tick.
+    private var inFlight: [ProviderId: Task<Void, Never>] = [:]
     private let idleTimeout: TimeInterval
     private let idleInterval: TimeInterval
     private var lastActivity: Date = Date()
@@ -36,7 +39,10 @@ actor PollingService {
         }
     }
 
-    init(idleTimeout: TimeInterval = 540, idleInterval: TimeInterval = 900) { // 9 min idle, then every 15 min
+    /// `tickInterval` is a test seam; the app checks once a minute.
+    init(idleTimeout: TimeInterval = 540, idleInterval: TimeInterval = 900, tickInterval: TimeInterval = 60) {
+        // 9 min idle, then every 15 min
+        self.tickInterval = tickInterval
         self.idleTimeout = idleTimeout
         self.idleInterval = idleInterval
     }
@@ -74,6 +80,8 @@ actor PollingService {
         Self.log.info("Polling stopping")
         task?.cancel()
         task = nil
+        for fetch in inFlight.values { fetch.cancel() }
+        inFlight.removeAll()
         storedAction = nil
     }
 
@@ -100,9 +108,8 @@ actor PollingService {
             let now = Date()
             let initialIds = Array(providerSchedules.keys)
             Self.log.info("Polling loop started — initial tick for \(initialIds.map(\.rawValue).joined(separator: ", "))")
-            for id in providerSchedules.keys {
-                providerSchedules[id]?.lastFetched = now
-                await action(id)
+            for id in initialIds {
+                launch(id, at: now, action: action)
             }
 
             while !Task.isCancelled {
@@ -117,11 +124,28 @@ actor PollingService {
                 if !dueIds.isEmpty {
                     Self.log.debug("Ticking providers: \(dueIds.map(\.rawValue).joined(separator: ", "))")
                 }
-                for (id, schedule) in providerSchedules where schedule.isDue(now: now, idleInterval: idleFloor) {
-                    providerSchedules[id]?.lastFetched = now
-                    await action(id)
+                for id in dueIds {
+                    launch(id, at: now, action: action)
                 }
             }
         }
+    }
+
+    /// Starts one provider's fetch without waiting for it. A provider whose previous
+    /// fetch is still running is skipped rather than stacked up behind itself.
+    private func launch(_ id: ProviderId, at now: Date, action: @escaping @Sendable (ProviderId) async -> Void) {
+        guard inFlight[id] == nil else {
+            Self.log.info("\(id.rawValue) is still fetching — skipping this tick")
+            return
+        }
+        providerSchedules[id]?.lastFetched = now
+        inFlight[id] = Task {
+            await action(id)
+            self.finished(id)
+        }
+    }
+
+    private func finished(_ id: ProviderId) {
+        inFlight[id] = nil
     }
 }

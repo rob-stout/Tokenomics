@@ -43,7 +43,7 @@ actor CopilotProvider: UsageProvider {
 
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
-        guard let token = readToken(gh: await ghExecutable()) else {
+        guard let token = await readToken(gh: await ghExecutable()) else {
             if isGitHubCLIInstalled() { return .installedNoAuth }
             return .notInstalled
         }
@@ -70,7 +70,7 @@ actor CopilotProvider: UsageProvider {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        guard let token = readToken(gh: await ghExecutable()) else {
+        guard let token = await readToken(gh: await ghExecutable()) else {
             throw AppError.notAuthenticated
         }
 
@@ -81,35 +81,18 @@ actor CopilotProvider: UsageProvider {
     // MARK: - Token Reading
 
     /// Read token via `gh auth token` (gh stores tokens in the system keyring)
-    private func readToken(gh: URL?) -> String? {
+    private func readToken(gh: URL?) async -> String? {
         // Check for a manually-saved PAT first (legacy fallback)
         if let pat = CopilotKeychainService.readPAT() {
             return pat
         }
 
-        guard let gh else { return nil }
-
-        let process = Process()
-        process.executableURL = gh
-        process.arguments = ["auth", "token"]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { return nil }
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let token = String(data: data, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return (token?.isEmpty == false) ? token : nil
-        } catch {
-            Self.log.error("gh auth token subprocess failed: \(error.localizedDescription)")
-            return nil
-        }
+        guard let gh,
+              let result = await TimedProcess.run(gh, arguments: ["auth", "token"]),
+              result.status == 0 else { return nil }
+        let token = String(data: result.output, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (token?.isEmpty == false) ? token : nil
     }
 
     private func isGitHubCLIInstalled() -> Bool {
@@ -127,6 +110,8 @@ actor CopilotProvider: UsageProvider {
         var request = URLRequest(url: URL(string: "https://api.github.com/copilot_internal/user")!)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("token \(token)", forHTTPHeaderField: "Authorization")
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateResponse(response)

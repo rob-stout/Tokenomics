@@ -91,6 +91,8 @@ actor StableDiffusionProvider: UsageProvider {
     private func fetchBalance(apiKey: String) async throws -> Double {
         if let balanceFetcher { return try await balanceFetcher(apiKey) }
         var request = URLRequest(url: URL(string: "https://api.stability.ai/v1/user/balance")!)
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
 

@@ -35,7 +35,7 @@ actor CursorProvider: UsageProvider {
     func checkConnection() async -> ProviderConnectionState {
         if let forced = DetectionScenario.current.forcedConnection { return forced }
         guard isCursorInstalled() else { return .notInstalled }
-        guard let token = readAccessToken() else { return .installedNoAuth }
+        guard let token = await readAccessToken() else { return .installedNoAuth }
         // An unreadable local token is as good as no sign-in.
         guard let userId = try? extractUserId(from: token) else { return .installedNoAuth }
         cachedUserId = userId
@@ -50,7 +50,7 @@ actor CursorProvider: UsageProvider {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        guard let token = readAccessToken() else {
+        guard let token = await readAccessToken() else {
             throw AppError.notAuthenticated
         }
 
@@ -78,33 +78,21 @@ actor CursorProvider: UsageProvider {
     // MARK: - SQLite Token Reading
 
     /// Read the access token from Cursor's local SQLite database
-    private func readAccessToken() -> String? {
+    private func readAccessToken() async -> String? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: Self.stateDBPath) else { return nil }
 
         // Use sqlite3 CLI to avoid linking libsqlite3
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        process.arguments = [Self.stateDBPath, "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken';"]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-
-        do {
-            try process.run()
-            process.waitUntilExit()
-
-            guard process.terminationStatus == 0 else { return nil }
-
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            let token = String(data: data, encoding: .utf8)?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            return (token?.isEmpty == false) ? token : nil
-        } catch {
-            Self.log.error("Failed to read Cursor state.vscdb: \(error.localizedDescription)")
+        guard let result = await TimedProcess.run(
+            URL(fileURLWithPath: "/usr/bin/sqlite3"),
+            arguments: [Self.stateDBPath, "SELECT value FROM ItemTable WHERE key = 'cursorAuth/accessToken';"]
+        ), result.status == 0 else {
+            Self.log.error("Couldn't read Cursor state.vscdb")
             return nil
         }
+        let token = String(data: result.output, encoding: .utf8)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (token?.isEmpty == false) ? token : nil
     }
 
     /// Extract the user ID from a JWT's `sub` claim (e.g. "auth0|12345678")
@@ -153,6 +141,8 @@ actor CursorProvider: UsageProvider {
         var request = URLRequest(url: URL(string: "https://cursor.com/api/usage-summary")!)
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("WorkosCursorSessionToken=\(userId)::\(token)", forHTTPHeaderField: "Cookie")
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateResponse(response)

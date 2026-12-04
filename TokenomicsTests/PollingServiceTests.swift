@@ -163,4 +163,45 @@ final class PollingServiceTests: XCTestCase {
         let later = await service.claimStaleProviders(now: Date().addingTimeInterval(120))
         XCTAssertEqual(later, [.codex])
     }
+
+    // MARK: - A7: one slow provider must not hold up the rest
+
+    func testSlowProvider_doesNotDelayOthers() async {
+        let service = PollingService(idleTimeout: 600)
+        await service.registerProvider(.claude, interval: 180)
+        await service.registerProvider(.codex, interval: 60)
+
+        let codexTicked = expectation(description: "Codex ticks while Claude is still fetching")
+        await service.start { id in
+            if id == .claude {
+                try? await Task.sleep(for: .seconds(2))
+            } else {
+                codexTicked.fulfill()
+            }
+        }
+        await fulfillment(of: [codexTicked], timeout: 0.5)
+        await service.stop()
+    }
+
+    func testHungProvider_doesNotStopLaterTicks_andIsNotStacked() async {
+        let service = PollingService(idleTimeout: 600, tickInterval: 0.05)
+        await service.registerProvider(.claude, interval: 0)
+        await service.registerProvider(.codex, interval: 0)
+
+        let claudeCalls = Counter()
+        let codexCalls = Counter()
+        let codexKeepsTicking = expectation(description: "Codex keeps polling past a hung Claude")
+        codexKeepsTicking.assertForOverFulfill = false
+        await service.start { id in
+            if id == .claude {
+                _ = claudeCalls.next()
+                try? await Task.sleep(for: .seconds(30)) // effectively hung
+            } else if codexCalls.next() >= 3 {
+                codexKeepsTicking.fulfill()
+            }
+        }
+        await fulfillment(of: [codexKeepsTicking], timeout: 2)
+        await service.stop()
+        XCTAssertEqual(claudeCalls.next(), 1, "a provider still fetching must not be started again")
+    }
 }

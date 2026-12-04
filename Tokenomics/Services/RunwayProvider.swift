@@ -80,6 +80,8 @@ actor RunwayProvider: UsageProvider {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         // Required by Runway — omitting this header returns HTTP 400 regardless of key validity
         request.setValue("2024-11-06", forHTTPHeaderField: "X-Runway-Version")
+        // A hung request (captive portal) must fail in seconds, not URLSession's 60.
+        request.timeoutInterval = 20
 
         let (data, response) = try await URLSession.shared.data(for: request)
         try validateResponse(response)

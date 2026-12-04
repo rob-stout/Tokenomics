@@ -567,8 +567,11 @@ final class UsageViewModel {
     func refreshStaleProviders() {
         guard !demoModeEnabled, pollingStarted else { return }
         Task {
-            for id in await pollingService.claimStaleProviders() {
-                await fetchProvider(id)
+            // Side by side, so one slow provider doesn't hold up the rest of the popover.
+            await withTaskGroup(of: Void.self) { group in
+                for id in await pollingService.claimStaleProviders() {
+                    group.addTask { await self.fetchProvider(id) }
+                }
             }
         }
     }
