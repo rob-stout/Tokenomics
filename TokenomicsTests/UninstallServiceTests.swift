@@ -111,6 +111,7 @@ final class UninstallServiceFileTests: XCTestCase {
             "Library/Containers/com.robstout.tokenomics/Data/x",
             "Library/Group Containers/group.com.robstout.tokenomics/mac-side.json",
             "Library/HTTPStorages/com.robstout.tokenomics/httpstorages.sqlite",
+            "Library/HTTPStorages/com.robstout.tokenomics.binarycookies",
             "Library/Application Support/Tokenomics/Bridge/ext-side.json",
             "Library/Application Support/Tokenomics/CLI Workspace/.keep",
             "Library/Logs/Tokenomics/x.log",

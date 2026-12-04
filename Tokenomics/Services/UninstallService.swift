@@ -134,6 +134,8 @@ struct UninstallService: Sendable {
             library.appendingPathComponent("Containers/com.robstout.tokenomics"),
             library.appendingPathComponent("Group Containers/group.com.robstout.tokenomics"),
             library.appendingPathComponent("HTTPStorages/com.robstout.tokenomics"),
+            // URLSession's cookie store, a file next to the folder above.
+            library.appendingPathComponent("HTTPStorages/com.robstout.tokenomics.binarycookies"),
             library.appendingPathComponent("Application Support/Tokenomics"),
             library.appendingPathComponent("Logs/Tokenomics"),
             // Tokenomics' private copies of the Codex/Gemini CLIs. Nothing else runs
