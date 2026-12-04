@@ -61,7 +61,13 @@ struct ConnectorSystem: Sendable {
         findInLoginShell: { name in await LoginShell.find(name) },
         openTerminal: { command in await GuidedInstallRunner.openInTerminal(command) },
         openURL: { url in await MainActor.run { _ = NSWorkspace.shared.open(url) } },
-        toolVersion: { url in await LoginShell.firstOutputLine(of: url, args: ["--version"]) },
+        // With the PATH sign-in commands get: an nvm-installed `claude` starts with
+        // `#!/usr/bin/env node`, and the app's own PATH has no node on it.
+        toolVersion: { url in
+            await LoginShell.firstOutputLine(
+                of: url, args: ["--version"],
+                environment: GuidedInstallRunner.environment(for: .interactive, executable: url, extra: nil))
+        },
         isExecutable: { url in FileManager.default.isExecutableFile(atPath: url.path) }
     )
 }
@@ -118,18 +124,30 @@ enum LoginShell {
     }
 
     /// First non-empty line a tool prints for `args`, or nil on failure/timeout.
-    static func firstOutputLine(of executable: URL, args: [String], timeout: TimeInterval = 10) async -> String? {
-        await run(executable, args: args, timeout: timeout)?
+    /// `environment` nil means the app's own.
+    static func firstOutputLine(
+        of executable: URL,
+        args: [String],
+        environment: [String: String]? = nil,
+        timeout: TimeInterval = 10
+    ) async -> String? {
+        await run(executable, args: args, environment: environment, timeout: timeout)?
             .components(separatedBy: .newlines)
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .first { !$0.isEmpty }
     }
 
     /// Runs a process with stdin closed and a hard timeout; returns stdout on exit 0.
-    private static func run(_ executable: URL, args: [String], timeout: TimeInterval) async -> String? {
+    private static func run(
+        _ executable: URL,
+        args: [String],
+        environment: [String: String]? = nil,
+        timeout: TimeInterval
+    ) async -> String? {
         let process = Process()
         process.executableURL = executable
         process.arguments = args
+        if let environment { process.environment = environment }
         process.currentDirectoryURL = GuidedInstallRunner.preparedWorkingDirectory()
         process.standardInput = FileHandle.nullDevice
         process.standardError = FileHandle.nullDevice
