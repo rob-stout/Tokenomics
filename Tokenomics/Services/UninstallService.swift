@@ -18,18 +18,27 @@ enum UninstallService {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "UninstallService")
 
-    /// Runs the full cleanup, moves the app to the Trash, and terminates.
+    /// Runs the full cleanup and moves the app to the Trash, but keeps running so
+    /// the window can say it's done. Call `quit()` when the person closes it.
+    /// Returns false if the app couldn't be moved to the Trash (everything else
+    /// is still removed), so the window can ask them to drag it there instead.
     ///
     /// Order matters: clean up external state (login item, manifests, Keychain,
-    /// support files) *first* so it's all gone even if the final bundle move
-    /// fails; then trash the bundle and quit.
+    /// support files) *first* so it's all gone even if the final bundle move fails.
     @MainActor
-    static func uninstallAndQuit() {
+    static func uninstall() async -> Bool {
         unregisterLoginItem()
         NMHManifestInstaller.removeAll()
         removeKeychainItems()
         removeSupportFiles()
-        trashBundleAndQuit()
+        return await trashBundle()
+    }
+
+    /// macOS lets a running app keep going after its bundle is in the Trash,
+    /// until it exits here.
+    @MainActor
+    static func quit() {
+        NSApplication.shared.terminate(nil)
     }
 
     // MARK: - Login item
@@ -100,24 +109,20 @@ enum UninstallService {
         }
     }
 
-    // MARK: - Bundle + quit
+    // MARK: - Bundle
 
-    /// Moves the running .app to the Trash, then terminates. macOS permits moving
-    /// a running bundle — the process keeps executing from the relocated copy
-    /// until it exits a moment later.
+    /// Moves the running .app to the Trash. macOS permits moving a running
+    /// bundle — the process keeps executing from the relocated copy.
     @MainActor
-    private static func trashBundleAndQuit() {
+    private static func trashBundle() async -> Bool {
         let bundleURL = Bundle.main.bundleURL
-        NSWorkspace.shared.recycle([bundleURL]) { _, error in
-            if let error {
-                Self.log.error("Could not move app to Trash: \(error.localizedDescription)")
-            } else {
-                Self.log.info("Moved app bundle to Trash")
-            }
-            // Quit regardless — external state is already cleaned up.
-            DispatchQueue.main.async {
-                NSApplication.shared.terminate(nil)
-            }
+        do {
+            try await NSWorkspace.shared.recycle([bundleURL])
+            log.info("Moved app bundle to Trash")
+            return true
+        } catch {
+            log.error("Could not move app to Trash: \(error.localizedDescription)")
+            return false
         }
     }
 }

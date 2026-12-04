@@ -12,8 +12,18 @@ import SwiftUI
 /// copies of the Codex/Gemini CLIs are removed too, but not listed: naming them
 /// next to "Your AI tools stay" made it sound like the tools were installed twice.
 struct UninstallView: View {
+    enum Phase: Equatable {
+        case confirming
+        case working
+        /// `appTrashed` is false when macOS refused to move the app (e.g. it was
+        /// run from a read-only disk image), so the person must drag it themselves.
+        case done(appTrashed: Bool)
+    }
+
+    var phase: Phase = .confirming
     var onCancel: () -> Void
     var onUninstall: () -> Void
+    var onDone: () -> Void = {}
 
     @Environment(\.colorScheme) private var scheme
 
@@ -45,6 +55,28 @@ struct UninstallView: View {
                 .padding(.top, Tokens.Spacing.s5 + 4)
                 .padding(.bottom, Tokens.Spacing.s2)
 
+            // The done state is drawn over the (hidden) confirmation so the window
+            // keeps its size instead of jumping shorter.
+            ZStack {
+                confirmation
+                    .opacity(isDone ? 0 : 1)
+                    .allowsHitTesting(!isDone)
+                if case .done(let appTrashed) = phase {
+                    doneState(appTrashed: appTrashed)
+                }
+            }
+        }
+        .frame(width: 560)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(Tokens.Color.bg(scheme).ignoresSafeArea())
+    }
+
+    private var isDone: Bool {
+        if case .done = phase { return true }
+        return false
+    }
+
+    private var confirmation: some View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
                     Text("Here's what uninstalling does")
@@ -72,16 +104,59 @@ struct UninstallView: View {
                     Button("Uninstall", action: onUninstall)
                         .buttonStyle(.tokenPrimary)
                 }
+                .disabled(phase == .working)
                 .padding(.top, Tokens.Spacing.s6)
             }
             // winbody inset — guide v4 "Window chrome": 32px top, 40px sides, 28px bottom.
             .padding(.top, Tokens.Spacing.s6)
             .padding(.horizontal, 40)
             .padding(.bottom, Tokens.Spacing.s5 + 4)
+    }
+
+    // MARK: - Done
+
+    /// Same layout as onboarding's connected state (`ConnectorView.connectedState`):
+    /// done check, h1, lede, one button, small footnote.
+    private func doneState(appTrashed: Bool) -> some View {
+        VStack(spacing: 0) {
+            ZStack {
+                Circle()
+                    .fill(Tokens.Color.success(scheme).opacity(0.16))
+                Image(systemName: "checkmark")
+                    .font(.system(size: 32, weight: .semibold))
+                    .foregroundStyle(Tokens.Color.success(scheme))
+            }
+            .frame(width: 64, height: 64)
+            .successPop()
+            .padding(.bottom, Tokens.Spacing.s4 + 2) // 18pt
+
+            Text(appTrashed ? "Tokenomics is uninstalled." : "Almost done.")
+                .font(Tokens.Typography.Onboarding.h1)
+                .foregroundStyle(Tokens.Color.text(scheme))
+                .multilineTextAlignment(.center)
+
+            Text(appTrashed
+                 ? "Your AI tools, history and logins are right where you left them."
+                 : "Everything Tokenomics added is gone. Drag Tokenomics from Applications to the Trash to finish.")
+                .font(Tokens.Typography.Onboarding.lede)
+                .foregroundStyle(Tokens.Color.textMuted(scheme))
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, Tokens.Spacing.s1)
+
+            Button("Done", action: onDone)
+                .buttonStyle(.tokenPrimary)
+                .keyboardShortcut(.defaultAction)
+                .padding(.top, Tokens.Spacing.s7 - 12) // 36pt
+
+            Text("The browser extension stays until you remove it from your browser.")
+                .font(Tokens.Typography.Onboarding.small)
+                .foregroundStyle(Tokens.Color.textSubtle(scheme))
+                .multilineTextAlignment(.center)
+                .padding(.top, Tokens.Spacing.s3)
         }
-        .frame(width: 560)
-        .fixedSize(horizontal: false, vertical: true)
-        .background(Tokens.Color.bg(scheme).ignoresSafeArea())
+        .padding(.horizontal, 40)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - Groups
@@ -174,5 +249,15 @@ struct UninstallView: View {
 
 #Preview("Uninstall — dark") {
     UninstallView(onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Uninstalled — light") {
+    UninstallView(phase: .done(appTrashed: true), onCancel: {}, onUninstall: {})
+        .preferredColorScheme(.light)
+}
+
+#Preview("Uninstalled — dark") {
+    UninstallView(phase: .done(appTrashed: true), onCancel: {}, onUninstall: {})
         .preferredColorScheme(.dark)
 }

@@ -117,17 +117,28 @@ struct OnboardingWindowRoot: View {
 /// visible so the window can take focus (LSUIElement apps can't otherwise).
 struct UninstallWindowRoot: View {
     @Environment(\.dismissWindow) private var dismissWindow
+    @State private var phase: UninstallView.Phase = .confirming
 
     var body: some View {
         UninstallView(
+            phase: phase,
             onCancel: { dismissWindow(id: "uninstall") },
-            onUninstall: { UninstallService.uninstallAndQuit() }
+            onUninstall: {
+                phase = .working
+                Task {
+                    let trashed = await UninstallService.uninstall()
+                    phase = .done(appTrashed: trashed)
+                }
+            },
+            onDone: { UninstallService.quit() }
         )
         .onAppear {
             NSApplication.shared.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps: true)
         }
         .onDisappear {
+            // Closing the window after uninstalling (red button, ⌘W) is the same as Done.
+            if case .done = phase { UninstallService.quit() }
             NSApplication.shared.setActivationPolicy(.accessory)
         }
     }
