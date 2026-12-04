@@ -1,16 +1,16 @@
 import Foundation
-import AppKit
 import os
 
 /// Guided-mode connector for GitHub Copilot.
 ///
 /// Flow (Pattern C — two confirms + `gh auth login`):
-///   1. `currentStep()` checks for Homebrew and the `gh` CLI.
+///   1. `currentStep()` checks for the `gh` CLI, and for Homebrew only if `gh` is missing.
 ///   2. If Homebrew missing: `.confirmingInstall(.homebrew)` → install → re-detect.
 ///   3. If `gh` missing: `.confirmingInstall(.ghCLI)` → `brew install gh` → re-detect.
-///   4. Once both are present, runs `gh auth login --web --git-protocol=https` as a
-///      hidden subprocess. The device-code URL (GitHub's OAuth redirect) opens
-///      automatically in the user's browser.
+///   4. Once `gh` is present, runs `gh auth login --web --git-protocol=https` as a
+///      hidden subprocess (`.startingSignIn`). Without a terminal, gh doesn't open
+///      the browser itself: it prints a one-time code and github.com/login/device,
+///      and Tokenomics opens that page and shows the code (`.awaitingOAuth(code:)`).
 ///   5. Polling loop re-calls `currentStep()` every 1.5s. When `CopilotProvider`
 ///      returns `.connected`, the flow is done.
 ///
@@ -23,8 +23,9 @@ actor CopilotConnector: ProviderConnector {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "CopilotConnector")
 
-    private let provider: CopilotProvider
-    private let runner: GuidedInstallRunner
+    private let provider: any UsageProvider
+    private let runner: any ConnectorCommandRunning
+    private let system: ConnectorSystem
 
     /// Legacy escape hatch — fires the PAT sheet if the connector is instantiated
     /// with an auth callback (Settings → Connections PAT flow). Nil in guided window.
@@ -35,6 +36,8 @@ actor CopilotConnector: ProviderConnector {
     private enum ActivePhase {
         /// No action in progress — detect from scratch.
         case none
+        /// User tapped "Already have it? Skip"; looking for the tool through their login shell.
+        case lookingForSkippedTool
         /// Waiting for user to confirm an install step.
         case confirmingInstall(PrerequisiteKind)
         /// Installing Homebrew (as a dependency).
@@ -43,12 +46,28 @@ actor CopilotConnector: ProviderConnector {
         case installingInTerminal(name: String)
         /// Installing the `gh` CLI via Homebrew.
         case installingCLI(progress: Double?)
-        /// `gh auth login` is running; waiting for the OAuth browser flow to complete.
+        /// `gh auth login` is starting; no code or link yet.
+        case startingSignIn
+        /// GitHub's device page is open; waiting for the user to enter the code.
         case awaitingOAuth(code: String?)
     }
 
     private enum PrerequisiteKind {
         case homebrew, ghCLI
+
+        var displayName: String {
+            switch self {
+            case .homebrew: return "Homebrew"
+            case .ghCLI: return "GitHub CLI"
+            }
+        }
+
+        var commandName: String {
+            switch self {
+            case .homebrew: return "brew"
+            case .ghCLI: return "gh"
+            }
+        }
     }
 
     private var activePhase: ActivePhase = .none
@@ -62,12 +81,32 @@ actor CopilotConnector: ProviderConnector {
     /// of whether `gh` was already installed (Bug B).
     private var didStartDetection = false
 
+    /// Bumped on every `launchLogin()` and on cancel, so a stopped `gh auth login`'s
+    /// late events can't touch the current attempt's state.
+    private var launchGeneration = 0
+
+    /// Bumped on cancel / retry. An install still finishing in the background checks
+    /// it so a cancelled install can't come back later as an error screen.
+    private var flowGeneration = 0
+
+    /// GitHub's device page from the running `gh auth login`. "Reopen browser"
+    /// opens it again, keeping the code on screen valid; starting a new login
+    /// would replace the code the user may already have typed.
+    private var signInURL: URL?
+
+    /// Where the user's login shell found a tool after they tapped "Skip this step".
+    private var foundBrew: URL?
+    private var foundGh: URL?
+
     // MARK: - Init
 
-    init(provider: CopilotProvider = CopilotProvider(),
+    init(provider: any UsageProvider = CopilotProvider(),
+         runner: any ConnectorCommandRunning = GuidedInstallRunner(),
+         system: ConnectorSystem = .live,
          onRequestAuth: (@Sendable @MainActor () -> Void)? = nil) {
         self.provider = provider
-        self.runner = GuidedInstallRunner()
+        self.runner = runner
+        self.system = system
         self.onRequestAuth = onRequestAuth
     }
 
@@ -77,6 +116,9 @@ actor CopilotConnector: ProviderConnector {
         if let failure = failedState { return .failed(failure) }
 
         switch activePhase {
+        case .lookingForSkippedTool:
+            return .detecting
+
         case .confirmingInstall(let kind):
             return confirmStep(for: kind)
 
@@ -89,21 +131,25 @@ actor CopilotConnector: ProviderConnector {
         case .installingCLI(let progress):
             return .installing(progress: progress)
 
-        case .awaitingOAuth(let code):
+        case .startingSignIn, .awaitingOAuth:
             // Peek at the provider — the gh token may have just appeared.
             let state = await provider.checkConnection()
             if case .connected(let plan) = state {
                 activePhase = .none
+                signInURL = nil
                 return .connected(plan: plan)
             }
-            return .awaitingOAuth(code: code)
+            if case .awaitingOAuth(let code) = activePhase { return .awaitingOAuth(code: code) }
+            if case .startingSignIn = activePhase { return .startingSignIn }
+            return await currentStep()
 
         case .none:
             break
         }
 
         // No active phase — delegate to provider for terminal states.
-        let state = await provider.checkConnection()
+        let state = requiringBinary(await provider.checkConnection())
+        guard case .none = activePhase, failedState == nil else { return await currentStep() }
         switch state {
         case .connected(let plan):
             return .connected(plan: plan)
@@ -124,8 +170,12 @@ actor CopilotConnector: ProviderConnector {
     func performPrimaryAction() async {
         switch activePhase {
         case .awaitingOAuth:
-            // "Reopen browser" — re-launch gh auth login.
-            await launchLogin()
+            // "Reopen browser": same page, same code, while that login is still waiting.
+            if let signInURL {
+                await system.openURL(signInURL)
+            } else {
+                await launchLogin()
+            }
             return
         case .none:
             break
@@ -135,12 +185,13 @@ actor CopilotConnector: ProviderConnector {
 
         // Legacy PAT path: if the connector was initialised with a PAT callback and
         // gh is already installed, surface the PAT sheet instead of the guided flow.
-        if let onRequestAuth, SystemPrerequisiteDetector.ghPath() != nil {
+        if let onRequestAuth, ghURL() != nil {
             await MainActor.run { onRequestAuth() }
             return
         }
 
-        let state = await provider.checkConnection()
+        let state = requiringBinary(await provider.checkConnection())
+        guard case .none = activePhase else { return }
         switch state {
         case .connected:
             return
@@ -154,17 +205,12 @@ actor CopilotConnector: ProviderConnector {
     }
 
     func cancel() async {
-        await runner.cancel()
-        activePhase = .none
-        failedState = nil
-        didStartDetection = false
+        await reset()
     }
 
     func clearFailure() async {
-        failedState = nil
-        activePhase = .none
-        // Re-arm so retry replays the detect intro.
-        didStartDetection = false
+        // Retry starts over, so anything still running from the failed attempt stops too.
+        await reset()
     }
 
     func confirmInstall() async {
@@ -177,34 +223,93 @@ actor CopilotConnector: ProviderConnector {
         }
     }
 
+    /// "Already have X? Skip this step": look where the user's Terminal would. If
+    /// X turns up, carry on with it; if not, say so instead of showing the same
+    /// install screen again.
     func skipInstall() async {
+        guard case .confirmingInstall(let kind) = activePhase else { return }
+        failedState = nil
+        activePhase = .lookingForSkippedTool
+        let generation = flowGeneration
+        let found = await locate(kind)
+        guard generation == flowGeneration, case .lookingForSkippedTool = activePhase else { return }
+        guard let found else {
+            Self.log.info("Skipped \(kind.displayName) but it couldn't be found")
+            activePhase = .none
+            failedState = .prerequisiteNotFound(kind.displayName)
+            return
+        }
+        switch kind {
+        case .homebrew: foundBrew = found
+        case .ghCLI: foundGh = found
+        }
+        activePhase = .none
+        await startPrerequisiteChain()
+    }
+
+    // MARK: - Reset
+
+    private func reset() async {
+        // Bump first: the runner cancel below suspends, and events arriving meanwhile
+        // must already see themselves as stale.
+        flowGeneration += 1
+        launchGeneration += 1
         activePhase = .none
         failedState = nil
-        await startPrerequisiteChain()
+        signInURL = nil
+        didStartDetection = false
+        await runner.cancel()
     }
 
     // MARK: - Prerequisite chain
 
+    /// Asks only for what's missing: with `gh` already present, Homebrew isn't needed.
     private func startPrerequisiteChain() async {
-        if SystemPrerequisiteDetector.homebrewPath() == nil {
-            activePhase = .confirmingInstall(.homebrew)
+        if ghURL() != nil {
+            await launchLogin()
             return
         }
-        if SystemPrerequisiteDetector.ghPath() == nil {
+        if brewURL() != nil {
             activePhase = .confirmingInstall(.ghCLI)
             return
         }
-        // Both present — go straight to login.
-        await launchLogin()
+        activePhase = .confirmingInstall(.homebrew)
+    }
+
+    private func brewURL() -> URL? { foundBrew ?? system.homebrewPath() }
+    private func ghURL() -> URL? { foundGh ?? system.ghPath() }
+
+    private func locate(_ kind: PrerequisiteKind) async -> URL? {
+        let fixed: URL?
+        switch kind {
+        case .homebrew: fixed = system.homebrewPath()
+        case .ghCLI: fixed = system.ghPath()
+        }
+        if let fixed { return fixed }
+        return await system.findInLoginShell(kind.commandName)
+    }
+
+    /// `CopilotProvider` counts a leftover gh config file as "installed". Signing in
+    /// needs `gh` itself, so without it we route to the install chain instead of a
+    /// "Sign in" button that can't work.
+    private func requiringBinary(_ state: ProviderConnectionState) -> ProviderConnectionState {
+        switch state {
+        case .installedNoAuth, .authExpired, .needsKeychainAccess:
+            return ghURL() != nil ? state : .notInstalled
+        default:
+            return state
+        }
     }
 
     // MARK: - Install steps
 
     private func installHomebrew() async {
+        let generation = flowGeneration
         activePhase = .installingInTerminal(name: "Homebrew")
         do {
             let events = try await runner.installHomebrew()
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress:
                     break
@@ -219,9 +324,12 @@ actor CopilotConnector: ProviderConnector {
                     Self.log.error("Homebrew install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyHomebrewFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("Homebrew install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
@@ -229,16 +337,18 @@ actor CopilotConnector: ProviderConnector {
     }
 
     private func installGhCLI() async {
-        guard let brewPath = SystemPrerequisiteDetector.homebrewPath() else {
+        guard let brewPath = brewURL() else {
             Self.log.error("brew not found — cannot install gh")
             activePhase = .none
             failedState = .missingPrerequisite("Homebrew")
             return
         }
+        let generation = flowGeneration
         activePhase = .installingCLI(progress: nil)
         do {
             let events = try await runner.installViaHomebrew(brewPath: brewPath, formula: "gh", isCask: false)
             for await event in events {
+                guard generation == flowGeneration else { return }
                 switch event {
                 case .progress(let p):
                     activePhase = .installingCLI(progress: p)
@@ -246,6 +356,11 @@ actor CopilotConnector: ProviderConnector {
                     Self.log.debug("[gh install] \(line)")
                 case .completed:
                     Self.log.info("gh CLI installed successfully")
+                    guard ghURL() != nil else {
+                        activePhase = .none
+                        failedState = .missingPrerequisite("GitHub CLI")
+                        return
+                    }
                     activePhase = .none
                     await launchLogin()
                     return
@@ -253,26 +368,43 @@ actor CopilotConnector: ProviderConnector {
                     Self.log.error("gh install failed: \(reason)")
                     activePhase = .none
                     failedState = classifyBrewFormulaFailure(reason)
+                    return
                 }
             }
+            endedWithoutResult(generation)
         } catch {
+            guard generation == flowGeneration else { return }
             Self.log.error("gh install error: \(error.localizedDescription)")
             activePhase = .none
             failedState = .cliInstallFailed(error.localizedDescription)
         }
     }
 
+    /// An install stream that stops without saying how it went would otherwise
+    /// leave the progress screen up until the stuck timer fires.
+    private func endedWithoutResult(_ generation: Int) {
+        guard generation == flowGeneration else { return }
+        Self.log.error("Install stream ended without a result")
+        activePhase = .none
+        failedState = .cliInstallFailed("")
+    }
+
     // MARK: - Login pipeline
 
     private func launchLogin() async {
-        guard let ghURL = SystemPrerequisiteDetector.ghPath() else {
+        guard let ghURL = ghURL() else {
             Self.log.error("gh binary not found — cannot launch auth login")
             activePhase = .none
-            failedState = .missingPrerequisite("GitHub CLI (gh)")
+            failedState = .prerequisiteNotFound("GitHub CLI")
             return
         }
 
-        activePhase = .awaitingOAuth(code: nil)
+        launchGeneration += 1
+        let generation = launchGeneration
+        signInURL = nil
+        activePhase = .startingSignIn
+        await runner.cancel()
+        guard generation == launchGeneration else { return }
 
         do {
             let handle = try await runner.runCommand(
@@ -281,26 +413,46 @@ actor CopilotConnector: ProviderConnector {
             )
 
             for await event in handle.events {
+                guard generation == launchGeneration else { return }
                 switch event {
                 case .stdout(let line):
                     Self.log.debug("[gh stdout] \(line)")
                 case .stderr(let line):
                     Self.log.debug("[gh stderr] \(line)")
                 case .deviceCode(let url, let code):
-                    // gh prints a device code and opens the browser; surface the code
-                    // in the UI so the user can paste it if the browser doesn't auto-fill.
+                    // Without a terminal gh only prints the code and the page; it
+                    // doesn't open the browser, so we do, exactly once per login.
+                    let isFirstLink = signInURL == nil
+                    signInURL = url
                     activePhase = .awaitingOAuth(code: code)
-                    await openOnMain(url)
+                    if isFirstLink { await system.openURL(url) }
                     Self.log.info("gh auth device-code URL: \(url)")
                 case .exited(let code):
                     Self.log.info("gh auth login exited with code \(code)")
-                    // Don't clear phase — let the polling loop detect the gh token.
+                    await handleLoginExit(code: code, generation: generation)
                 }
             }
         } catch {
+            guard generation == launchGeneration else { return }
             Self.log.error("gh auth login error: \(error.localizedDescription)")
             activePhase = .none
+            failedState = .oauthFailed("Tokenomics couldn't start the GitHub CLI. Try again.")
         }
+    }
+
+    /// `gh auth login` exits once GitHub confirms the code. An exit without a
+    /// Copilot connection is a dead end, so say which kind instead of waiting.
+    private func handleLoginExit(code: Int32, generation: Int) async {
+        signInURL = nil
+        let state = await provider.checkConnection()
+        guard generation == launchGeneration else { return }
+        if case .connected = state { return }  // the next poll reports it
+        activePhase = .none
+        failedState = .oauthFailed(code == 0
+            // Signed in, but the Copilot check behind it failed (no Copilot on the
+            // account, or GitHub couldn't be reached).
+            ? "You're signed in to GitHub, but Tokenomics couldn't load Copilot for that account. Check that Copilot is turned on for it, then try again."
+            : "The GitHub CLI stopped before sign-in finished.")
     }
 
     // MARK: - Failure classification
@@ -354,12 +506,5 @@ actor CopilotConnector: ProviderConnector {
                 skipLabel: "Already have gh? Skip this step"
             )
         }
-    }
-
-    // MARK: - Helpers
-
-    @MainActor
-    private func openOnMain(_ url: URL) {
-        NSWorkspace.shared.open(url)
     }
 }
