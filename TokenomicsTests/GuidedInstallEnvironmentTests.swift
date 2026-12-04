@@ -128,3 +128,18 @@ final class GuidedInstallEnvironmentTests: XCTestCase {
         XCTAssertEqual(text.trimmingCharacters(in: .whitespacesAndNewlines), "node ok")
     }
 }
+
+final class NodeVersionOrderTests: XCTestCase {
+
+    /// nvm folders are listed in no particular order; the newest Node must win.
+    func testNewestNvmVersionComesFirst() {
+        let sorted = ["v9.11.2", "v18.20.4", "system", "v22.11.0", "v22.2.0"].sorted {
+            SystemPrerequisiteDetector.isNewerVersion($0, than: $1)
+        }
+        XCTAssertEqual(sorted, ["v22.11.0", "v22.2.0", "v18.20.4", "v9.11.2", "system"])
+    }
+
+    func testEqualVersionsAreNotNewer() {
+        XCTAssertFalse(SystemPrerequisiteDetector.isNewerVersion("v20.1.0", than: "v20.1.0"))
+    }
+}
