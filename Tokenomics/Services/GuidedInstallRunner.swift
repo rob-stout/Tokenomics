@@ -812,7 +812,13 @@ actor GuidedInstallRunner {
 
     /// Signals every tracked sign-in CLI and its children. Runs at quit.
     static func stopTrackedProcessesForQuit() {
-        let pids = quitRegistry.withLock { Array($0.groups.values) }
+        stopTrackedProcessesForQuit(where: { _ in true })
+    }
+
+    /// `stopTrackedProcessesForQuit()` limited to some of the tracked processes,
+    /// so a test can stop its own without touching ones other tests are running.
+    static func stopTrackedProcessesForQuit(where include: (pid_t) -> Bool) {
+        let pids = quitRegistry.withLock { Array($0.groups.values) }.filter(include)
         for pid in pids where pid > 0 && getpgid(pid) == pid {
             kill(-pid, SIGTERM)
         }

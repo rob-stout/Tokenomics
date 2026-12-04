@@ -95,18 +95,25 @@ final class GuidedInstallRunnerTests: XCTestCase {
     }
     /// A sign-in CLI must not outlive Tokenomics: quitting mid-sign-in used to
     /// leave gemini (and the node child it starts) running, orphaned.
+    ///
+    /// Only this test's own command is signalled, so commands other tests run at
+    /// the same time are left alone. It still has to be in the quit registry to be
+    /// reached at all.
     func testQuittingStopsARunningSignInCommandAndItsChildren() async throws {
         let runner = GuidedInstallRunner()
         let handle = try await runner.runCommand(
             executable: URL(fileURLWithPath: "/bin/sh"),
-            args: ["-c", "sleep 31 & echo child $!; wait"])
+            args: ["-c", "sleep 31 & echo child $! $$; wait"])
 
         let started = Date()
         var childPID: pid_t?
         for await event in handle.events {
             if case .stdout(let line) = event, line.hasPrefix("child ") {
-                childPID = pid_t(line.dropFirst("child ".count))
-                GuidedInstallRunner.stopTrackedProcessesForQuit()
+                let pids = line.split(separator: " ").dropFirst().compactMap { pid_t($0) }
+                guard pids.count == 2 else { continue }
+                childPID = pids[0]
+                let shellPID = pids[1]
+                GuidedInstallRunner.stopTrackedProcessesForQuit(where: { $0 == shellPID })
             }
         }
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
