@@ -29,10 +29,7 @@ struct ConnectorView: View {
 
             ScrollView {
                 content
-                    // winbody inset — mockup .winbody: padding 32px 40px 28px
-                    .padding(.top, Tokens.Spacing.s6)        // 32pt
-                    .padding(.horizontal, 40)                // 40pt — mockup literal
-                    .padding(.bottom, Tokens.Spacing.s5 + 4) // 28pt
+                    .windowBody()
             }
         }
         // Confetti sits between the background and the content, so it falls
@@ -96,9 +93,7 @@ struct ConnectorView: View {
 
             Spacer()
 
-            Text("Connect \(viewModel.flowDisplayName)")
-                .font(Tokens.Typography.Onboarding.windowTitle)
-                .foregroundStyle(Tokens.Color.textMuted(scheme))
+            WindowTitle("Connect \(viewModel.flowDisplayName)")
 
             Spacer()
 
