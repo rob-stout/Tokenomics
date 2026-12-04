@@ -373,6 +373,12 @@ actor CodexConnector: ProviderConnector {
                 case .completed:
                     Self.log.info("Node.js installed successfully")
                     activePhase = .none
+                    if npmURL() == nil { foundNpm = system.installedBesideBrew("npm", brew: brewPath) }
+                    // Asking to install Node.js again would loop; say it can't be found.
+                    guard npmURL() != nil else {
+                        failedState = .missingPrerequisite("Node.js")
+                        return
+                    }
                     await startPrerequisiteChain()
                     return
                 case .failed(let reason):

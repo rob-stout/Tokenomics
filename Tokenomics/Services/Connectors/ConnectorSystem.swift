@@ -45,6 +45,9 @@ struct ConnectorSystem: Sendable {
     var openURL: @Sendable (URL) async -> Void
     /// First line of `<tool> --version`, or nil if it couldn't be read.
     var toolVersion: @Sendable (URL) async -> String?
+    /// Whether a program exists at this path. Used to find a tool Homebrew just
+    /// installed next to a `brew` outside the usual places.
+    var isExecutable: @Sendable (URL) -> Bool
 
     static let live = ConnectorSystem(
         homebrewPath: { SystemPrerequisiteDetector.homebrewPath() },
@@ -58,8 +61,19 @@ struct ConnectorSystem: Sendable {
         findInLoginShell: { name in await LoginShell.find(name) },
         openTerminal: { command in await GuidedInstallRunner.openInTerminal(command) },
         openURL: { url in await MainActor.run { _ = NSWorkspace.shared.open(url) } },
-        toolVersion: { url in await LoginShell.firstOutputLine(of: url, args: ["--version"]) }
+        toolVersion: { url in await LoginShell.firstOutputLine(of: url, args: ["--version"]) },
+        isExecutable: { url in FileManager.default.isExecutableFile(atPath: url.path) }
     )
+}
+
+extension ConnectorSystem {
+    /// A tool `brew install` just added, looked for next to the `brew` that added
+    /// it. Homebrew links what it installs into its own `bin`, so a `brew` outside
+    /// the usual places (found through the login shell) has its tools there too.
+    func installedBesideBrew(_ name: String, brew: URL) -> URL? {
+        let url = brew.deletingLastPathComponent().appendingPathComponent(name)
+        return isExecutable(url) ? url : nil
+    }
 }
 
 // MARK: - Login shell

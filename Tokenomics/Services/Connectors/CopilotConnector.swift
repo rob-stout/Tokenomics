@@ -373,6 +373,7 @@ actor CopilotConnector: ProviderConnector {
                     Self.log.debug("[gh install] \(line)")
                 case .completed:
                     Self.log.info("gh CLI installed successfully")
+                    if ghURL() == nil { foundGh = system.installedBesideBrew("gh", brew: brewPath) }
                     guard ghURL() != nil else {
                         activePhase = .none
                         failedState = .missingPrerequisite("GitHub CLI")

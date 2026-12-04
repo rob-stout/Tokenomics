@@ -138,7 +138,8 @@ private func makeSystem(
     terminalGate: Gate? = nil,
     terminalResult: GuidedInstallRunner.TerminalLaunchResult = .opened,
     claudeVersion: String? = "2.1.334 (Claude Code)",
-    versionGate: Gate? = nil
+    versionGate: Gate? = nil,
+    executables: Set<String> = []
 ) -> ConnectorSystem {
     ConnectorSystem(
         homebrewPath: { installed.contains("brew") ? tool("brew") : nil },
@@ -156,7 +157,8 @@ private func makeSystem(
         toolVersion: { _ in
             await versionGate?.wait()
             return claudeVersion
-        }
+        },
+        isExecutable: { executables.contains($0.path) }
     )
 }
 
@@ -190,6 +192,7 @@ final class GeminiConnectorStateTests: XCTestCase {
         state: ProviderConnectionState,
         installed: Set<String> = [],
         inLoginShell: Set<String> = [],
+        executables: Set<String> = [],
         cancelledInstallsReportFailure: Bool = false
     ) -> (GeminiConnector, FakeRunner, FakeProvider, SystemRecorder) {
         let recorder = SystemRecorder()
@@ -198,7 +201,8 @@ final class GeminiConnectorStateTests: XCTestCase {
         let connector = GeminiConnector(
             provider: provider,
             runner: runner,
-            system: makeSystem(recorder: recorder, installed: installed, inLoginShell: inLoginShell),
+            system: makeSystem(
+                recorder: recorder, installed: installed, inLoginShell: inLoginShell, executables: executables),
             prepareSignIn: {}
         )
         return (connector, runner, provider, recorder)
@@ -326,6 +330,39 @@ final class GeminiConnectorStateTests: XCTestCase {
         }
     }
 
+    /// Homebrew found through the login shell (e.g. `~/homebrew/bin/brew`) puts npm
+    /// next to itself; the flow used to look only in the usual places and ask to
+    /// install Node.js again, forever.
+    func testNodeFromAHomebrewOutsideTheUsualPlacesIsFound() async {
+        let (connector, runner, _, _) = makeConnector(
+            state: .notInstalled, inLoginShell: ["brew"], executables: ["/shell/bin/npm"])
+        await connector.performPrimaryAction()
+        await connector.skipInstall()  // "Already have Homebrew?"
+        let nodeStep = await connector.currentStep()
+        XCTAssertEqual(confirmTitle(nodeStep), "Install Node.js")
+
+        let install = Task { await connector.confirmInstall() }
+        await eventually("install started") { await runner.installsStarted == 1 }
+        await runner.emitInstall(.completed)
+        await install.value
+
+        let next = await connector.currentStep()
+        XCTAssertEqual(confirmTitle(next), "Install Gemini CLI")
+    }
+
+    func testNodeThatCannotBeFoundAfterInstallingSaysSoInsteadOfAskingAgain() async {
+        let (connector, runner, _, _) = makeConnector(state: .notInstalled, inLoginShell: ["brew"])
+        await connector.performPrimaryAction()
+        await connector.skipInstall()
+        let install = Task { await connector.confirmInstall() }
+        await eventually("install started") { await runner.installsStarted == 1 }
+        await runner.emitInstall(.completed)
+        await install.value
+
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .failed(.missingPrerequisite("Node.js")))
+    }
+
     func testBinaryMissingRoutesToInstallInsteadOfDoingNothing() async {
         // The provider thinks Gemini is installed but the program isn't where we look.
         let (connector, runner, _, _) = makeConnector(state: .installedNoAuth, installed: ["brew", "npm"])
@@ -347,6 +384,8 @@ final class CodexConnectorStateTests: XCTestCase {
     private func makeConnector(
         state: ProviderConnectionState,
         installed: Set<String> = [],
+        inLoginShell: Set<String> = [],
+        executables: Set<String> = [],
         cancelledInstallsReportFailure: Bool = false
     ) -> (CodexConnector, FakeRunner, FakeProvider, SystemRecorder) {
         let recorder = SystemRecorder()
@@ -354,7 +393,8 @@ final class CodexConnectorStateTests: XCTestCase {
         let provider = FakeProvider(.codex, state: state)
         let connector = CodexConnector(
             provider: provider, runner: runner,
-            system: makeSystem(recorder: recorder, installed: installed))
+            system: makeSystem(
+                recorder: recorder, installed: installed, inLoginShell: inLoginShell, executables: executables))
         return (connector, runner, provider, recorder)
     }
 
@@ -402,6 +442,36 @@ final class CodexConnectorStateTests: XCTestCase {
         XCTAssertEqual(step, .connected(plan: "Plus"))
     }
 
+    func testNodeFromAHomebrewOutsideTheUsualPlacesIsFound() async {
+        let (connector, runner, _, _) = makeConnector(
+            state: .notInstalled, inLoginShell: ["brew"], executables: ["/shell/bin/npm"])
+        await connector.performPrimaryAction()
+        await connector.skipInstall()  // "Already have Homebrew?"
+        let nodeStep = await connector.currentStep()
+        XCTAssertEqual(confirmTitle(nodeStep), "Install Node.js")
+
+        let install = Task { await connector.confirmInstall() }
+        await eventually("install started") { await runner.installsStarted == 1 }
+        await runner.emitInstall(.completed)
+        await install.value
+
+        let next = await connector.currentStep()
+        XCTAssertEqual(confirmTitle(next), "Install Codex CLI")
+    }
+
+    func testNodeThatCannotBeFoundAfterInstallingSaysSoInsteadOfAskingAgain() async {
+        let (connector, runner, _, _) = makeConnector(state: .notInstalled, inLoginShell: ["brew"])
+        await connector.performPrimaryAction()
+        await connector.skipInstall()
+        let install = Task { await connector.confirmInstall() }
+        await eventually("install started") { await runner.installsStarted == 1 }
+        await runner.emitInstall(.completed)
+        await install.value
+
+        let step = await connector.currentStep()
+        XCTAssertEqual(step, .failed(.missingPrerequisite("Node.js")))
+    }
+
     func testLeftoverCodexFolderWithoutProgramGoesToInstall() async {
         let (connector, runner, _, _) = makeConnector(state: .installedNoAuth, installed: ["brew", "npm"])
         await connector.performPrimaryAction()
@@ -444,14 +514,17 @@ final class CopilotConnectorStateTests: XCTestCase {
 
     private func makeConnector(
         state: ProviderConnectionState,
-        installed: Set<String> = []
+        installed: Set<String> = [],
+        inLoginShell: Set<String> = [],
+        executables: Set<String> = []
     ) -> (CopilotConnector, FakeRunner, FakeProvider, SystemRecorder) {
         let recorder = SystemRecorder()
         let runner = FakeRunner(recorder: recorder)
         let provider = FakeProvider(.copilot, state: state)
         let connector = CopilotConnector(
             provider: provider, runner: runner,
-            system: makeSystem(recorder: recorder, installed: installed))
+            system: makeSystem(
+                recorder: recorder, installed: installed, inLoginShell: inLoginShell, executables: executables))
         return (connector, runner, provider, recorder)
     }
 
@@ -513,6 +586,25 @@ final class CopilotConnectorStateTests: XCTestCase {
         await eventually("Install GitHub CLI shown") {
             confirmTitle(await connector.currentStep()) == "Install GitHub CLI"
         }
+    }
+
+    func testGhFromAHomebrewOutsideTheUsualPlacesIsUsed() async {
+        let (connector, runner, _, _) = makeConnector(
+            state: .notInstalled, inLoginShell: ["brew"], executables: ["/shell/bin/gh"])
+        await connector.performPrimaryAction()
+        await connector.skipInstall()  // "Already have Homebrew?"
+        let ghStep = await connector.currentStep()
+        XCTAssertEqual(confirmTitle(ghStep), "Install GitHub CLI")
+
+        let install = Task { await connector.confirmInstall() }
+        await eventually("install started") { await runner.installsStarted == 1 }
+        await runner.emitInstall(.completed)
+        await eventually("gh sign-in started") { await runner.launches.count == 1 }
+        let launched = await runner.launches.first?.executable
+        XCTAssertEqual(launched, URL(fileURLWithPath: "/shell/bin/gh"))
+
+        await connector.cancel()
+        await install.value
     }
 }
 
