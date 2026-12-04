@@ -46,7 +46,7 @@ final class BridgeStopOnQuitTests: XCTestCase {
 
     /// The uninstall deletes the Bridge folder; a write would recreate it.
     func testQuitDuringOrAfterUninstall_leavesBridgeAlone() {
-        XCTAssertFalse(AppDelegate.shouldMarkBridgeStopped(isRunningTests: false, uninstallPhase: .working))
+        XCTAssertFalse(AppDelegate.shouldMarkBridgeStopped(isRunningTests: false, uninstallPhase: .working(checked: 0)))
         XCTAssertFalse(AppDelegate.shouldMarkBridgeStopped(isRunningTests: false, uninstallPhase: .done(appTrashed: true)))
     }
 
