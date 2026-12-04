@@ -10,9 +10,10 @@ import SwiftUI
 /// Layout matches mockup section 12 Window 5 (lines 2540–2611):
 ///   - h2 title + lede left-aligned (lede uses Markdown bold for the "you'll
 ///     know you're done…" cue)
-///   - Centered .terminal-mini illustration with "claude" heading + version row
-///   - Centered caption "When your Terminal looks like this, you're signed in."
+///   - Centered .terminal-mini illustration of Terminal's last line after
+///     signing in ("Login successful.") + a caption pointing at it
 ///   - .polling pill — dashed border, surface-hover bg, accent spinner
+///   - Optional "Open Terminal again" text link
 ///   - WindowFooter: ← Back ghost-sm | "I'm signed in — check now" secondary
 struct AwaitExternalAuthView: View {
     /// Short headline.
@@ -34,6 +35,13 @@ struct AwaitExternalAuthView: View {
     /// (e.g. Cursor signs in inside its own app window).
     var showsTerminalArt: Bool = true
 
+    /// Label for a link that starts the hand-off again (e.g. "Open Terminal
+    /// again"). Nil hides it.
+    var reopenLabel: String? = nil
+
+    /// Called when the user taps the reopen link.
+    var onReopen: () -> Void = {}
+
     /// Called when the user taps "I'm signed in — check now".
     var onCheckNow: () -> Void
 
@@ -41,6 +49,14 @@ struct AwaitExternalAuthView: View {
     var onBack: (() -> Void)?
 
     @Environment(\.colorScheme) private var scheme
+
+    /// A Terminal flow that hasn't opened Terminal yet (macOS may be asking
+    /// "Tokenomics wants to control Terminal"). Once Terminal is open the
+    /// connector offers to reopen it, so no reopen label means it isn't open:
+    /// there's nothing in Terminal to show and nothing to check yet.
+    private var isOpeningTerminal: Bool {
+        showsTerminalArt && reopenLabel == nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -56,11 +72,11 @@ struct AwaitExternalAuthView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, Tokens.Spacing.s2)
 
-            if showsTerminalArt {
+            if showsTerminalArt && !isOpeningTerminal {
                 // Centered terminal preview + caption
                 VStack(spacing: Tokens.Spacing.s2 + 2) { // 10pt — mockup caption margin-top
                     terminalMiniPreview
-                    Text("When your Terminal looks like this, you're signed in.")
+                    Text("You're signed in when Terminal says \u{201C}Login successful.\u{201D}")
                         .font(.custom("DM Sans", size: 11.5))
                         .foregroundStyle(Tokens.Color.textMuted(scheme))
                         .multilineTextAlignment(.center)
@@ -74,7 +90,14 @@ struct AwaitExternalAuthView: View {
             // A touch more top padding when the terminal illustration is
             // absent — the pill otherwise sits too close under the lede.
             pollingPill
-                .padding(.top, showsTerminalArt ? Tokens.Spacing.s4 - 2 : Tokens.Spacing.s5) // 14pt / 24pt
+                .padding(.top, showsTerminalArt && !isOpeningTerminal ? Tokens.Spacing.s4 - 2 : Tokens.Spacing.s5) // 14pt / 24pt
+
+            if let reopenLabel {
+                Button(reopenLabel, action: onReopen)
+                    .buttonStyle(.tokenTextLink)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, Tokens.Spacing.s4)
+            }
 
             Spacer(minLength: Tokens.Spacing.s5)
 
@@ -83,8 +106,16 @@ struct AwaitExternalAuthView: View {
                     BackLink(action: onBack)
                 }
             } trailing: {
-                Button("I'm signed in — check now", action: onCheckNow)
-                    .buttonStyle(.tokenSecondary)
+                if isOpeningTerminal {
+                    // Same disabled treatment as DetectStep's "Continuing…".
+                    Button("Waiting for Terminal…") {}
+                        .buttonStyle(.tokenSecondary)
+                        .disabled(true)
+                        .opacity(0.6)
+                } else {
+                    Button("I'm signed in — check now", action: onCheckNow)
+                        .buttonStyle(.tokenSecondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -99,42 +130,22 @@ struct AwaitExternalAuthView: View {
     // MARK: - Terminal mini-preview
 
     /// Mockup .terminal-mini lines 904–913: dark #1c1c1c bg, r-md, max-width 380, centered.
-    /// Body shows Claude Code's startup signature: "claude" heading, pixel-art icon,
-    /// version line, model line, project path.
+    /// Shows only the line both Claude Code sign-ins end with: `claude auth login`
+    /// and older versions' first-run setup print different things before it, so
+    /// anything earlier would be wrong for one of them.
     private var terminalMiniPreview: some View {
         VStack(alignment: .leading, spacing: 0) {
             terminalTitleBar
 
-            VStack(alignment: .leading, spacing: 0) {
-                // "claude" filename heading — mockup line 2581
-                Text("claude")
-                    .font(.system(size: 12, weight: .bold, design: .monospaced))
+            VStack(alignment: .leading, spacing: Tokens.Spacing.s1) {
+                Text("…")
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Color(white: 0.53))
+                Text("Login successful.")
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.white)
-                    .padding(.bottom, Tokens.Spacing.s4 - 2) // 14pt
-
-                // Icon + version info row — mockup lines 2582–2593
-                HStack(alignment: .top, spacing: Tokens.Spacing.s4 - 2) { // 14pt
-                    claudePixelArtIcon
-
-                    VStack(alignment: .leading, spacing: 0) {
-                        // "Claude Code v2.1.122"
-                        (Text("Claude Code")
-                            .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white)
-                         + Text(" v2.1.122")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(Color(white: 0.53)))
-
-                        Text("Opus 4.7 (1M context) · Claude Max")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Color(white: 0.53))
-
-                        Text("~/projects/Tokenomics")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Color(white: 0.53))
-                    }
-                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, Tokens.Spacing.s4 - 2) // 14pt
             .padding(.vertical, Tokens.Spacing.s3)        // 12pt
         }
@@ -158,7 +169,7 @@ struct AwaitExternalAuthView: View {
             }
             .padding(.horizontal, Tokens.Spacing.s2 + 2) // 10pt
 
-            Text("Terminal — claude")
+            Text("Terminal")
                 .font(.custom("DM Sans", size: 10))
                 .foregroundStyle(Color(white: 0.53))
         }
@@ -171,34 +182,15 @@ struct AwaitExternalAuthView: View {
         }
     }
 
-    /// Stand-in for Claude Code's ASCII/pixel-art crab icon (mockup lines 2584–2587).
-    /// 40×40 #d6916b square, 3pt radius, two 5×5 black "eyes" at (8,12) and (right:8,top:12).
-    private var claudePixelArtIcon: some View {
-        RoundedRectangle(cornerRadius: 3)
-            .fill(Color(hex: 0xD6916B))
-            .frame(width: 40, height: 40)
-            .overlay(alignment: .topLeading) {
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(Color(hex: 0x1C1C1C))
-                    .frame(width: 5, height: 5)
-                    .padding(.leading, 8)
-                    .padding(.top, 12)
-            }
-            .overlay(alignment: .topTrailing) {
-                RoundedRectangle(cornerRadius: 1)
-                    .fill(Color(hex: 0x1C1C1C))
-                    .frame(width: 5, height: 5)
-                    .padding(.trailing, 8)
-                    .padding(.top, 12)
-            }
-    }
-
     // MARK: - Polling pill
 
     /// Claude's default keeps the inline mono `~/.claude` chip (mockup line
     /// 2602); a caller-supplied `caption` renders as plain text since it has
     /// no filesystem path to monospace.
     private var pollingMessage: Text {
+        if isOpeningTerminal {
+            return Text("Waiting for Terminal to open…")
+        }
         if let caption {
             return Text(caption)
         }
@@ -260,7 +252,8 @@ private let signingInStepperItems: [OnboardingStepperItem] = [
     WindowChromePreview(title: "Connect Anthropic", stepperItems: signingInStepperItems) {
         AwaitExternalAuthView(
             headline: "Confirm login",
-            instructionText: "We're waiting for your successful login. **You'll know you're done when you see Claude's chat prompt** — close Terminal then and come back here.",
+            instructionText: "We're waiting for your successful login. **You'll know you're done when Terminal says Login successful** — close Terminal then and come back here.",
+            reopenLabel: "Open Terminal again",
             onCheckNow: {},
             onBack: {}
         )
@@ -273,7 +266,8 @@ private let signingInStepperItems: [OnboardingStepperItem] = [
     WindowChromePreview(title: "Connect Anthropic", stepperItems: signingInStepperItems) {
         AwaitExternalAuthView(
             headline: "Confirm login",
-            instructionText: "We're waiting for your successful login. **You'll know you're done when you see Claude's chat prompt** — close Terminal then and come back here.",
+            instructionText: "We're waiting for your successful login. **You'll know you're done when Terminal says Login successful** — close Terminal then and come back here.",
+            reopenLabel: "Open Terminal again",
             onCheckNow: {},
             onBack: {}
         )
