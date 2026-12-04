@@ -22,6 +22,7 @@ export interface MockChrome {
     local: {
       get: (keys: string | string[] | null, callback: (items: Record<string, unknown>) => void) => void;
       set: (items: Record<string, unknown>, callback?: () => void) => void;
+      clear: (callback?: () => void) => void;
     };
   };
 }
@@ -33,9 +34,13 @@ interface MockOptions {
   consent?: boolean;
 }
 
+/** Each mock is a fresh grant, as a real re-grant gets a new `grantedAt`. */
+let mockGrantCount = 0;
+
 export function makeMockChrome(options: MockOptions = {}): MockChrome {
+  mockGrantCount += 1;
   const storageBacking: Record<string, unknown> =
-    options.consent === false ? {} : { consent: { version: Number.MAX_SAFE_INTEGER, grantedAt: 0 } };
+    options.consent === false ? {} : { consent: { version: Number.MAX_SAFE_INTEGER, grantedAt: mockGrantCount } };
   return {
     runtime: {
       id: 'test-extension-id',
@@ -72,6 +77,10 @@ export function makeMockChrome(options: MockOptions = {}): MockChrome {
         },
         set: (items, callback) => {
           Object.assign(storageBacking, items);
+          callback?.();
+        },
+        clear: (callback) => {
+          for (const key of Object.keys(storageBacking)) delete storageBacking[key];
           callback?.();
         },
       },
