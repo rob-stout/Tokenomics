@@ -170,6 +170,12 @@ private func eventually(
     XCTFail("Timed out waiting for: \(description)")
 }
 
+/// Title of a `.confirmingInstall` step, or nil for any other step.
+private func confirmTitle(_ step: ConnectorStep) -> String? {
+    if case .confirmingInstall(let title, _, _, _, _, _, _) = step { return title }
+    return nil
+}
+
 private let geminiPrompt = "Opening authentication page in your browser. Do you want to continue? [Y/n]: "
 private let geminiConfirmCopy = "Tokenomics will open Google's sign-in page in your browser to connect Gemini. Continue?"
 
@@ -482,6 +488,27 @@ final class CopilotConnectorStateTests: XCTestCase {
         await connector.skipInstall()  // "Already have gh?"
         let step = await connector.currentStep()
         XCTAssertEqual(step, .failed(.prerequisiteNotFound("GitHub CLI")))
+    }
+
+    /// With nothing installed the flow said "Sign in with GitHub", and the button
+    /// then led to "Install Homebrew". It now goes to the install steps itself.
+    func testNothingInstalledGoesStraightToTheInstallSteps() async {
+        let (connector, runner, _, _) = makeConnector(state: .notInstalled)
+        let first = await connector.currentStep()
+        XCTAssertEqual(first, .detecting)
+        await eventually("Install Homebrew shown") {
+            confirmTitle(await connector.currentStep()) == "Install Homebrew"
+        }
+        let launches = await runner.launches.count
+        XCTAssertEqual(launches, 0)
+    }
+
+    func testHomebrewWithoutGhGoesStraightToInstallingGh() async {
+        let (connector, _, _, _) = makeConnector(state: .notInstalled, installed: ["brew"])
+        _ = await connector.currentStep()
+        await eventually("Install GitHub CLI shown") {
+            confirmTitle(await connector.currentStep()) == "Install GitHub CLI"
+        }
     }
 }
 

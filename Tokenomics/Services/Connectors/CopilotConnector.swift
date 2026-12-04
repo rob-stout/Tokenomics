@@ -153,6 +153,15 @@ actor CopilotConnector: ProviderConnector {
         switch state {
         case .connected(let plan):
             return .connected(plan: plan)
+        case .notInstalled where ghURL() == nil:
+            // Land on the install steps, not a "Sign in with GitHub" button that
+            // would only lead to them. Same as Gemini and Codex: the chain sets
+            // `.confirmingInstall(...)` by the next poll. Not latched: the chain
+            // does nothing once a phase is set, and a latch left on by an earlier
+            // check would leave this screen checking forever.
+            didStartDetection = true
+            Task { await self.startInstallChainFromDetection() }
+            return .detecting
         case .notInstalled, .installedNoAuth, .authExpired, .needsKeychainAccess:
             // Show "Checking your Mac" interstitial once before the
             // needsAction CTA — keeps the onboarding flow visually
@@ -274,6 +283,14 @@ actor CopilotConnector: ProviderConnector {
             return
         }
         activePhase = .confirmingInstall(.homebrew)
+    }
+
+    /// Started by a poll, so the user may have moved on (Cancel, a tap) by the
+    /// time it runs. Only asks what to install; with `gh` present the sign-in
+    /// waits for the user's tap.
+    private func startInstallChainFromDetection() async {
+        guard case .none = activePhase, failedState == nil, ghURL() == nil else { return }
+        await startPrerequisiteChain()
     }
 
     private func brewURL() -> URL? { foundBrew ?? system.homebrewPath() }
