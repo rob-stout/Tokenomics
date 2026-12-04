@@ -89,12 +89,12 @@ if (!w[GUARD_KEY]) {
   };
   document.addEventListener('visibilitychange', onVisible);
 
-  window.addEventListener(
-    'pagehide',
-    () => {
-      window.clearInterval(timerId);
-      document.removeEventListener('visibilitychange', onVisible);
-    },
-    { once: true },
-  );
+  // Stop for good only when the page is really going away. A page put in the
+  // back/forward cache (persisted) keeps its timer, which resumes on return;
+  // clearing it there stopped refreshes in that tab for good.
+  window.addEventListener('pagehide', (event: PageTransitionEvent) => {
+    if (event.persisted) return;
+    window.clearInterval(timerId);
+    document.removeEventListener('visibilitychange', onVisible);
+  });
 }
