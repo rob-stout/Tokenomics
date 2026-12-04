@@ -400,7 +400,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let items: [Any] = [shareText, shareURL]
 
         let picker = NSSharingServicePicker(items: items)
-        if let window = NSApp.windows.first(where: { $0.isVisible }) {
+        // An accessory app that isn't active may not show the picker at all.
+        NSApp.activate(ignoringOtherApps: true)
+        // Prefer the main menu bar item: the first visible window can be a
+        // status-bar replica on another display.
+        if let button = StatusItemPresenter.button {
+            picker.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        } else if let window = NSApp.windows.first(where: { $0.isVisible }) {
             let view = window.contentView ?? window.contentViewController?.view ?? NSView()
             picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
         }

@@ -54,9 +54,19 @@ enum StatusItemPresenter {
             mainClassName = "NSStatusItem"
         }
 
+        // `value(forKey:)` on a key the object doesn't have raises an
+        // Objective-C exception Swift can't catch, so check the getter exists
+        // first: if a future macOS renames it, this finds nothing instead of
+        // crashing on every notification click.
+        let getter = NSSelectorFromString("statusItem")
         return NSApp.windows
-            .filter { $0.className.contains("NSStatusBarWindow") }
+            .filter { $0.className.contains("NSStatusBarWindow") && $0.responds(to: getter) }
             .compactMap { $0.value(forKey: "statusItem") as? NSStatusItem }
             .first { $0.className == mainClassName }
+    }
+
+    /// The menu bar button, for anchoring UI (the share picker) to it.
+    static var button: NSStatusBarButton? {
+        statusItem?.button
     }
 }
