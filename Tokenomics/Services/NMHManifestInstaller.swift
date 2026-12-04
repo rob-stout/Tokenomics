@@ -70,6 +70,37 @@ struct NMHManifestInstaller {
         }
     }
 
+    /// Further Chromium channels, written ONLY when the browser's user-data folder
+    /// already exists (so nothing is created for a browser that isn't installed).
+    ///
+    /// Chromium reads user-level host manifests from `<user data dir>/NativeMessagingHosts`
+    /// (`chrome::DIR_USER_NATIVE_MESSAGING` in chromium/src chrome/common/chrome_paths.cc).
+    /// User-data folder names come from the vendors:
+    /// - Chrome Dev, Chromium: chromium/src docs/user_data_dir.md
+    /// - Edge Beta / Dev / Canary: Microsoft Edge docs, "Native messaging" (macOS:
+    ///   `~/Library/Application Support/Microsoft Edge {Channel_Name}/NativeMessagingHosts/`)
+    /// - Brave Beta / Nightly: brave-core build/config.gni
+    ///   (`BraveSoftware/Brave-Browser` + `-Beta` / `-Nightly`)
+    /// - Arc keeps its profiles in `Arc/User Data`, so by the Chromium rule above that's
+    ///   where it looks; the older `Arc/NativeMessagingHosts` entry stays until verified live.
+    static func channelManifestURLs(appSupportURL: URL) -> [(browserName: String, url: URL)] {
+        let userDataDirs: [(String, String)] = [
+            ("Chromium",              "Chromium"),
+            ("Google Chrome Dev",     "Google/Chrome Dev"),
+            ("Microsoft Edge Beta",   "Microsoft Edge Beta"),
+            ("Microsoft Edge Dev",    "Microsoft Edge Dev"),
+            ("Microsoft Edge Canary", "Microsoft Edge Canary"),
+            ("Brave Beta",            "BraveSoftware/Brave-Browser-Beta"),
+            ("Brave Nightly",         "BraveSoftware/Brave-Browser-Nightly"),
+            ("Arc (User Data)",       "Arc/User Data"),
+        ]
+        return userDataDirs.map { name, dir in
+            (name, appSupportURL.appendingPathComponent(dir)
+                .appendingPathComponent("NativeMessagingHosts")
+                .appendingPathComponent(manifestFileName))
+        }
+    }
+
     // MARK: - Install
 
     /// Writes the NMH manifest to every supported browser's NativeMessagingHosts directory.
@@ -100,17 +131,28 @@ struct NMHManifestInstaller {
             .appendingPathComponent("Contents/Helpers/TokenomicsBridge")
             .path
 
-        let manifestContent = buildManifestContent(bridgePath: bridgePath)
+        let result = install(appSupportURL: appSupportURL, bridgePath: bridgePath)
+        log.info("NMH manifest install: written=\(result.written) unchanged=\(result.unchanged) failed=\(result.failed)")
+        return result
+    }
 
+    /// The install itself, against any Application Support folder (tests pass a temp one).
+    /// Main browsers get their folder created up front; extra channels only if installed.
+    static func install(appSupportURL: URL, bridgePath: String) -> InstallResult {
+        let manifestContent = buildManifestContent(bridgePath: bridgePath)
         var result = InstallResult()
 
-        for (browserName, manifestURL) in browserManifestURLs(appSupportURL: appSupportURL) {
-            let browserResult = installManifest(
-                to: manifestURL,
-                content: manifestContent,
-                browserName: browserName
-            )
-            result.perBrowser.append((browserName: browserName, result: browserResult))
+        let channels = channelManifestURLs(appSupportURL: appSupportURL).map { (entry: $0, onlyIfInstalled: true) }
+        let main = browserManifestURLs(appSupportURL: appSupportURL).map { (entry: $0, onlyIfInstalled: false) }
+        for (entry, onlyIfInstalled) in main + channels {
+            let userDataDir = entry.url.deletingLastPathComponent().deletingLastPathComponent()
+            let browserResult: BrowserResult
+            if onlyIfInstalled, !FileManager.default.fileExists(atPath: userDataDir.path) {
+                browserResult = .skipped
+            } else {
+                browserResult = installManifest(to: entry.url, content: manifestContent, browserName: entry.browserName)
+            }
+            result.perBrowser.append((browserName: entry.browserName, result: browserResult))
             switch browserResult {
             case .written:   result.written += 1
             case .unchanged: result.unchanged += 1
@@ -118,8 +160,6 @@ struct NMHManifestInstaller {
             case .failed:    result.failed += 1
             }
         }
-
-        log.info("NMH manifest install: written=\(result.written) unchanged=\(result.unchanged) failed=\(result.failed)")
         return result
     }
 
@@ -134,7 +174,8 @@ struct NMHManifestInstaller {
     /// installed, so this also removes the folders it emptied, up to (never
     /// including) `appSupportURL`.
     static func removeAll(appSupportURL: URL) {
-        for (browserName, manifestURL) in browserManifestURLs(appSupportURL: appSupportURL) {
+        let all = browserManifestURLs(appSupportURL: appSupportURL) + channelManifestURLs(appSupportURL: appSupportURL)
+        for (browserName, manifestURL) in all {
             if FileManager.default.fileExists(atPath: manifestURL.path) {
                 do {
                     try FileManager.default.removeItem(at: manifestURL)
