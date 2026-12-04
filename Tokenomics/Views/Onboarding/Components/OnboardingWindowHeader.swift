@@ -15,38 +15,33 @@ struct OnboardingWindowHeader: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack {
+        // Title centered on the whole window; Back layered on the leading edge, so
+        // the title never shifts to make room for it.
+        ZStack(alignment: .leading) {
+            WindowTitle(title)
+                .frame(maxWidth: .infinity)
+
             if let onBack {
-                Button(action: onBack) { backLabel(padded: true) }
+                Button(action: onBack) { backLabel }
                     .buttonStyle(.plain)
             } else {
-                backLabel(padded: true).hidden()
+                backLabel.hidden()
             }
-
-            Spacer()
-
-            WindowTitle(title)
-
-            Spacer()
-
-            // Invisible balance for centering the title against the Back button.
-            backLabel(padded: false).hidden()
         }
         .padding(.horizontal, Tokens.Spacing.s4)
         .padding(.top, Tokens.Spacing.s3)
         .padding(.bottom, Tokens.Spacing.s2)
     }
 
-    /// `padded` adds the button's tap-target padding; the balance copy omits it.
-    private func backLabel(padded: Bool) -> some View {
+    private var backLabel: some View {
         HStack(spacing: Tokens.Spacing.s1) {
             Image(systemName: "chevron.left")
             Text("Back")
         }
         .font(Tokens.Typography.Onboarding.small.weight(.medium))
         .foregroundStyle(Tokens.Color.textMuted(scheme))
-        .padding(.vertical, padded ? Tokens.Spacing.s1 : 0)
-        .padding(.trailing, padded ? Tokens.Spacing.s2 : 0)
+        .padding(.vertical, Tokens.Spacing.s1)
+        .padding(.trailing, Tokens.Spacing.s2)
         .contentShape(Rectangle())
     }
 }
