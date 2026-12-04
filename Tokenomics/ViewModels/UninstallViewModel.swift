@@ -12,7 +12,12 @@ import Observation
 @Observable
 final class UninstallViewModel {
 
-    static let shared = UninstallViewModel()
+    /// The only place the live closures are wired up, so a test can't reach the
+    /// real uninstall by building a model with defaults.
+    static let shared = UninstallViewModel(
+        run: { await UninstallService.live.uninstall() },
+        quit: { UninstallService.quit() }
+    )
 
     private(set) var phase: UninstallView.Phase = .confirming
 
@@ -25,10 +30,11 @@ final class UninstallViewModel {
     /// - Parameters:
     ///   - run: Does the removal; returns whether the app reached the Trash.
     ///   - quit: Ends the app. Both are injectable so tests can drive the
-    ///     lifecycle without uninstalling anything.
+    ///     lifecycle without uninstalling anything. No defaults on purpose:
+    ///     see `shared`.
     init(
-        run: @escaping @MainActor () async -> Bool = { await UninstallService.live.uninstall() },
-        quit: @escaping @MainActor () -> Void = { UninstallService.quit() }
+        run: @escaping @MainActor () async -> Bool,
+        quit: @escaping @MainActor () -> Void
     ) {
         self.run = run
         self.quit = quit

@@ -46,6 +46,23 @@ final class UninstallServiceTests: XCTestCase {
         XCTAssertEqual(services.count, Set(services).count)
     }
 
+    // MARK: - Refusing to run under tests
+
+    // `uninstall()` returns before its first step when `isRunningUnderTests` is
+    // true. These prove that check is true here; they deliberately don't call
+    // `uninstall()`, since a broken check would then wipe this Mac's install.
+
+    func testThisTestProcessIsDetected() {
+        XCTAssertTrue(UninstallService.isRunningUnderTests)
+    }
+
+    func testEitherSignalCountsAsATestProcess() {
+        let hosted = ["XCTestConfigurationFilePath": "/tmp/x.xctestconfiguration"]
+        XCTAssertTrue(UninstallService.isTestProcess(environment: hosted, xcTestLoaded: false))
+        XCTAssertTrue(UninstallService.isTestProcess(environment: [:], xcTestLoaded: true))
+        XCTAssertFalse(UninstallService.isTestProcess(environment: ["HOME": "/Users/x"], xcTestLoaded: false))
+    }
+
     // MARK: - Browser manifest coverage
 
     func testManifestRemovalCoversEveryInstalledBrowserPath() {

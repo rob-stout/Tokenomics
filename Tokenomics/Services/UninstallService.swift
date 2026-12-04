@@ -18,7 +18,8 @@ import os
 /// Every path is built from `home`, so tests can point the file and preference
 /// steps at a temporary folder and throwaway defaults domains. Tests must never
 /// call `uninstall()`: it also unregisters the login item, deletes Keychain items
-/// and trashes the running bundle, none of which can be redirected.
+/// and trashes the running bundle, none of which can be redirected. As a backstop
+/// it refuses to run inside a test process (see `isRunningUnderTests`).
 struct UninstallService: Sendable {
 
     /// The user's home folder; every removed path lives under it.
@@ -47,6 +48,12 @@ struct UninstallService: Sendable {
     /// would otherwise freeze the window.
     @MainActor
     func uninstall() async -> Bool {
+        // A test that reaches this by mistake would wipe the developer's own
+        // install: the login item, Keychain items and bundle can't be redirected.
+        guard !Self.isRunningUnderTests else {
+            Self.log.error("Refusing to uninstall inside a test process")
+            return false
+        }
         sweepAgainOnQuit()
         let service = self
         await Task.detached(priority: .userInitiated) {
@@ -58,6 +65,21 @@ struct UninstallService: Sendable {
             service.removePreferences()
         }.value
         return await Self.trashBundle()
+    }
+
+    // MARK: - Test guard
+
+    static var isRunningUnderTests: Bool {
+        isTestProcess(
+            environment: ProcessInfo.processInfo.environment,
+            xcTestLoaded: NSClassFromString("XCTestCase") != nil
+        )
+    }
+
+    /// XCTest sets the variable when it launches the app as a test host; the
+    /// class check also catches a test bundle loaded some other way.
+    static func isTestProcess(environment: [String: String], xcTestLoaded: Bool) -> Bool {
+        environment["XCTestConfigurationFilePath"] != nil || xcTestLoaded
     }
 
     /// macOS lets a running app keep going after its bundle is in the Trash,
