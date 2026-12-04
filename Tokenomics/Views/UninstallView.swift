@@ -93,35 +93,39 @@ struct UninstallView: View {
 
     private enum Kind { case removed, kept }
 
-    /// One surface card: icon + heading as its first row, then the items, all split
-    /// by hairlines. The icon sits on the heading, not on each row: it describes the
-    /// whole group, and per-row icons made the rows read like checkboxes.
+    /// Same structure as onboarding's brand list (`MultiSelectStep.categorySection`):
+    /// heading above the card, rows inside split by hairlines. The hairlines start
+    /// at the text's left edge and run to the card's right edge, so they separate
+    /// items without boxing each one in. The icon sits on the heading, not on each
+    /// row: it describes the whole group, and per-row icons read like checkboxes.
     private func group(label: String, rows: [Row], kind: Kind) -> some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s2) {
             HStack(spacing: Tokens.Spacing.s2) {
                 icon(for: kind)
                     .offset(y: -1) // optical: centred, the symbol sat low beside DM Sans
                 Text(label)
                     .font(Tokens.Typography.Onboarding.small.weight(.medium))
                     .foregroundStyle(Tokens.Color.textMuted(scheme))
-                Spacer(minLength: 0)
             }
-            .padding(.vertical, Tokens.Spacing.s2 + 2)
-            .padding(.horizontal, Tokens.Spacing.s4)
 
-            ForEach(rows, id: \.self) { row in
-                Rectangle()
-                    .fill(Tokens.Color.border(scheme))
-                    .frame(height: 1)
-                itemRow(row)
+            VStack(spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element) { index, row in
+                    itemRow(row)
+                    if index < rows.count - 1 {
+                        Rectangle()
+                            .fill(Tokens.Color.border(scheme))
+                            .frame(height: 1)
+                            .padding(.leading, Tokens.Spacing.s4) // the text's left edge
+                    }
+                }
             }
+            .background(Tokens.Color.surface(scheme))
+            .overlay(
+                RoundedRectangle(cornerRadius: Tokens.Radius.sm)
+                    .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
+            )
+            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
         }
-        .background(Tokens.Color.surface(scheme))
-        .overlay(
-            RoundedRectangle(cornerRadius: Tokens.Radius.sm)
-                .strokeBorder(Tokens.Color.border(scheme), lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.sm))
     }
 
     /// guide v4 `.check-row` text and padding, without its icon slot:
