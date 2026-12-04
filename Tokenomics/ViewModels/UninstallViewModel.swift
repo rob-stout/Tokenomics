@@ -97,7 +97,7 @@ final class UninstallViewModel {
         let (finishedSteps, progress) = AsyncStream.makeStream(of: Step.self)
         let stopWriters = stopWriters
         let work = Task {
-            await stopWriters?()
+            if let stopWriters { await stopWriters() }
             let trashed = await run { progress.yield($0) }
             // A run that skipped its reports (the test-process guard) is still
             // over, so every row may check.

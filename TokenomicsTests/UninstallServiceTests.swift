@@ -570,12 +570,18 @@ final class UninstallViewModelTests: XCTestCase {
         model.stopWriters = { events.append("stop:runCalls=\(fake.calls)") }
         model.uninstall()
         model.uninstall()
-        await settle()
+        await settleWithWriterStop()
         XCTAssertEqual(events, ["stop:runCalls=0"])
         XCTAssertEqual(fake.calls, 1)
         fake.finish(trashed: true)
-        await settle()
+        await settleWithWriterStop()
         XCTAssertEqual(events.count, 1)
+    }
+
+    /// The writer stop adds suspension points before the run, so give the model's
+    /// tasks more turns than `settle` does.
+    private func settleWithWriterStop() async {
+        for _ in 0..<5 { await settle() }
     }
 
     /// Stopping the writers must not get in the way of the lifecycle rules:
@@ -584,11 +590,11 @@ final class UninstallViewModelTests: XCTestCase {
         var stopped = false
         model.stopWriters = { stopped = true }
         model.uninstall()
-        await settle()
+        await settleWithWriterStop()
         XCTAssertTrue(stopped)
         XCTAssertFalse(requestQuit())
         fake.finish(trashed: true)
-        await settle()
+        await settleWithWriterStop()
         XCTAssertEqual(terminateReplies, 1)
     }
 
