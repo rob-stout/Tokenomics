@@ -12,10 +12,10 @@ struct ConnectorView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Titlebar-style header
-            header
-                .padding(.horizontal, Tokens.Spacing.s4)
-                .padding(.top, Tokens.Spacing.s3)
-                .padding(.bottom, Tokens.Spacing.s2)
+            OnboardingWindowHeader(
+                title: "Connect \(viewModel.flowDisplayName)",
+                onBack: stepHasOwnBack ? nil : onBack
+            )
 
             // 4-segment step indicator — hidden on states that don't warrant it.
             if !viewModel.stepperItems.isEmpty {
@@ -68,46 +68,6 @@ struct ConnectorView: View {
     }
 
     // MARK: - Header
-
-    /// Centered provider name with optional Back button (left) + invisible balance (right).
-    /// The back button is hidden on screens that own their own footer back link
-    /// (currently DetectStep) — avoids duplicate affordances.
-    @ViewBuilder
-    private var header: some View {
-        let backInHeader = onBack != nil && !stepHasOwnBack
-        HStack {
-            if backInHeader, let onBack {
-                Button(action: onBack) {
-                    HStack(spacing: Tokens.Spacing.s1) {
-                        Image(systemName: "chevron.left")
-                        Text("Back")
-                    }
-                    .font(Tokens.Typography.Onboarding.small.weight(.medium))
-                    .foregroundStyle(Tokens.Color.textMuted(scheme))
-                    .padding(.vertical, Tokens.Spacing.s1)
-                    .padding(.trailing, Tokens.Spacing.s2)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-
-            Spacer()
-
-            WindowTitle("Connect \(viewModel.flowDisplayName)")
-
-            Spacer()
-
-            // Invisible balance for centering when there's a back button.
-            if backInHeader {
-                HStack(spacing: Tokens.Spacing.s1) {
-                    Image(systemName: "chevron.left")
-                    Text("Back")
-                }
-                .font(Tokens.Typography.Onboarding.small.weight(.medium))
-                .hidden()
-            }
-        }
-    }
 
     /// True when the current step view renders its own footer back link
     /// (via `WindowFooter`). The header back is hidden in that case.

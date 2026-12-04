@@ -20,10 +20,8 @@ struct WindowChromePreview<Content: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Title bar (mimics macOS chrome — real window uses .windowStyle(.titleBar))
-            WindowTitle(title)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, Tokens.Spacing.s3)
+            // Same header as the production window, so the stepper sits at the same y.
+            OnboardingWindowHeader(title: title)
 
             // Stepper
             OnboardingStepper(items: stepperItems)
