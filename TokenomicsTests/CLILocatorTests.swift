@@ -75,6 +75,30 @@ final class CLILocatorTests: XCTestCase {
         XCTAssertEqual(shell.calls, ["gemini"])
     }
 
+    /// Polls overlap; each used to start its own interactive login shell.
+    func testOverlappingLookupsShareOneLoginShellSearch() async throws {
+        try write(".gemini/oauth_creds.json")
+        let gemini = try makeTool("gemini")
+        let shell = ShellStub(answers: ["gemini": gemini])
+        let locator = CLILocator(
+            commandName: "gemini",
+            evidenceFile: home.appendingPathComponent(".gemini/oauth_creds.json"),
+            fixedPath: { nil },
+            findInLoginShell: { name in
+                // Slow, like a real login shell, so the lookups overlap.
+                try? await Task.sleep(for: .milliseconds(200))
+                return shell.find(name)
+            }
+        )
+        async let first = locator.locate()
+        async let second = locator.locate()
+        async let third = locator.locate()
+        let results = await [first, second, third]
+
+        XCTAssertEqual(results, [gemini, gemini, gemini])
+        XCTAssertEqual(shell.calls, ["gemini"])
+    }
+
     // MARK: Providers find what the connectors find
 
     /// The reported gap: gemini under nvm is found by the connector's login-shell
