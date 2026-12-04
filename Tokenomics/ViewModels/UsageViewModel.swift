@@ -263,16 +263,8 @@ final class UsageViewModel {
     /// Usage state for menu bar icon rendering
     var menuBarState: UsageState {
         if visibleProviders.isEmpty {
-            // Check if any provider has a token
-            let hasAnyAuth = providerStates.values.contains { state in
-                switch state.connection {
-                case .connected, .authExpired, .needsKeychainAccess:
-                    return true
-                default:
-                    return false
-                }
-            }
-            return hasAnyAuth ? .error : .unauthenticated
+            return Self.anyUnhiddenProviderHasAuth(providerStates, hidden: hiddenProviders)
+                ? .error : .unauthenticated
         }
 
         // Use the worst (highest) utilization across connected providers
@@ -285,6 +277,24 @@ final class UsageViewModel {
             return .loading
         }
         return UsageState(utilization: worstUsage.shortWindow.utilization)
+    }
+
+    /// Whether a provider the user hasn't hidden has credentials. Hiding every
+    /// provider is a choice (pausing tracking), so it gets the empty rings, not
+    /// the red error triangle.
+    nonisolated static func anyUnhiddenProviderHasAuth(
+        _ states: [ProviderId: ProviderState],
+        hidden: Set<ProviderId>
+    ) -> Bool {
+        states.contains { id, state in
+            guard !hidden.contains(id) else { return false }
+            switch state.connection {
+            case .connected, .authExpired, .needsKeychainAccess:
+                return true
+            default:
+                return false
+            }
+        }
     }
 
     private func needsReauthorization(_ connection: ProviderConnectionState?) -> Bool {
@@ -316,10 +326,17 @@ final class UsageViewModel {
 
     /// Tooltip text for the menu bar — shows both windows per provider when available
     var menuBarTooltip: String {
-        let parts = visibleProviders.compactMap { id -> String? in
-            guard let usage = providerStates[id]?.usage else { return nil }
+        Self.menuBarTooltip(for: visibleProviders.compactMap { id in
+            providerStates[id]?.usage.map { (id, $0) }
+        })
+    }
+
+    /// Also the menu bar item's VoiceOver label, so each window is named by its
+    /// own label (Copilot's are Chat / Completions, not "5hr" / "7day").
+    nonisolated static func menuBarTooltip(for usages: [(ProviderId, ProviderUsageSnapshot)]) -> String {
+        let parts = usages.map { id, usage -> String in
             if let longWindow = usage.longWindow {
-                return "\(id.displayName): 5hr \(Int(usage.shortWindow.utilization))% | 7day \(Int(longWindow.utilization))%"
+                return "\(id.displayName): \(usage.shortWindow.label) \(Int(usage.shortWindow.utilization))% | \(longWindow.label) \(Int(longWindow.utilization))%"
             } else {
                 return "\(id.displayName): \(Int(usage.shortWindow.utilization))%"
             }
