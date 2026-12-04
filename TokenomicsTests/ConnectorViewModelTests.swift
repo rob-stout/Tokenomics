@@ -12,6 +12,7 @@ private actor ScriptedConnector: ProviderConnector {
 
     private var step: ConnectorStep
     private(set) var cancelCount = 0
+    private(set) var clearFailureCount = 0
 
     /// What `performPrimaryAction()` / `confirmInstall()` move to, after waiting
     /// `actionDelay`. Afterwards the action keeps "running" for `runsFor`.
@@ -45,6 +46,9 @@ private actor ScriptedConnector: ProviderConnector {
         cancelCount += 1
         if let cancelResult { step = cancelResult }
     }
+
+    /// The real connectors reset here, which stops whatever they were running.
+    func clearFailure() async { clearFailureCount += 1 }
 
     private func runAction() async {
         if actionDelay > .zero { try? await Task.sleep(for: actionDelay) }
@@ -148,6 +152,66 @@ final class ConnectorViewModelTests: XCTestCase {
 
         _ = await waitUntil { viewModel.step == .failed(.detectionTimeout) }
         XCTAssertEqual(viewModel.stepperItems.map(\.state), [.completed, .error, .upcoming, .upcoming])
+    }
+
+    /// A sign-in that finishes after "taking longer than expected" must still
+    /// show as connected, without the user tapping anything.
+    func testALateSuccessAfterATimeoutStillConnects() async {
+        let connector = ScriptedConnector(step: .awaitingOAuth(code: nil))
+        let viewModel = makeViewModel(connector, timeoutLimit: { $0 == .awaitingOAuth(code: nil) ? 0.05 : nil })
+        viewModel.start()
+        defer { viewModel.stop() }
+        _ = await waitUntil { viewModel.step == .failed(.detectionTimeout) }
+
+        // Still waiting: the timeout message stays up.
+        try? await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(viewModel.step, .failed(.detectionTimeout))
+
+        await connector.set(.connected(plan: "Pro"))
+        let connected = await waitUntil { viewModel.step == .connected(plan: "Pro") }
+        XCTAssertTrue(connected)
+    }
+
+    /// "Check again" after a timeout used to reset the connector, which killed the
+    /// install or sign-in it was waiting on. It must only look again.
+    func testCheckAgainAfterATimeoutLooksWithoutResettingTheConnector() async {
+        let connector = ScriptedConnector(step: .startingSignIn)
+        let viewModel = makeViewModel(connector, timeoutLimit: { $0 == .startingSignIn ? 0.05 : nil })
+        viewModel.start()
+        defer { viewModel.stop() }
+        _ = await waitUntil { viewModel.step == .failed(.detectionTimeout) }
+
+        await connector.set(.awaitingOAuth(code: nil))
+        viewModel.tappedRecovery()
+
+        let rechecked = await waitUntil { viewModel.step == .awaitingOAuth(code: nil) }
+        XCTAssertTrue(rechecked)
+        let clears = await connector.clearFailureCount
+        let cancels = await connector.cancelCount
+        XCTAssertEqual(clears, 0)
+        XCTAssertEqual(cancels, 0)
+    }
+
+    /// A real failure from the connector still resets it on retry.
+    func testRetryAfterAConnectorFailureStillClearsIt() async {
+        let connector = ScriptedConnector(step: .failed(.cliInstallFailed("")))
+        let viewModel = makeViewModel(connector)
+        viewModel.start()
+        defer { viewModel.stop() }
+        _ = await waitUntil { viewModel.step == .failed(.cliInstallFailed("")) }
+
+        viewModel.tappedRecovery()
+        let cleared = await waitUntilAsync { await connector.clearFailureCount == 1 }
+        XCTAssertTrue(cleared)
+    }
+
+    private func waitUntilAsync(_ timeout: TimeInterval = 1, _ condition: () async -> Bool) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if await condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return await condition()
     }
 
     // MARK: Taps refresh right away

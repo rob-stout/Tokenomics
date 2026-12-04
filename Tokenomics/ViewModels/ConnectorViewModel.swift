@@ -158,6 +158,7 @@ final class ConnectorViewModel: Identifiable {
     private var lastLiveStep: ConnectorStep?
 
     /// The step that stalled when this view model raised `.detectionTimeout`.
+    /// Non-nil only while that timeout is on screen.
     private var timedOutStep: ConnectorStep?
 
     /// Set once the user has left this connector (Back, Cancel, window closed),
@@ -325,6 +326,13 @@ final class ConnectorViewModel: Identifiable {
 
     /// Tap on the recovery button when in `.failed` state.
     func tappedRecovery() {
+        if case .failed(.detectionTimeout) = step, timedOutStep != nil {
+            // "Check again" after this view model's own timeout. The connector didn't
+            // fail and may still be working (an install, a sign-in CLI waiting on
+            // the browser), so it isn't reset: that would stop it. Just look again.
+            restartPolling()
+            return
+        }
         // Clear-failure must complete before polling resumes — otherwise the very
         // first `currentStep()` call sees stale `failedState` and bounces back to
         // `.failed` before the connector can re-detect.
@@ -371,6 +379,7 @@ final class ConnectorViewModel: Identifiable {
 
     private func apply(_ newStep: ConnectorStep) {
         if case .failed = newStep {} else { lastLiveStep = newStep }
+        if newStep != .failed(.detectionTimeout) { timedOutStep = nil }
         step = newStep
     }
 
@@ -405,20 +414,26 @@ final class ConnectorViewModel: Identifiable {
     private func runPollingLoop() async {
         var stateEnteredAt = Date()
         var lastStep: ConnectorStep = .detecting
+        var hasTimedOut = false
 
         while !Task.isCancelled {
             let current = await connector.currentStep()
             guard !Task.isCancelled else { return }
-            apply(current)
 
-            // Terminal states — stop polling.
-            if case .connected = current { return }
-            if case .failed = current { return }
+            // After a timeout, keep watching behind the message without changing
+            // the screen: a sign-in finished late must still show as connected.
+            if hasTimedOut, !Self.endsFlow(current) {
+                try? await Task.sleep(for: .seconds(pollInterval))
+                continue
+            }
+
+            apply(current)
             if case .skipped = current {
                 // Propagate skip immediately — don't wait for a user tap.
                 onOutcome(.skipped)
                 return
             }
+            if Self.endsFlow(current) { return }
 
             // Reset the clock whenever the state changes so slow user-driven
             // flows (OAuth in browser, reading docs) don't fire a spurious timeout.
@@ -430,10 +445,18 @@ final class ConnectorViewModel: Identifiable {
             if let limit = timeoutLimit(current), Date().timeIntervalSince(stateEnteredAt) > limit {
                 timedOutStep = current
                 apply(.failed(.detectionTimeout))
-                return
+                hasTimedOut = true
             }
 
             try? await Task.sleep(for: .seconds(pollInterval))
+        }
+    }
+
+    /// Steps after which polling has nothing left to watch.
+    private static func endsFlow(_ step: ConnectorStep) -> Bool {
+        switch step {
+        case .connected, .failed, .skipped: return true
+        default: return false
         }
     }
 
