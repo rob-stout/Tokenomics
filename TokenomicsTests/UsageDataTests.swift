@@ -124,7 +124,7 @@ final class UsageDataTests: XCTestCase {
 
         let decoder = makeDecoder()
         let data = try decoder.decode(UsageData.self, from: json)
-        XCTAssertEqual(data.fiveHour.utilization, 0.75, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(data.fiveHour).utilization, 0.75, accuracy: 0.001)
         XCTAssertNil(data.extraUsage)
     }
 
@@ -145,7 +145,7 @@ final class UsageDataTests: XCTestCase {
 
         let decoder = makeDecoder()
         let data = try decoder.decode(UsageData.self, from: json)
-        XCTAssertEqual(data.fiveHour.utilization, 0.5, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(data.fiveHour).utilization, 0.5, accuracy: 0.001)
     }
 
     /// Regression: Anthropic added new fields and made `seven_day_sonnet.resets_at`
@@ -174,9 +174,9 @@ final class UsageDataTests: XCTestCase {
         let decoder = makeDecoder()
         let data = try decoder.decode(UsageData.self, from: json)
 
-        XCTAssertEqual(data.fiveHour.utilization, 7.0, accuracy: 0.001)
-        XCTAssertNotNil(data.fiveHour.resetsAt)
-        XCTAssertEqual(data.sevenDay.utilization, 4.0, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(data.fiveHour).utilization, 7.0, accuracy: 0.001)
+        XCTAssertNotNil(data.fiveHour?.resetsAt)
+        XCTAssertEqual(try XCTUnwrap(data.sevenDay).utilization, 4.0, accuracy: 0.001)
         XCTAssertEqual(data.sevenDaySonnet?.utilization, 0.0)
         XCTAssertNil(data.sevenDaySonnet?.resetsAt,
             "resets_at can be null — must decode as nil, not crash")
@@ -207,6 +207,46 @@ final class UsageDataTests: XCTestCase {
 
     /// Replicates the decoder configuration from UsageService so tests run without
     /// instantiating the actor (which would require a running URLSession).
+    // MARK: - A16: tolerant decode
+
+    /// Ultra-style response (as the extension models it): no session window at all.
+    /// The weekly window must become the main bar instead of failing every poll.
+    func testDecode_ultraShape_nullFiveHour() throws {
+        let json = Data("""
+        {"five_hour":null,
+         "seven_day":{"utilization":42.0,"resets_at":"2026-05-11T06:00:00+00:00"},
+         "extra_usage":null}
+        """.utf8)
+        let data = try makeDecoder().decode(UsageData.self, from: json)
+        XCTAssertNil(data.fiveHour)
+        let snapshot = try ClaudeProvider.mapToSnapshot(data)
+        XCTAssertEqual(snapshot.shortWindow.label, "7-Day Window")
+        XCTAssertEqual(snapshot.shortWindow.utilization, 42, accuracy: 0.001)
+        XCTAssertNil(snapshot.longWindow)
+    }
+
+    func testDecode_missingWindowsAndNullUtilization_fallBackToLimits() throws {
+        let json = Data("""
+        {"seven_day":{"utilization":null,"resets_at":null},
+         "limits":[{"kind":"session","percent":12,"resets_at":"2026-05-09T00:00:00+00:00"}]}
+        """.utf8)
+        let data = try makeDecoder().decode(UsageData.self, from: json)
+        XCTAssertEqual(data.sevenDay?.utilization, 0)
+        let snapshot = try ClaudeProvider.mapToSnapshot(data)
+        XCTAssertEqual(snapshot.shortWindow.label, "5-Hour Window")
+        XCTAssertEqual(snapshot.shortWindow.utilization, 12, accuracy: 0.001)
+        XCTAssertEqual(snapshot.longWindow?.sublabelOverride, "No usage yet")
+    }
+
+    func testMap_noWindowsAnywhere_throwsDecodingFailed() throws {
+        let data = try makeDecoder().decode(UsageData.self, from: Data("{}".utf8))
+        XCTAssertThrowsError(try ClaudeProvider.mapToSnapshot(data)) { error in
+            guard case AppError.decodingFailed = error else {
+                return XCTFail("expected decodingFailed, got \(error)")
+            }
+        }
+    }
+
     private func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .custom { decoder in
