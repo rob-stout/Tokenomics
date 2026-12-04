@@ -327,11 +327,13 @@ final class UninstallViewModelTests: XCTestCase {
     private var fake: FakeRun!
     private var quits = 0
     private var windowShows = 0
+    private var terminateReplies = 0
     private var model: UninstallViewModel!
 
     override func setUp() async throws {
         quits = 0
         windowShows = 0
+        terminateReplies = 0
         let fake = FakeRun()
         self.fake = fake
         model = UninstallViewModel(
@@ -339,6 +341,10 @@ final class UninstallViewModelTests: XCTestCase {
             quit: { [weak self] in self?.quits += 1 },
             showWindow: { [weak self] in self?.windowShows += 1 }
         )
+    }
+
+    private func requestQuit() -> Bool {
+        model.shouldTerminateNow { [weak self] in self?.terminateReplies += 1 }
     }
 
     /// Lets the model's Task run up to its next suspension point.
@@ -407,6 +413,41 @@ final class UninstallViewModelTests: XCTestCase {
         XCTAssertEqual(quits, 0)
         XCTAssertEqual(windowShows, 0)
         XCTAssertEqual(model.phase, .done(appTrashed: true))
+    }
+
+    // MARK: Quit requests
+
+    func testQuitBeforeOrAfterTheRunIsImmediate() async {
+        XCTAssertTrue(requestQuit())
+        model.uninstall()
+        await settle()
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertTrue(requestQuit())
+        XCTAssertEqual(terminateReplies, 0)
+    }
+
+    func testQuitWhileWorkingWaitsForTheRun() async {
+        model.uninstall()
+        await settle()
+        XCTAssertFalse(requestQuit(), "Quitting now would cut the cleanup off partway")
+        XCTAssertEqual(terminateReplies, 0)
+        fake.finish(trashed: true)
+        await settle()
+        XCTAssertEqual(terminateReplies, 1)
+        XCTAssertEqual(quits, 0, "The held quit goes ahead; no second quit")
+    }
+
+    func testTheTimeLimitRepliesOnceEvenIfTheRunFinishesLater() async {
+        model.uninstall()
+        await settle()
+        XCTAssertFalse(requestQuit())
+        model.releasePendingTermination()
+        XCTAssertEqual(terminateReplies, 1)
+        fake.finish(trashed: true)
+        await settle()
+        model.releasePendingTermination()
+        XCTAssertEqual(terminateReplies, 1)
     }
 
     func testASecondUninstallClickDoesNothing() async {

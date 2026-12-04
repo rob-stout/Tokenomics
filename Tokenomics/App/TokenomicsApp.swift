@@ -267,6 +267,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         startBridgeServices()
     }
 
+    // MARK: - Quit
+
+    /// How long a quit waits for a running uninstall. A normal run takes a few
+    /// seconds (most of it deleting the private CLI copies); this leaves room for
+    /// a slow disk or for answering a Keychain prompt. It's a limit at all
+    /// because a step that hangs would otherwise block quit, logout and restart
+    /// for good; after it, the app quits with the cleanup unfinished.
+    private static let uninstallQuitLimit: Duration = .seconds(30)
+
+    /// Every quit path (⌘Q, the popover's Quit, logout, restart) comes through
+    /// here, so a quit mid-uninstall waits for the cleanup to finish.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let model = UninstallViewModel.shared
+        let quitNow = model.shouldTerminateNow {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+        guard !quitNow else { return .terminateNow }
+        Self.log.info("Quit requested during uninstall; waiting for it to finish")
+        Task { @MainActor in
+            try? await Task.sleep(for: Self.uninstallQuitLimit)
+            model.releasePendingTermination()
+        }
+        return .terminateLater
+    }
+
     // MARK: - NMH Manifest Install
 
     private func installNMHManifests() {

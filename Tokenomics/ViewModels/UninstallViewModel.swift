@@ -26,6 +26,10 @@ final class UninstallViewModel {
     /// opens again before the run finishes, so that window gets the done screen.
     @ObservationIgnored private var windowClosedWhileWorking = false
 
+    /// A quit (⌘Q, the popover's Quit, logout, restart) that arrived mid-run and
+    /// is being held until the run finishes.
+    @ObservationIgnored private var pendingTerminationReply: (@MainActor () -> Void)?
+
     @ObservationIgnored private let run: @MainActor () async -> Bool
     @ObservationIgnored private let quit: @MainActor () -> Void
     @ObservationIgnored private let showWindow: @MainActor () -> Void
@@ -58,7 +62,9 @@ final class UninstallViewModel {
 
     private func finish(trashed: Bool) {
         phase = .done(appTrashed: trashed)
-        if windowClosedWhileWorking {
+        if pendingTerminationReply != nil {
+            releasePendingTermination()
+        } else if windowClosedWhileWorking {
             windowClosedWhileWorking = false
             // Quitting silently is only right when there's nothing left to do.
             // Otherwise the person has to be told to drag the app to the Trash.
@@ -82,5 +88,24 @@ final class UninstallViewModel {
 
     func done() {
         quit()
+    }
+
+    // MARK: - Quit requests
+
+    /// Asked by `applicationShouldTerminate`. Returns true when the app may quit
+    /// now. While removal is running it returns false and calls `reply` when the
+    /// run finishes, so a quit can't cut the cleanup off partway.
+    func shouldTerminateNow(replyWhenFinished reply: @escaping @MainActor () -> Void) -> Bool {
+        guard phase == .working else { return true }
+        pendingTerminationReply = reply
+        return false
+    }
+
+    /// Lets a held quit go now, whether or not the run has finished. Used at the
+    /// end of the run and by the app delegate's time limit; a no-op once replied.
+    func releasePendingTermination() {
+        guard let reply = pendingTerminationReply else { return }
+        pendingTerminationReply = nil
+        reply()
     }
 }

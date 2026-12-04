@@ -61,8 +61,10 @@ struct UninstallService: Sendable {
             Self.unregisterLoginItem()
             service.removeBrowserManifests()
             Self.removeKeychainItems()
-            service.removeSupportFiles()
-            service.removePreferences()
+            Self.fileStepsLock.withLock {
+                service.removeSupportFiles()
+                service.removePreferences()
+            }
         }.value
         return await Self.trashBundle()
     }
@@ -91,12 +93,21 @@ struct UninstallService: Sendable {
 
     // MARK: - Final sweep
 
+    /// Held while the background cleanup deletes files and settings, so the
+    /// sweep at quit never deletes the same folders at the same time.
+    private static let fileStepsLock = NSLock()
+
     /// The app keeps running between the cleanup and the quit (the done screen),
     /// and in that time polling and the browser bridge write their files and
     /// settings again: `cfprefsd` recreates the preferences file, the exporter
     /// recreates its Bridge folder and the app-group container, and an open
     /// onboarding window can start another CLI. Repeating those steps as the app
     /// quits — however it quits — leaves nothing behind.
+    ///
+    /// The quit normally waits for the cleanup (`applicationShouldTerminate`);
+    /// the lock covers the one case where it doesn't, a run that hung. If the
+    /// cleanup is still deleting after a few seconds, the sweep is skipped
+    /// rather than holding up the quit.
     @MainActor
     private func sweepAgainOnQuit() {
         let service = self
@@ -106,6 +117,11 @@ struct UninstallService: Sendable {
             queue: .main
         ) { _ in
             Self.stopChildProcesses()
+            guard Self.fileStepsLock.lock(before: Date(timeIntervalSinceNow: 3)) else {
+                Self.log.error("Cleanup still running at quit; skipped the final sweep")
+                return
+            }
+            defer { Self.fileStepsLock.unlock() }
             service.removeSupportFiles()
             service.removePreferences()
         }
