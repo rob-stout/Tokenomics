@@ -97,6 +97,8 @@ export interface BridgeState {
    * running, so native readings aren't live. null/absent = the host didn't say.
    */
   macAppRunning?: boolean | null;
+  /** From the last ok reply: false = no menu-bar app on this Mac. null/absent = not said. */
+  macAppPresent?: boolean | null;
 }
 
 export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping';
@@ -461,6 +463,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   state.lastMacAppVersion = response.macAppVersion ?? null;
   // Only a reply that says so counts; older hosts don't send the field (null = unknown).
   state.macAppRunning = typeof response.macAppRunning === 'boolean' ? response.macAppRunning : null;
+  state.macAppPresent = typeof response.macAppPresent === 'boolean' ? response.macAppPresent : null;
   state.status = appendStatus(state.status, 'ok', `Bridge ok — Mac app ${response.macAppVersion}`);
   await saveBridgeState(state);
 

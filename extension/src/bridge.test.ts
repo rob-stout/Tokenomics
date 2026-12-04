@@ -373,6 +373,26 @@ test('C3: macAppRunning from the reply is stored; an older host without it leave
   assert.equal((await state()).macAppRunning, null);
 });
 
+// ── R1: macAppPresent is recorded; absent means the host didn't say ──
+
+test('R1: macAppPresent from the reply is stored; an older host without it leaves null', async () => {
+  let currentResponse: unknown = makeNativeResponse({ macAppRunning: false, macAppPresent: false });
+  mock = installMockChrome({});
+  mock.runtime.sendNativeMessage = (_host, _message, callback) => callback(currentResponse);
+  (globalThis as any).chrome = mock;
+  const state = async () =>
+    (await new Promise<Record<string, any>>((r) => chrome.storage.local.get(['bridgeState'], r))).bridgeState;
+
+  await sendBridgeBatch('ping');
+  assert.equal((await state()).macAppPresent, false);
+  currentResponse = makeNativeResponse({ macAppRunning: true, macAppPresent: true });
+  await sendBridgeBatch('ping');
+  assert.equal((await state()).macAppPresent, true);
+  currentResponse = makeNativeResponse({ macAppRunning: false });
+  await sendBridgeBatch('ping');
+  assert.equal((await state()).macAppPresent, null);
+});
+
 // ── Test 7: Error path ───────────────────────────────────────────
 
 test('error path: lastError causes sendBridgeBatch to resolve null and append bridgeStatus error', async () => {
