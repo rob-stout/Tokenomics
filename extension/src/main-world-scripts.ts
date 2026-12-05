@@ -57,7 +57,11 @@ export async function registerMainWorldScripts(
 ): Promise<void> {
   if (scripts.length === 0) return;
   const registered = new Map((await scripting.getRegisteredContentScripts()).map((s) => [s.id, s]));
-  const shape = (s: Scripting.RegisteredContentScript) => JSON.stringify([s.matches, s.js, s.runAt, s.world]);
+  // WebKit reports `world` back in lower case ("main") although it was given
+  // "MAIN" (WebExtensionAPIScriptingCocoa.mm toWebAPI), so compare it
+  // case-insensitively or every start would look like a changed definition.
+  const shape = (s: Scripting.RegisteredContentScript) =>
+    JSON.stringify([s.matches, s.js, s.runAt, s.world?.toUpperCase()]);
   const changed = scripts.filter((s) => {
     const current = registered.get(s.id);
     return current !== undefined && shape(current) !== shape(s);

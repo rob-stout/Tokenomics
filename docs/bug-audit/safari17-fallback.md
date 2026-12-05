@@ -105,7 +105,7 @@ here proves it works in a real Safari.
    Enable the extension and allow gemini.google.com and app.leonardo.ai.
 2. In the extension's background inspector (Develop menu), run
    `await browser.scripting.getRegisteredContentScripts()`. It should list `gemini-main`
-   and `leonardo-main` with `world: "MAIN"`. Check the console for
+   and `leonardo-main` with `world: "main"` (Safari reports it in lower case). Check the console for
    "could not register MAIN-world scripts".
 3. Before agreeing to consent, open gemini.google.com. The Network tab should show no
    `batchexecute?rpcids=jSf9Qc` request.

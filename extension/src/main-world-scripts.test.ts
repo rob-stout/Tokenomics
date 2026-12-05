@@ -86,6 +86,20 @@ test('a worker or browser restart (already registered) registers nothing and doe
   assert.deepEqual(f.calls.update, [], 'unchanged definitions are left alone');
 });
 
+test('Safari reporting world as "main" (lower case) is not a changed definition', async () => {
+  const f = fakeScripting(SCRIPTS);
+  // WebKit's getRegisteredContentScripts() returns world in lower case, which
+  // the polyfill's types don't allow.
+  const get = f.api.getRegisteredContentScripts;
+  f.api.getRegisteredContentScripts = async () =>
+    (await get()).map((s) => ({ ...s, world: 'main' }) as unknown as Scripting.RegisteredContentScript);
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  assert.deepEqual(f.calls.update, []);
+  assert.deepEqual(f.calls.register, []);
+});
+
 test('an extension update with a changed definition updates it in place', async () => {
   const old = { ...SCRIPTS[0], matches: ['https://old.example/*'] };
   const f = fakeScripting([old]);
