@@ -44,8 +44,17 @@ const shared = {
   // `pure` calls are only removed during syntax minification; this keeps
   // names and whitespace intact so the store build stays readable.
   minifySyntax: !watch,
-  define: { __TEXT_LABELS_ONLY__: String(textLabels) },
+  define: { __TEXT_LABELS_ONLY__: String(textLabels), __SAFARI_MAIN_WORLD_SCRIPTS__: 'null' },
 };
+
+// Safari honours manifest `world: "MAIN"` only from Safari 18, but the app
+// runs on macOS 14 (Safari 17). So the Safari build takes those entries out of
+// the manifest and its service worker registers them with
+// scripting.registerContentScripts (MAIN world since Safari 16.4) on every
+// Safari version, never both routes (src/main-world-scripts.ts).
+const safariMainWorldScripts = safari
+  ? JSON.parse(await readFile('src/manifest.json', 'utf8')).content_scripts.filter((cs) => cs.world === 'MAIN')
+  : [];
 
 // SW + popup ship as ES modules (the SW manifest declares `type: module`).
 // On Safari, background.js is bundled separately below (classic script) —
@@ -71,6 +80,7 @@ const backgroundCtx = safari
       ...shared,
       entryPoints: { background: 'src/background.ts' },
       format: 'iife',
+      define: { ...shared.define, __SAFARI_MAIN_WORLD_SCRIPTS__: JSON.stringify(safariMainWorldScripts) },
     })
   : null;
 
@@ -101,15 +111,15 @@ if (safari) {
   // pinning) and `background.type` (background.js above is bundled as a
   // classic script instead). Everything else in the manifest is identical.
   // `options_ui.open_in_tab` is ignored (Safari always opens options in a tab).
-  // `world: "MAIN"` content scripts need Safari 18: Safari 17 ignores the key
-  // and runs gemini-main / leonardo-main in the isolated world, where they
-  // can't see the page's globals or fetch, so Gemini never reads and Leonardo
-  // token capture does nothing there (audit D4 / X3-7, an open owner decision).
+  // The `world: "MAIN"` entries move to runtime registration (see above),
+  // which needs the `scripting` permission on Safari only.
   // `setBadgeBackgroundColor` is a no-op on Safari, so its badge uses Safari's
   // own colour.
   const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'));
   delete manifest.key;
   delete manifest.background.type;
+  manifest.content_scripts = manifest.content_scripts.filter((cs) => cs.world !== 'MAIN');
+  manifest.permissions.push('scripting');
   await writeFile(`${outdir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
 } else if (store) {
   const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'));
