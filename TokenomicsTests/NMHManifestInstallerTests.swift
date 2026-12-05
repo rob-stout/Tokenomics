@@ -145,7 +145,8 @@ final class NMHManifestInstallerTests: XCTestCase {
         XCTAssertNotNil(json["allowed_origins"])
     }
 
-    func testManifestContent_allowedOriginsContainsDevExtensionId() throws {
+    /// Tests build Debug, so the installed manifest carries the dev ID.
+    func testManifestContent_debugBuildAllowsDevExtensionId() throws {
         _ = runInstall()
         let firstURL = NMHManifestInstaller.browserManifestURLs(appSupportURL: tempAppSupport).first!.url
         let data = try Data(contentsOf: firstURL)
@@ -155,6 +156,47 @@ final class NMHManifestInstallerTests: XCTestCase {
         XCTAssertTrue(origins.contains("chrome-extension://gcjaebikgcbccgbnbcimccflcgoeefio/"))
         XCTAssertTrue(origins.contains("chrome-extension://nolficmmhjkgmoclepbclpmefilhlejl/"))
         XCTAssertTrue(origins.contains("chrome-extension://akeboakoapnlcliaebljgefnihpmohhk/"))
+    }
+
+    // MARK: - Dev ID only in Debug (C8)
+
+    func testReleaseOriginsExcludeDevID() {
+        XCTAssertEqual(NMHManifestInstaller.allowedOrigins(includeDev: false), [
+            "chrome-extension://nolficmmhjkgmoclepbclpmefilhlejl/",
+            "chrome-extension://akeboakoapnlcliaebljgefnihpmohhk/",
+        ])
+    }
+
+    func testDebugOriginsIncludeDevID() {
+        let origins = NMHManifestInstaller.allowedOrigins(includeDev: true)
+        XCTAssertEqual(origins.count, 3)
+        XCTAssertTrue(origins.contains("chrome-extension://gcjaebikgcbccgbnbcimccflcgoeefio/"))
+        XCTAssertTrue(origins.contains("chrome-extension://nolficmmhjkgmoclepbclpmefilhlejl/"))
+        XCTAssertTrue(origins.contains("chrome-extension://akeboakoapnlcliaebljgefnihpmohhk/"))
+    }
+
+    /// A user upgrading from a build that allowed the dev ID: the first Release
+    /// launch must rewrite every manifest without it.
+    func testManifestWithDevID_rewrittenByReleaseInstall() throws {
+        let bridge = "/Applications/Tokenomics.app/Contents/Helpers/TokenomicsBridge"
+        _ = NMHManifestInstaller.install(
+            appSupportURL: tempAppSupport, bridgePath: bridge,
+            origins: NMHManifestInstaller.allowedOrigins(includeDev: true))
+
+        let result = NMHManifestInstaller.install(
+            appSupportURL: tempAppSupport, bridgePath: bridge,
+            origins: NMHManifestInstaller.allowedOrigins(includeDev: false))
+
+        XCTAssertEqual(result.written, 8)
+        XCTAssertEqual(result.unchanged, 0)
+        XCTAssertEqual(result.failed, 0)
+        for entry in NMHManifestInstaller.browserManifestURLs(appSupportURL: tempAppSupport) {
+            let data = try Data(contentsOf: entry.url)
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let origins = json["allowed_origins"] as? [String] ?? []
+            XCTAssertEqual(origins, NMHManifestInstaller.storeOrigins, entry.browserName)
+            XCTAssertFalse(origins.contains(NMHManifestInstaller.devOrigin), entry.browserName)
+        }
     }
 }
 

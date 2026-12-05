@@ -18,13 +18,34 @@ struct NMHManifestInstaller {
     /// The NMH name string used in the manifest and by the extension.
     static let hostName = "com.tokenomics.bridge"
 
-    /// Extension IDs allowed to launch the bridge: the Chrome Web Store and Edge
-    /// Add-ons listings, plus the dev-keypair ID used by unpacked / sideloaded builds.
-    static let allowedOrigins = [
+    /// Extension IDs allowed to launch the bridge in every build: the Chrome Web
+    /// Store and Edge Add-ons listings.
+    static let storeOrigins = [
         "chrome-extension://nolficmmhjkgmoclepbclpmefilhlejl/", // Chrome Web Store
         "chrome-extension://akeboakoapnlcliaebljgefnihpmohhk/", // Edge Add-ons
-        "chrome-extension://gcjaebikgcbccgbnbcimccflcgoeefio/"
     ]
+
+    /// ID of unpacked builds, derived from the `key` in extension/src/manifest.json.
+    /// That key is public, so anyone can load an extension with this ID: only
+    /// Debug builds allow it (audit C8).
+    static let devOrigin = "chrome-extension://gcjaebikgcbccgbnbcimccflcgoeefio/"
+
+    /// A pure function of the flag so tests (which only build Debug) can check the
+    /// Release list too.
+    static func allowedOrigins(includeDev: Bool) -> [String] {
+        includeDev ? storeOrigins + [devOrigin] : storeOrigins
+    }
+
+    #if DEBUG
+    static let allowsDevOrigin = true
+    #else
+    static let allowsDevOrigin = false
+    #endif
+
+    /// The list this build writes. The manifest is rewritten on every launch when
+    /// its bytes differ, so a manifest left by an older build that allowed the dev
+    /// ID is replaced by the first Release launch.
+    static var allowedOrigins: [String] { allowedOrigins(includeDev: allowsDevOrigin) }
 
     // MARK: - Result Types
 
@@ -145,8 +166,12 @@ struct NMHManifestInstaller {
 
     /// The install itself, against any Application Support folder (tests pass a temp one).
     /// Main browsers get their folder created up front; extra channels only if installed.
-    static func install(appSupportURL: URL, bridgePath: String) -> InstallResult {
-        let manifestContent = buildManifestContent(bridgePath: bridgePath)
+    static func install(
+        appSupportURL: URL,
+        bridgePath: String,
+        origins: [String] = allowedOrigins
+    ) -> InstallResult {
+        let manifestContent = buildManifestContent(bridgePath: bridgePath, origins: origins)
         var result = InstallResult()
 
         let channels = channelManifestURLs(appSupportURL: appSupportURL).map { (entry: $0, onlyIfInstalled: true) }
@@ -240,7 +265,7 @@ struct NMHManifestInstaller {
         }
     }
 
-    private static func buildManifestContent(bridgePath: String) -> Data {
+    private static func buildManifestContent(bridgePath: String, origins: [String]) -> Data {
         // Build as a Dictionary so keys are always sorted (via JSONSerialization options)
         // producing a stable byte sequence for the idempotency check.
         let manifest: [String: Any] = [
@@ -248,7 +273,7 @@ struct NMHManifestInstaller {
             "description": "Tokenomics Web Companion bridge",
             "path": bridgePath,
             "type": "stdio",
-            "allowed_origins": allowedOrigins,
+            "allowed_origins": origins,
         ]
         // JSONSerialization with sortedKeys produces a deterministic byte sequence.
         let data = try? JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys])
