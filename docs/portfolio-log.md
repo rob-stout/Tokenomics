@@ -149,7 +149,7 @@ On the Swift side: `.contentShape(Rectangle())` is essential for any SwiftUI but
 - Code snippet: `CodexProvider.parseLastSessionData` — JSONL tail-reading pattern with 16KB window
 - Diagram: data flow for all three providers converging at `ProviderUsageSnapshot` → `PopoverView`
 
-**Story Thread**: This entry completes "The Build" arc at the multi-provider scale. The strategy document written in late February described how this should work in theory: detect installed tools, normalize to a common data shape, render through a provider-agnostic view layer. This release shipped that theory as working, notarized, auto-updating software. The pace dot is now drawn for Gemini's token consumption. The rings in the menu bar reflect the most constrained of three providers. The architecture held.
+**Story Thread**: This entry completes "The Build" arc at the multi-provider scale. The strategy document written in late February described how this should work in theory: detect installed tools, normalize to a common data shape, render through a provider-agnostic view layer. This release shipped that theory as working, notarized, auto-updating software. The pace dot is now drawn for Gemini's token consumption. The rings in the menu bar reflect whichever of three providers has the highest short-window (5-hour) usage. The architecture held.
 
 ---
 

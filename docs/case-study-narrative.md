@@ -407,8 +407,8 @@ what it actually costs to ship a macOS app that's invisible when it's working.
 **Angle 4: The Strategy Story (Anthropic and AI companies)**
 I built a tool on top of Claude's API. Then I documented what it would take to
 support OpenAI Codex and Gemini too. The design insight: the menu bar is a
-warning system, not a dashboard. "Worst-of-N" — always show the most constrained
-provider — is the right answer for a 50px ambient display. Here is why the
+warning system, not a dashboard. "Worst-of-N" — always show the provider with the
+highest short-window (5-hour) usage — is the right answer for a 50px ambient display. Here is why the
 alternatives fail... [side-by-side rings too small, cycling animations break
 glanceability].
 
