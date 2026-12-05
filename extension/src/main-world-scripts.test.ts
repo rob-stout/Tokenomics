@@ -1,0 +1,209 @@
+/**
+ * Safari 17 fallback: the Safari build registers the MAIN-world scripts at
+ * runtime instead of declaring them in the manifest (main-world-scripts.ts).
+ */
+
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import { runInNewContext } from 'node:vm';
+import { build } from 'esbuild';
+import type { Scripting } from 'webextension-polyfill';
+
+import manifest from './manifest.json';
+import { registerMainWorldScripts, toRegisteredScripts } from './main-world-scripts';
+
+// ── route selection ──────────────────────────────────────────────────────────
+
+test('Safari route: exactly the manifest MAIN-world entries are registered, as MAIN', () => {
+  const scripts = toRegisteredScripts(manifest.content_scripts);
+  assert.deepEqual(scripts, [
+    {
+      id: 'gemini-main',
+      matches: ['https://gemini.google.com/*'],
+      js: ['content/gemini-main.js'],
+      runAt: 'document_start',
+      world: 'MAIN',
+      persistAcrossSessions: true,
+    },
+    {
+      id: 'leonardo-main',
+      matches: ['https://app.leonardo.ai/*'],
+      js: ['content/leonardo-main.js'],
+      runAt: 'document_start',
+      world: 'MAIN',
+      persistAcrossSessions: true,
+    },
+  ]);
+});
+
+test('Safari route: the ISOLATED relays are not registered (they stay in the manifest)', () => {
+  const ids = toRegisteredScripts(manifest.content_scripts).map((s) => s.id);
+  assert.ok(!ids.includes('gemini-watch'));
+  assert.ok(!ids.includes('leonardo-watch'));
+  assert.deepEqual(toRegisteredScripts([{ matches: ['https://x/*'], js: ['a.js'] }]), []);
+});
+
+// ── already-registered handling ──────────────────────────────────────────────
+
+function fakeScripting(initial: Scripting.RegisteredContentScript[] = []) {
+  const store = new Map(initial.map((s) => [s.id, s]));
+  const calls = { register: [] as string[][], update: [] as string[][] };
+  let beforeRegister: (() => void) | null = null;
+  const api = {
+    async getRegisteredContentScripts() {
+      return [...store.values()];
+    },
+    async registerContentScripts(scripts: Scripting.RegisteredContentScript[]) {
+      beforeRegister?.();
+      calls.register.push(scripts.map((s) => s.id));
+      for (const s of scripts) {
+        if (store.has(s.id)) throw new Error(`Duplicate script ID '${s.id}'`);
+      }
+      for (const s of scripts) store.set(s.id, s);
+    },
+    async updateContentScripts(scripts: Scripting.RegisteredContentScript[]) {
+      calls.update.push(scripts.map((s) => s.id));
+      for (const s of scripts) store.set(s.id, s);
+    },
+  };
+  return { api, store, calls, raceWith: (fn: () => void) => (beforeRegister = fn) };
+}
+
+const SCRIPTS = toRegisteredScripts(manifest.content_scripts);
+
+test('first start registers both scripts', async () => {
+  const f = fakeScripting();
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  assert.deepEqual(f.calls.register, [['gemini-main', 'leonardo-main']]);
+  assert.deepEqual(f.calls.update, []);
+});
+
+test('a worker or browser restart (already registered) registers nothing and does not throw', async () => {
+  const f = fakeScripting(SCRIPTS);
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  assert.deepEqual(f.calls.register, []);
+  assert.deepEqual(f.calls.update, [], 'unchanged definitions are left alone');
+});
+
+test('an extension update with a changed definition updates it in place', async () => {
+  const old = { ...SCRIPTS[0], matches: ['https://old.example/*'] };
+  const f = fakeScripting([old]);
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  assert.deepEqual(f.calls.update, [['gemini-main']]);
+  assert.deepEqual(f.calls.register, [['leonardo-main']]);
+  assert.deepEqual(f.store.get('gemini-main')?.matches, ['https://gemini.google.com/*']);
+});
+
+test('a racing worker wake that registered first is not an error', async () => {
+  const f = fakeScripting();
+  f.raceWith(() => {
+    for (const s of SCRIPTS) f.store.set(s.id, s);
+  });
+  await registerMainWorldScripts(SCRIPTS, f.api);
+  assert.equal(f.store.size, 2);
+});
+
+test('a real registration failure is still reported', async () => {
+  const f = fakeScripting();
+  f.api.registerContentScripts = async () => {
+    throw new Error('boom');
+  };
+  await assert.rejects(registerMainWorldScripts(SCRIPTS, f.api), /boom/);
+});
+
+// ── the MAIN scripts themselves: no double run, consent still gates ──────────
+
+async function bundle(entry: string): Promise<string> {
+  const out = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', logLevel: 'silent' });
+  return out.outputFiles[0].text;
+}
+
+/** A page window just big enough for the MAIN scripts; messages are delivered by hand. */
+function fakePage(extra: Record<string, unknown> = {}) {
+  const listeners: ((e: unknown) => void)[] = [];
+  const posted: Record<string, unknown>[] = [];
+  const fetches: string[] = [];
+  const intervals: (() => void)[] = [];
+  const page: Record<string, unknown> = {
+    URLSearchParams,
+    Headers,
+    Request,
+    addEventListener: (type: string, fn: (e: unknown) => void) => {
+      if (type === 'message') listeners.push(fn);
+    },
+    postMessage: (data: Record<string, unknown>) => posted.push(data),
+    setTimeout: () => 0,
+    setInterval: (fn: () => void) => intervals.push(fn),
+    clearInterval: () => undefined,
+    fetch: async (input: unknown) => {
+      fetches.push(String(input instanceof Request ? input.url : input));
+      return new Response('');
+    },
+    ...extra,
+  };
+  page.window = page;
+  // Inside the vm, `window` is the context's global, not `page` itself, and
+  // the scripts only accept messages whose source is their own window.
+  const send = (data: unknown) => {
+    const source = runInNewContext('window', page);
+    listeners.forEach((fn) => fn({ source, data }));
+  };
+  return { page, posted, fetches, intervals, send, listeners };
+}
+
+const GEMINI_TAG = '__tokenomics_gemini_msg__';
+const LEO_TAG = '__tokenomics_leonardo_msg__';
+
+test('gemini-main run twice in one page only starts once', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage();
+  runInNewContext(code, p.page);
+  runInNewContext(code, p.page);
+  assert.equal(p.listeners.length, 1);
+  assert.equal(p.intervals.length, 1);
+  assert.equal(p.posted.filter((m) => m.kind === 'READY').length, 1);
+});
+
+test('leonardo-main run twice in one page wraps fetch only once', async () => {
+  const code = await bundle('src/content/leonardo-main.ts');
+  const p = fakePage();
+  runInNewContext(code, p.page);
+  const wrapped = p.page.fetch;
+  runInNewContext(code, p.page);
+  assert.equal(p.page.fetch, wrapped);
+  assert.equal(p.listeners.length, 1);
+});
+
+test('gemini-main makes no request until the relay posts GO', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage({ WIZ_global_data: { SNlM0e: 'at', FdrFJe: 'sid', cfb2h: 'bl' } });
+  runInNewContext(code, p.page);
+  p.intervals.forEach((fn) => fn());
+  p.send({ tag: GEMINI_TAG, kind: 'READY' });
+  p.send({ tag: 'someone-else', kind: 'GO' });
+  assert.deepEqual(p.fetches, [], 'no request before consent');
+  p.send({ tag: GEMINI_TAG, kind: 'GO' });
+  assert.equal(p.fetches.length, 1);
+  assert.match(p.fetches[0], /batchexecute/);
+  p.send({ tag: GEMINI_TAG, kind: 'STOP' });
+  p.intervals.forEach((fn) => fn());
+  assert.equal(p.fetches.length, 1, 'nothing after Stop reading');
+});
+
+test('leonardo-main posts no token until the relay posts GO', async () => {
+  const code = await bundle('src/content/leonardo-main.ts');
+  const p = fakePage();
+  runInNewContext(code, p.page);
+  const pageFetch = p.page.fetch as (u: string, i: RequestInit) => Promise<Response>;
+  await pageFetch('https://api.leonardo.ai/v1/graphql', {
+    headers: { Authorization: 'Bearer tok' },
+    body: JSON.stringify({ variables: { sub: 'user-1' } }),
+  });
+  assert.equal(p.fetches.length, 1, "the page's own request still goes through");
+  assert.equal(p.posted.filter((m) => m.kind === 'LEONARDO_TOKEN').length, 0, 'nothing posted before consent');
+  p.send({ tag: LEO_TAG, kind: 'GO' });
+  const tokens = p.posted.filter((m) => m.kind === 'LEONARDO_TOKEN');
+  assert.equal(tokens.length, 1);
+  assert.equal(tokens[0].idToken, 'tok');
+});

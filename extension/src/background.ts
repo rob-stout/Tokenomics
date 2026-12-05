@@ -101,6 +101,7 @@ import { isConsentGranted } from './consent-state';
 import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
+import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
 
 const CLAUDE_ALARM = 'claude-poll';
 const MIDJOURNEY_ALARM = 'midjourney-poll';
@@ -148,6 +149,16 @@ registerRefreshWebProvidersHandler(async () => {
 });
 
 void sendBridgeBatch('ping').catch(() => undefined);
+
+// The Safari build's MAIN-world scripts (see main-world-scripts.ts). build.mjs
+// sets this only for Safari; it is null for Chrome and Edge, so esbuild drops
+// the block from their bundles.
+declare const __SAFARI_MAIN_WORLD_SCRIPTS__: ManifestContentScript[] | null;
+if (__SAFARI_MAIN_WORLD_SCRIPTS__) {
+  registerMainWorldScripts(toRegisteredScripts(__SAFARI_MAIN_WORLD_SCRIPTS__), browser.scripting).catch((err) =>
+    console.warn('[tokenomics] could not register MAIN-world scripts', err),
+  );
+}
 
 function startAllReaders(): void {
   void pollClaude('install');

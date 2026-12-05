@@ -25,7 +25,8 @@ await esbuild.build({
   target: 'node22',
   logLevel: 'info',
   // Tests pull `import { test } from 'node:test'` etc.; keep node built-ins external.
-  external: ['node:*'],
+  // esbuild too: main-world-scripts.test.ts bundles the real MAIN-world scripts.
+  external: ['node:*', 'esbuild'],
   // Each test file becomes a self-contained .mjs sibling layout matching src/.
   outbase: 'src',
   outExtension: { '.js': '.mjs' },
