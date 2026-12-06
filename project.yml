@@ -101,7 +101,7 @@ targets:
       properties:
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "2.10.5"
+        CFBundleShortVersionString: "2.10.6-beta.1"
         CFBundleVersion: "73"
         LSUIElement: true
         CFBundleURLTypes:
@@ -166,7 +166,7 @@ targets:
       path: TokenomicsWidgets/Info.plist
       properties:
         CFBundleDisplayName: Tokenomics Widgets
-        CFBundleShortVersionString: "2.10.5"
+        CFBundleShortVersionString: "2.10.6-beta.1"
         CFBundleVersion: "73"
         EXAppExtensionAttributes:
           EXExtensionPointIdentifier: com.apple.widgetkit-extension
