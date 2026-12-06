@@ -424,7 +424,16 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
   };
 
   const handleRemove = async () => {
-    await send({ kind: 'API_KEY_REMOVE', provider }).catch(() => undefined);
+    try {
+      const res = await send({ kind: 'API_KEY_REMOVE', provider });
+      if (res?.kind !== 'ACK') {
+        setStatus({ tone: 'error', text: 'No response from the extension. Try again.' });
+        return;
+      }
+    } catch {
+      setStatus({ tone: 'error', text: 'Could not reach the extension. Try again.' });
+      return;
+    }
     setHasKey(false);
     setStatus({ tone: 'ok', text: 'Key removed. Tokenomics will use your signed-in session again.' });
   };
