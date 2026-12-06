@@ -203,3 +203,15 @@ test('storage: a revoke while the migration encrypts leaves no ciphertext and no
   assert.deepEqual(mockLocal.data, {});
   assert.equal(store.key, null);
 });
+
+test('storage: under stale v2 consent the migration still encrypts a plaintext key, and it reads back once v3 is agreed', async () => {
+  const store = setup();
+  mockLocal.data['consent'] = { version: 2, grantedAt: 1 };
+  mockLocal.data['elevenLabsApiKey'] = KEY;
+  await migrateSecrets();
+  assert.ok(isEncryptedSecret(mockLocal.data['elevenLabsApiKey']));
+  assert.ok(!JSON.stringify(mockLocal.data).includes(KEY));
+  assert.equal(store.saves, 1);
+  mockLocal.data['consent'] = { version: Number.MAX_SAFE_INTEGER, grantedAt: 2 };
+  assert.equal(await getApiKey('elevenlabs'), KEY);
+});
