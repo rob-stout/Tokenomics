@@ -366,7 +366,7 @@ interface ApiKeySectionProps {
   hint: string;
 }
 
-type KeyStatus = { tone: 'ok' | 'error' | 'busy'; text: string } | null;
+type KeyStatus = { tone: 'ok' | 'error' | 'busy' | 'neutral'; text: string } | null;
 
 /**
  * Optional API key for a provider. The background worker verifies the key with
@@ -374,7 +374,8 @@ type KeyStatus = { tone: 'ok' | 'error' | 'busy'; text: string } | null;
  * The stored key is never shown again — only "saved" is.
  */
 function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
-  const [hasKey, setHasKey] = useState(false);
+  // null: the worker didn't answer, so whether a key is saved is unknown.
+  const [hasKey, setHasKey] = useState<boolean | null>(false);
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<KeyStatus>(null);
 
@@ -385,10 +386,14 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
     void send({ kind: 'API_KEY_STATUS', provider })
       .catch(() => undefined)
       .then((res) => {
-        const saved = res?.kind === 'API_KEY_STATUS' && res.saved;
-        setHasKey(saved);
-        if (saved) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
-        else if (res?.kind === 'API_KEY_STATUS' && res.removed) {
+        if (res?.kind !== 'API_KEY_STATUS') {
+          setHasKey(null);
+          setStatus({ tone: 'neutral', text: 'Couldn’t check the saved key. Reopen settings.' });
+          return;
+        }
+        setHasKey(res.saved);
+        if (res.saved) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
+        else if (res.removed) {
           setStatus({
             tone: 'error',
             text:
@@ -453,7 +458,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
         >
           Save
         </button>
-        {hasKey ? (
+        {hasKey !== false ? (
           <button type="button" class="options-section__danger" onClick={() => void handleRemove()}>
             Remove
           </button>
