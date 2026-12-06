@@ -391,7 +391,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
         else if (res?.kind === 'API_KEY_STATUS' && res.removed) {
           setStatus({
             tone: 'error',
-            text: 'Your saved key was removed because this browser can’t store it securely. Update your browser to save one.',
+            text: 'Your saved API key was removed. This version of your browser can’t store it securely. Browsers add new security features all the time, so updating to the latest version keeps your information safe. After you update, paste your key again.',
           });
         }
       });

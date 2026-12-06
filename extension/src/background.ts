@@ -784,7 +784,12 @@ async function saveApiKey(provider: ApiKeyProvider, rawKey: string): Promise<Ext
   } catch (err) {
     // Nothing was stored: never fall back to saving the key unencrypted.
     console.warn('[tokenomics] could not store the API key encrypted', err);
-    return { kind: 'API_KEY_RESULT', ok: false, error: 'This browser can’t store the key securely, so it wasn’t saved. Update your browser to save one.' };
+    return {
+      kind: 'API_KEY_RESULT',
+      ok: false,
+      error:
+        'Your key wasn’t saved. This version of your browser can’t store it securely. Browsers add new security features all the time, so updating to the latest version keeps your information safe. After you update, paste your key again.',
+    };
   }
   // Clear stale state from the old credential source, then poll with the key.
   if (provider === 'elevenlabs') {
