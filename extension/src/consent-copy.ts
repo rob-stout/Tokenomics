@@ -15,9 +15,9 @@ export const CONSENT_COPY = {
     'Tokenomics shows how much of your AI plan you’ve used. To do that, while you are signed in to a supported service, it will:',
   points: [
     'Use your existing sign-in on that service (your browser’s cookies, or an access token the service gives your browser) only to ask that service for your own usage numbers.',
-    'Save usage numbers and settings on this computer, in your browser’s extension storage. For ElevenLabs and Leonardo it also saves the access token, or the API key you choose to paste. The extension does not encrypt it, so someone with access to your unlocked browser profile could read it. You can delete everything by uninstalling or with “Stop reading and delete my data” in settings.',
+    'Save usage numbers and settings on this computer, in your browser’s extension storage. An API key you choose to paste is saved encrypted. Sign-in tokens for ElevenLabs and Leonardo are kept in memory only and are gone when you quit the browser. You can delete everything by uninstalling or with “Stop reading and delete my data” in settings.',
     'On suno.com, read the short-lived sign-in token that suno.com keeps in a browser cookie, use it once to request your credit balance, and not save it.',
-    'On chatgpt.com, note the time and model of each message you send, to estimate usage. It never reads the text of your messages.',
+    'On chatgpt.com, ask ChatGPT for your usage numbers with your session’s access token. When exact numbers aren’t available, estimate usage by counting your messages: it notes the time and model of each message you send. It never reads the text of your messages.',
     'If you have the Tokenomics Mac app, send your usage numbers (never your tokens) to it on this computer.',
   ],
   footer:

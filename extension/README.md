@@ -125,9 +125,11 @@ calls are to `claude.ai` (usage endpoint) and `chatgpt.com`
 the chat tab's own requests via a content script).
 
 More generally: the extension uses your existing signed-in session to ask
-each site for your own usage numbers. For ElevenLabs and Leonardo it also
-saves the access token the site gives your browser, unencrypted, in the
-browser's extension storage so numbers can keep refreshing. Suno is different:
+each site for your own usage numbers. For ElevenLabs and Leonardo it keeps
+the access token the site gives your browser in `storage.session` (memory
+only, gone when the browser quits). An API key pasted in Settings is stored in
+`storage.local` encrypted (AES-GCM, non-extractable key in IndexedDB; see
+`src/secrets.ts`). Suno is different:
 a content script on `suno.com` reads the short-lived (~60 s) session token that
 suno.com keeps in its `__session` cookie, uses it once to call
 `studio-api.prod.suno.com/api/billing/info/` from inside the page, and passes

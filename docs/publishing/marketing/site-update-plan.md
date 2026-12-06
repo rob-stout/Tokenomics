@@ -130,7 +130,7 @@ Keep the `"operatingSystem"` line honest. Edit it if Rob decides the extension i
 |---|---|---|
 | Access | Only the sites listed above | `It can read your usage on those sites and nowhere else. No "all websites" permission.` |
 | Session | The one you're already signed in with | `It uses your existing session to ask each site for your own usage numbers. You don't paste keys or passwords.` |
-| Storage | Numbers, not conversations | `It keeps usage numbers and your settings on your device. For a couple of sites it also keeps the access token the site gives your browser. It doesn't store your prompts or chats.` |
+| Storage | Numbers, not conversations | `It keeps usage numbers and your settings on your device. For a couple of sites it also keeps the access token the site gives your browser, in memory only until you quit the browser. It doesn't store your prompts or chats.` |
 
 Below the cards, link: `Full details on the privacy page` to `/privacy#browser-extension`.
 
@@ -188,7 +188,7 @@ Also, **each new Q&A needs three edits**: the HTML answer, a line in the "On thi
 > In Chrome, open the Tokenomics page on the Chrome Web Store and click Add to Chrome. In Edge, use the Edge Add-ons page. Then pin the Tokenomics icon from the puzzle-piece menu so it stays in your toolbar. In Safari, install Tokenomics for Safari from the Mac App Store, open it, and switch the extension on in Safari's Extensions settings. Sign in to the AI sites you use, and their meters appear in the popup. Links to all three are on the <a href="/extension">extension page</a>. **[WAITS: URLs]** for the links only.
 
 **Q: What does the extension have access to?** (`id="ext-permissions"`)
-> Only the AI sites it works with: Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity and Leonardo. It doesn't ask for access to all websites. On those sites it reads your own usage and limit numbers, using the sign-in you already have. It saves your settings and latest numbers in your browser's extension storage on your device, and for a couple of sites it also saves the access token the site gives your browser. Numbers refresh every few minutes.
+> Only the AI sites it works with: Claude, ChatGPT, Gemini, Midjourney, ElevenLabs, Grok, Perplexity and Leonardo. It doesn't ask for access to all websites. On those sites it reads your own usage and limit numbers, using the sign-in you already have. It saves your settings and latest numbers in your browser's extension storage on your device, and for a couple of sites it keeps the access token the site gives your browser in memory only, until you quit the browser. An API key you paste in its settings is saved encrypted. Numbers refresh every few minutes.
 
 **Q: Why does it need access to the AI sites?** (`id="ext-why-sites"`)
 > Each site shows your usage in its own account pages, with no shared way to get it. To show it in the popup, the extension has to ask that site for your numbers, the same way the site's own pages do. That is the only reason it has access to those sites. It doesn't touch any others.
@@ -197,7 +197,7 @@ Also, **each new Q&A needs three edits**: the HTML answer, a line in the "On thi
 > That's the permission the extension uses to hand your usage numbers to the Tokenomics Mac app, if you have it installed. Without the Mac app, nothing happens. It lets the web usage show up in your menu bar and widgets.
 
 **Q: Does it see my chats or prompts?** (`id="ext-chats"`)
-> The extension reads usage numbers, not conversations. It doesn't store your prompts or chats. On ChatGPT it counts a message when you send one and notes which model it used. It does not keep what you wrote. Details are on the <a href="/privacy#browser-extension">privacy page</a>.
+> The extension reads usage numbers, not conversations. It doesn't store your prompts or chats. On ChatGPT it asks ChatGPT for your usage numbers first. When exact numbers aren't available, it estimates by counting your messages: it notes when you send one and which model it used. It does not keep what you wrote. Details are on the <a href="/privacy#browser-extension">privacy page</a>.
 
 **Q: Is any of my data sent to Tokenomics?** (`id="ext-data"`)
 > No. There's no analytics or telemetry in the extension. It talks only to the AI sites you use, plus the Mac app on your own computer if you have it. The privacy page lists exactly what it connects to.
