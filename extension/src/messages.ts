@@ -6,6 +6,7 @@
 import type { ChatGPTPlan } from './chatgpt';
 import type { ProviderUsageSnapshot } from './snapshot';
 import type { SunoBilling } from './suno';
+import type { KeyStoreFailure } from './secrets';
 
 export type ExtensionMessage =
   | { kind: 'REFRESH_REQUESTED' }
@@ -41,5 +42,5 @@ export type ExtensionResponse =
   | { kind: 'REFRESH_BACKOFF'; until: number }
   | { kind: 'API_KEY_RESULT'; ok: true }
   | { kind: 'API_KEY_RESULT'; ok: false; error: string }
-  | { kind: 'API_KEY_STATUS'; saved: boolean; removed: boolean }
+  | { kind: 'API_KEY_STATUS'; saved: boolean; removed: KeyStoreFailure | null }
   | { kind: 'ACK' };

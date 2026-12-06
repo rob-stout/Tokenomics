@@ -15,6 +15,7 @@ import {
   migrateStoredSecrets,
   removedFlagKey,
   type KeyStore,
+  type KeyStoreFailure,
   type StorageAreaLike,
 } from './secrets';
 
@@ -175,13 +176,16 @@ export async function clearSecrets(): Promise<void> {
   await keyStore.remove().catch((err) => console.warn('[tokenomics] could not delete the key store', err));
 }
 
-/** Service-worker start: moves secrets stored in plaintext by older versions. */
-export async function migrateSecrets(): Promise<void> {
+/**
+ * Service-worker start: moves secrets stored in plaintext by older versions.
+ * `safariBuild` picks the removed-key wording (see keyStoreFailure).
+ */
+export async function migrateSecrets(safariBuild = false): Promise<void> {
   await migrateStoredSecrets(browser.storage.local, keyStore, {
     capturedTokens: [KEYS.elevenLabsFirebaseToken, KEYS.leonardoIdToken, KEYS.leonardoUserSub],
     apiKeys: [KEYS.elevenLabsApiKey, KEYS.leonardoApiKey],
     consentKey: KEYS.consent,
-  });
+  }, safariBuild);
 }
 
 export async function getSelectedTab(): Promise<ProviderId | null> {
@@ -612,11 +616,12 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
   await browser.storage.local.remove(removedFlagKey(API_KEY_STORAGE[provider]));
 }
 
-/** True when the migration deleted this provider's old key because it couldn't be encrypted. */
-export async function getApiKeyRemoved(provider: ApiKeyProvider): Promise<boolean> {
+/** Why the migration deleted this provider's old key, or null if it didn't. */
+export async function getApiKeyRemoved(provider: ApiKeyProvider): Promise<KeyStoreFailure | null> {
   const flag = removedFlagKey(API_KEY_STORAGE[provider]);
   const result = await browser.storage.local.get(flag);
-  return result[flag] === true;
+  const raw = result[flag];
+  return raw === 'safari-update' || raw === 'storage-error' ? raw : null;
 }
 
 /** Removes the key and the data read with it; the capture fallback takes over. */

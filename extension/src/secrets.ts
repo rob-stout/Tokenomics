@@ -176,6 +176,20 @@ export function removedFlagKey(apiKeyStorageKey: string): string {
 }
 
 /**
+ * Why a key couldn't be stored, so the copy only promises an update where one
+ * fixes it. 'safari-update': the Safari build hit the known failure (the
+ * worker can't store a CryptoKey, DataCloneError, WebKit bug 183167, fixed in
+ * Safari 18, which every supported macOS can install). Anything else is a
+ * storage error that an update isn't known to fix.
+ */
+export type KeyStoreFailure = 'safari-update' | 'storage-error';
+
+export function keyStoreFailure(err: unknown, safariBuild: boolean): KeyStoreFailure {
+  const name = (err as { name?: unknown } | null | undefined)?.name;
+  return safariBuild && name === 'DataCloneError' ? 'safari-update' : 'storage-error';
+}
+
+/**
  * One-time move for installs that stored secrets in plaintext (before 1.1.5).
  * Captured tokens are deleted from disk (they expire within the hour; the next
  * site visit captures a fresh one into session storage). Plaintext API keys are
@@ -184,7 +198,8 @@ export function removedFlagKey(apiKeyStorageKey: string): string {
  *
  * If a key can't be encrypted (Safari 17's worker can't store a CryptoKey,
  * WebKit bug 183167), it is deleted rather than left in plaintext, which the
- * consent text promises never to do; the flag tells the user to paste it again.
+ * consent text promises never to do; the flag records why (see keyStoreFailure)
+ * so the options page can tell the user what to do.
  *
  * Encrypting takes a while (the first time it creates the key), and the user
  * may revoke, remove or replace the key meanwhile, so each write first checks
@@ -194,6 +209,7 @@ export async function migrateStoredSecrets(
   local: StorageAreaLike,
   store: KeyStore,
   keys: { capturedTokens: string[]; apiKeys: string[]; consentKey: string },
+  safariBuild = false,
 ): Promise<void> {
   const found = await local.get([...keys.capturedTokens, ...keys.apiKeys]);
   const staleTokens = keys.capturedTokens.filter((k) => k in found);
@@ -206,10 +222,12 @@ export async function migrateStoredSecrets(
       continue;
     }
     let encrypted: EncryptedSecret | null = null;
+    let failure: KeyStoreFailure = 'storage-error';
     try {
       encrypted = await encryptSecret(raw, store);
     } catch (err) {
       console.warn('[tokenomics] could not encrypt a stored API key; deleting it', err);
+      failure = keyStoreFailure(err, safariBuild);
     }
     const now = await local.get([k, keys.consentKey]);
     if (now[keys.consentKey] === undefined) {
@@ -223,7 +241,7 @@ export async function migrateStoredSecrets(
       await local.set({ [k]: encrypted });
     } else {
       // Flag first: if the worker stops in between, the next run deletes again.
-      await local.set({ [removedFlagKey(k)]: true });
+      await local.set({ [removedFlagKey(k)]: failure });
       await local.remove(k);
     }
   }

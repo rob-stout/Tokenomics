@@ -100,6 +100,7 @@ import {
   clearSecrets,
   migrateSecrets,
 } from './storage';
+import { keyStoreFailure } from './secrets';
 import { isConsentGranted } from './consent-state';
 import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
@@ -153,9 +154,14 @@ registerRefreshWebProvidersHandler(async () => {
 
 void sendBridgeBatch('ping').catch(() => undefined);
 
+// Only the Safari bundle carries MAIN-world scripts (see below), so this marks
+// the Safari build without sniffing the user agent. It picks the wording when a
+// key can't be stored (see keyStoreFailure in secrets.ts).
+const SAFARI_BUILD = __SAFARI_MAIN_WORLD_SCRIPTS__ !== null;
+
 // Every worker start: older versions kept tokens and API keys in plaintext on
 // disk. Idempotent; a failure leaves things for the next start.
-void migrateSecrets().catch((err) => console.warn('[tokenomics] could not migrate stored secrets', err));
+void migrateSecrets(SAFARI_BUILD).catch((err) => console.warn('[tokenomics] could not migrate stored secrets', err));
 
 // The Safari build's MAIN-world scripts (see main-world-scripts.ts). build.mjs
 // sets this only for Safari; it is null for Chrome and Edge, so esbuild drops
@@ -784,12 +790,11 @@ async function saveApiKey(provider: ApiKeyProvider, rawKey: string): Promise<Ext
   } catch (err) {
     // Nothing was stored: never fall back to saving the key unencrypted.
     console.warn('[tokenomics] could not store the API key encrypted', err);
-    return {
-      kind: 'API_KEY_RESULT',
-      ok: false,
-      error:
-        'Your key wasn’t saved. This version of your browser can’t store it securely. Browsers add new security features all the time, so updating to the latest version keeps your information safe. After you update, paste your key again.',
-    };
+    const error =
+      keyStoreFailure(err, SAFARI_BUILD) === 'safari-update'
+        ? 'Your key wasn’t saved. This version of Safari can’t store it securely, and a newer version of Safari fixes that. Browsers add security features all the time, so staying up to date keeps your information safe. Update Safari in System Settings › General › Software Update, then paste your key again.'
+        : 'Your key wasn’t saved because your browser couldn’t store it securely. Try again. If it keeps happening, restart your browser.';
+    return { kind: 'API_KEY_RESULT', ok: false, error };
   }
   // Clear stale state from the old credential source, then poll with the key.
   if (provider === 'elevenlabs') {

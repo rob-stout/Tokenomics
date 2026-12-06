@@ -6,6 +6,7 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  keyStoreFailure,
   removedFlagKey,
   type KeyStore,
 } from './secrets';
@@ -150,7 +151,8 @@ test('migration: if the key cannot be stored, the plaintext key is deleted and f
     removedFlagKey('elevenLabsApiKey'),
     removedFlagKey('leonardoApiKey'),
   ]);
-  assert.deepEqual(after, { elevenLabsApiKeyRemoved: true, leonardoApiKeyRemoved: true });
+  // Not the Safari build: a storage error, with no promise that an update helps.
+  assert.deepEqual(after, { elevenLabsApiKeyRemoved: 'storage-error', leonardoApiKeyRemoved: 'storage-error' });
 });
 
 test('migration: nothing to migrate creates no key', async () => {
@@ -215,4 +217,24 @@ test('migration race: a key that cannot be encrypted is not deleted if the user 
   };
   await migrateStoredSecrets(local, store, MIGRATE_KEYS);
   assert.deepEqual(await local.get(['elevenLabsApiKey', removedFlagKey('elevenLabsApiKey')]), { elevenLabsApiKey: 'replaced' });
+});
+
+test('key store failure: only the Safari build with DataCloneError is told to update', () => {
+  const dataClone = new DOMException('Cannot store CryptoKey', 'DataCloneError');
+  assert.equal(keyStoreFailure(dataClone, true), 'safari-update');
+  // Chrome / Edge: same error name, but no known browser update fixes it.
+  assert.equal(keyStoreFailure(dataClone, false), 'storage-error');
+  // Safari, some other failure (quota, IndexedDB unavailable).
+  assert.equal(keyStoreFailure(new DOMException('full', 'QuotaExceededError'), true), 'storage-error');
+  assert.equal(keyStoreFailure(new Error('DataCloneError'), true), 'storage-error');
+  assert.equal(keyStoreFailure(undefined, true), 'storage-error');
+});
+
+test('migration: on the Safari build the removed-key flag records that an update fixes it', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+  await migrateStoredSecrets(local, fakeKeyStore({ failSave: true }), MIGRATE_KEYS, true);
+  assert.deepEqual(await local.get(['elevenLabsApiKey', removedFlagKey('elevenLabsApiKey')]), {
+    elevenLabsApiKeyRemoved: 'safari-update',
+  });
 });

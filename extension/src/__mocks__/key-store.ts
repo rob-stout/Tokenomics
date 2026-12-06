@@ -9,7 +9,8 @@ export function fakeKeyStore(options: { failSave?: boolean } = {}): KeyStore & {
       return store.key;
     },
     async save(key: CryptoKey) {
-      if (options.failSave) throw new Error('DataCloneError');
+      // What IndexedDB throws for a CryptoKey from Safari 17's worker.
+      if (options.failSave) throw new DOMException('Cannot store CryptoKey', 'DataCloneError');
       store.saves += 1;
       store.key = key;
     },

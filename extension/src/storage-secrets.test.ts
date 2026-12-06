@@ -157,16 +157,16 @@ test('storage: an unmigrated plaintext key is still usable until the migration r
 test('storage: a plaintext key that cannot be encrypted is deleted and flagged until a key is saved', async () => {
   const store = setup({ failSave: true });
   mockLocal.data['elevenLabsApiKey'] = KEY;
-  await migrateSecrets();
+  await migrateSecrets(true);
   assert.ok(!JSON.stringify(mockLocal.data).includes(KEY));
   assert.equal(await getApiKey('elevenlabs'), null);
-  assert.equal(await getApiKeyRemoved('elevenlabs'), true);
-  assert.equal(await getApiKeyRemoved('leonardo'), false);
+  assert.equal(await getApiKeyRemoved('elevenlabs'), 'safari-update');
+  assert.equal(await getApiKeyRemoved('leonardo'), null);
 
   // The browser was updated: saving works and the notice goes.
   setKeyStoreForTests(fakeKeyStore());
   await setApiKey('elevenlabs', KEY);
-  assert.equal(await getApiKeyRemoved('elevenlabs'), false);
+  assert.equal(await getApiKeyRemoved('elevenlabs'), null);
   assert.equal(store.saves, 0);
 });
 
@@ -174,9 +174,9 @@ test('storage: "Stop reading and delete my data" clears the removed-key notice',
   setup({ failSave: true });
   mockLocal.data['leonardoApiKey'] = 'leo_key';
   await migrateSecrets();
-  assert.equal(await getApiKeyRemoved('leonardo'), true);
+  assert.equal(await getApiKeyRemoved('leonardo'), 'storage-error');
   await revokeConsentAndClear();
-  assert.equal(await getApiKeyRemoved('leonardo'), false);
+  assert.equal(await getApiKeyRemoved('leonardo'), null);
 });
 
 test('storage: a revoke while a key is being saved leaves no ciphertext and no orphan key', async () => {
