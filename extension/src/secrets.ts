@@ -105,12 +105,18 @@ export function indexedDbKeyStore(): KeyStore {
     remove() {
       return new Promise<void>((resolve, reject) => {
         const req = indexedDB.deleteDatabase(DB_NAME);
+        let blocked = false;
         req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
+        // After onblocked nobody is waiting on the promise, so only a log is left.
+        req.onerror = () =>
+          blocked ? console.warn('[tokenomics] deleting the key store failed', req.error) : reject(req.error);
         // Another context still has it open. The delete stays queued and runs
         // when that connection closes (ours close after each use), and any
         // later open waits behind it, so there is nothing to wait for.
-        req.onblocked = () => resolve();
+        req.onblocked = () => {
+          blocked = true;
+          resolve();
+        };
       });
     },
   };
