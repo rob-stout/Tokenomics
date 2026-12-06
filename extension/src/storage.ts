@@ -180,6 +180,7 @@ export async function migrateSecrets(): Promise<void> {
   await migrateStoredSecrets(browser.storage.local, keyStore, {
     capturedTokens: [KEYS.elevenLabsFirebaseToken, KEYS.leonardoIdToken, KEYS.leonardoUserSub],
     apiKeys: [KEYS.elevenLabsApiKey, KEYS.leonardoApiKey],
+    consentKey: KEYS.consent,
   });
 }
 
@@ -600,6 +601,12 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
   // Checked before encrypting too: the first encryption creates the key store.
   if (!(await hasConsent())) return;
   const encrypted = await encryptSecret(key, keyStore);
+  if (!(await hasConsent())) {
+    // Revoked while encrypting: the revoke may have deleted the key store
+    // before encryptSecret created it, which would leave an orphan key.
+    await keyStore.remove().catch(() => undefined);
+    return;
+  }
   await setProviderData({ [API_KEY_STORAGE[provider]]: encrypted });
   await sessionArea().remove(CAPTURED_TOKEN_STORAGE[provider]);
   await browser.storage.local.remove(removedFlagKey(API_KEY_STORAGE[provider]));

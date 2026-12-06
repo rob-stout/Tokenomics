@@ -15,7 +15,10 @@ const KEY = 'sk_live_1234567890abcdef';
 const MIGRATE_KEYS = {
   capturedTokens: ['elevenLabsFirebaseToken', 'leonardoIdToken', 'leonardoUserSub'],
   apiKeys: ['elevenLabsApiKey', 'leonardoApiKey'],
+  consentKey: 'consent',
 };
+// Any stored consent record, even an older version: the migration runs during the re-ask.
+const CONSENT = { version: 2, grantedAt: 1 };
 
 test('secrets: an API key round-trips through encryption', async () => {
   const store = fakeKeyStore();
@@ -77,6 +80,7 @@ test('migration: drops captured tokens from disk and encrypts plaintext keys in 
   const local = memoryArea();
   const store = fakeKeyStore();
   await local.set({
+    consent: CONSENT,
     elevenLabsFirebaseToken: 'firebase-token',
     leonardoIdToken: 'id-token',
     leonardoUserSub: 'sub',
@@ -100,7 +104,7 @@ test('migration: drops captured tokens from disk and encrypts plaintext keys in 
 test('migration: running again changes nothing (idempotent)', async () => {
   const local = memoryArea();
   const store = fakeKeyStore();
-  await local.set({ elevenLabsApiKey: KEY });
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
   await migrateStoredSecrets(local, store, MIGRATE_KEYS);
   const first = (await local.get('elevenLabsApiKey'))['elevenLabsApiKey'];
   await migrateStoredSecrets(local, store, MIGRATE_KEYS);
@@ -113,7 +117,7 @@ test('migration: running again changes nothing (idempotent)', async () => {
 test('migration: interrupted after one key, the next run finishes with the same CryptoKey', async () => {
   const local = memoryArea();
   const store = fakeKeyStore();
-  await local.set({ elevenLabsApiKey: KEY, leonardoApiKey: 'leo_key' });
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY, leonardoApiKey: 'leo_key' });
   // Simulate the worker dying after the second write began: the first key is
   // encrypted, the second is still plaintext.
   const realSet = local.set;
@@ -137,7 +141,7 @@ test('migration: interrupted after one key, the next run finishes with the same 
 
 test('migration: if the key cannot be stored, the plaintext key is deleted and flagged, never kept', async () => {
   const local = memoryArea();
-  await local.set({ elevenLabsApiKey: KEY, leonardoApiKey: 'leo_key', elevenLabsFirebaseToken: 't' });
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY, leonardoApiKey: 'leo_key', elevenLabsFirebaseToken: 't' });
   await migrateStoredSecrets(local, fakeKeyStore({ failSave: true }), MIGRATE_KEYS);
   const after = await local.get([
     'elevenLabsApiKey',
@@ -154,4 +158,61 @@ test('migration: nothing to migrate creates no key', async () => {
   const store = fakeKeyStore();
   await migrateStoredSecrets(local, store, MIGRATE_KEYS);
   assert.equal(store.saves, 0);
+});
+
+/** A key store that runs `during` while the migration is encrypting (before the key is saved). */
+function storeWithInterruption(during: () => Promise<void>) {
+  const store = fakeKeyStore();
+  const realLoad = store.load;
+  let fired = false;
+  store.load = async () => {
+    if (!fired) {
+      fired = true;
+      await during();
+    }
+    return realLoad();
+  };
+  return store;
+}
+
+test('migration race: a revoke during encryption leaves no ciphertext and no key', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+  // "Stop reading and delete my data": storage cleared, key store removed (before the key exists).
+  const store = storeWithInterruption(async () => {
+    await local.clear();
+    await store.remove();
+  });
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.deepEqual(await local.get(['elevenLabsApiKey', 'consent']), {});
+  assert.equal(store.key, null);
+});
+
+test('migration race: a key removed during encryption stays removed', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+  const store = storeWithInterruption(() => local.remove('elevenLabsApiKey'));
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.deepEqual(await local.get('elevenLabsApiKey'), {});
+});
+
+test('migration race: a key saved during encryption is not overwritten by the old one', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+  const fresh = { v: 1, iv: 'aXY=', data: 'bmV3' };
+  const store = storeWithInterruption(() => local.set({ elevenLabsApiKey: fresh }));
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.deepEqual((await local.get('elevenLabsApiKey'))['elevenLabsApiKey'], fresh);
+});
+
+test('migration race: a key that cannot be encrypted is not deleted if the user replaced it meanwhile', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+  const store = fakeKeyStore({ failSave: true });
+  store.load = async () => {
+    await local.set({ elevenLabsApiKey: 'replaced' });
+    return null;
+  };
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.deepEqual(await local.get(['elevenLabsApiKey', removedFlagKey('elevenLabsApiKey')]), { elevenLabsApiKey: 'replaced' });
 });

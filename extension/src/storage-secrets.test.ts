@@ -178,3 +178,28 @@ test('storage: "Stop reading and delete my data" clears the removed-key notice',
   await revokeConsentAndClear();
   assert.equal(await getApiKeyRemoved('leonardo'), false);
 });
+
+test('storage: a revoke while a key is being saved leaves no ciphertext and no orphan key', async () => {
+  const store = setup();
+  const realLoad = store.load;
+  store.load = async () => {
+    await revokeConsentAndClear();
+    return realLoad();
+  };
+  await setApiKey('elevenlabs', KEY);
+  assert.deepEqual(mockLocal.data, {});
+  assert.equal(store.key, null);
+});
+
+test('storage: a revoke while the migration encrypts leaves no ciphertext and no orphan key', async () => {
+  const store = setup();
+  mockLocal.data['leonardoApiKey'] = 'leo_key';
+  const realLoad = store.load;
+  store.load = async () => {
+    await revokeConsentAndClear();
+    return realLoad();
+  };
+  await migrateSecrets();
+  assert.deepEqual(mockLocal.data, {});
+  assert.equal(store.key, null);
+});

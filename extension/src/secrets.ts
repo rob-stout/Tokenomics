@@ -185,11 +185,15 @@ export function removedFlagKey(apiKeyStorageKey: string): string {
  * If a key can't be encrypted (Safari 17's worker can't store a CryptoKey,
  * WebKit bug 183167), it is deleted rather than left in plaintext, which the
  * consent text promises never to do; the flag tells the user to paste it again.
+ *
+ * Encrypting takes a while (the first time it creates the key), and the user
+ * may revoke, remove or replace the key meanwhile, so each write first checks
+ * that the same plaintext and a consent record (any version) are still there.
  */
 export async function migrateStoredSecrets(
   local: StorageAreaLike,
   store: KeyStore,
-  keys: { capturedTokens: string[]; apiKeys: string[] },
+  keys: { capturedTokens: string[]; apiKeys: string[]; consentKey: string },
 ): Promise<void> {
   const found = await local.get([...keys.capturedTokens, ...keys.apiKeys]);
   const staleTokens = keys.capturedTokens.filter((k) => k in found);
@@ -201,16 +205,26 @@ export async function migrateStoredSecrets(
       await local.remove(k);
       continue;
     }
-    let encrypted: EncryptedSecret;
+    let encrypted: EncryptedSecret | null = null;
     try {
       encrypted = await encryptSecret(raw, store);
     } catch (err) {
       console.warn('[tokenomics] could not encrypt a stored API key; deleting it', err);
+    }
+    const now = await local.get([k, keys.consentKey]);
+    if (now[keys.consentKey] === undefined) {
+      // Revoked meanwhile: the revoke may have deleted the key store before
+      // encryptSecret created it, which would leave an orphan key behind.
+      await store.remove().catch(() => undefined);
+      return;
+    }
+    if (now[k] !== raw) continue; // removed or replaced meanwhile
+    if (encrypted) {
+      await local.set({ [k]: encrypted });
+    } else {
       // Flag first: if the worker stops in between, the next run deletes again.
       await local.set({ [removedFlagKey(k)]: true });
       await local.remove(k);
-      continue;
     }
-    await local.set({ [k]: encrypted });
   }
 }
