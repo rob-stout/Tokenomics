@@ -5,7 +5,6 @@ import type { ExtensionMessage, ExtensionResponse } from '../messages';
 import type { ChatGPTPlan } from '../chatgpt';
 import type { ProviderOrderSetting, ProviderVisibilitySetting } from '../bridge-types';
 import {
-  getApiKey,
   getChatGPTPlanAuto,
   getChatGPTPlanOverride,
   getGroupByCompany,
@@ -379,15 +378,18 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<KeyStatus>(null);
 
-  useEffect(() => {
-    void getApiKey(provider).then((key) => {
-      setHasKey(key !== null);
-      if (key !== null) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
-    });
-  }, [provider]);
-
   const send = (message: ExtensionMessage): Promise<ExtensionResponse | undefined> =>
     browser.runtime.sendMessage(message) as Promise<ExtensionResponse | undefined>;
+
+  useEffect(() => {
+    void send({ kind: 'API_KEY_STATUS', provider })
+      .catch(() => undefined)
+      .then((res) => {
+        const saved = res?.kind === 'API_KEY_STATUS' && res.saved;
+        setHasKey(saved);
+        if (saved) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
+      });
+  }, [provider]);
 
   const handleSave = async () => {
     setStatus({ tone: 'busy', text: 'Checking key…' });

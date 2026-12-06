@@ -1,0 +1,152 @@
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import {
+  decryptSecret,
+  encryptSecret,
+  isEncryptedSecret,
+  memoryArea,
+  migrateStoredSecrets,
+  type KeyStore,
+} from './secrets';
+import { fakeKeyStore } from './__mocks__/key-store';
+
+const KEY = 'sk_live_1234567890abcdef';
+const MIGRATE_KEYS = {
+  capturedTokens: ['elevenLabsFirebaseToken', 'leonardoIdToken', 'leonardoUserSub'],
+  apiKeys: ['elevenLabsApiKey', 'leonardoApiKey'],
+};
+
+test('secrets: an API key round-trips through encryption', async () => {
+  const store = fakeKeyStore();
+  const enc = await encryptSecret(KEY, store);
+  assert.ok(isEncryptedSecret(enc));
+  assert.equal(await decryptSecret(enc, store), KEY);
+});
+
+test('secrets: the stored record does not contain the key, and the CryptoKey is non-extractable', async () => {
+  const store = fakeKeyStore();
+  const enc = await encryptSecret(KEY, store);
+  const serialized = JSON.stringify(enc);
+  assert.ok(!serialized.includes(KEY));
+  assert.ok(!serialized.includes(Buffer.from(KEY).toString('base64')));
+  assert.equal(store.key?.extractable, false);
+  await assert.rejects(crypto.subtle.exportKey('raw', store.key as CryptoKey));
+});
+
+test('secrets: each encryption uses a fresh IV and one key', async () => {
+  const store = fakeKeyStore();
+  const [a, b] = await Promise.all([encryptSecret(KEY, store), encryptSecret(KEY, store)]);
+  assert.notEqual(a.iv, b.iv);
+  assert.notEqual(a.data, b.data);
+  // Concurrent first-time saves must not create two keys (one would orphan the other's ciphertext).
+  assert.equal(store.saves, 1);
+  assert.equal(await decryptSecret(a, store), KEY);
+  assert.equal(await decryptSecret(b, store), KEY);
+});
+
+test('secrets: decryption failures read as "no key" and never throw', async () => {
+  const store = fakeKeyStore();
+  const enc = await encryptSecret(KEY, store);
+
+  // Damaged ciphertext (GCM tag check fails).
+  const flipped = { ...enc, data: Buffer.from(Buffer.from(enc.data, 'base64').map((b, i) => (i === 0 ? b ^ 1 : b))).toString('base64') };
+  assert.equal(await decryptSecret(flipped, store), null);
+  // Not base64 at all.
+  assert.equal(await decryptSecret({ ...enc, iv: '%%%' }, store), null);
+  // Not an encrypted record.
+  assert.equal(await decryptSecret({ hello: 1 }, store), null);
+  assert.equal(await decryptSecret(KEY, store), null);
+  // A different key (IndexedDB cleared and a new key made since).
+  const other = fakeKeyStore();
+  await encryptSecret('x', other);
+  assert.equal(await decryptSecret(enc, other), null);
+  // Key store emptied.
+  await store.remove();
+  assert.equal(await decryptSecret(enc, store), null);
+  // Key store that throws on read.
+  const broken: KeyStore = { load: async () => { throw new Error('idb gone'); }, save: async () => undefined, remove: async () => undefined };
+  assert.equal(await decryptSecret(enc, broken), null);
+});
+
+test('secrets: encryption fails (and returns nothing to store) when the key cannot be saved', async () => {
+  await assert.rejects(encryptSecret(KEY, fakeKeyStore({ failSave: true })));
+});
+
+test('migration: drops captured tokens from disk and encrypts plaintext keys in place', async () => {
+  const local = memoryArea();
+  const store = fakeKeyStore();
+  await local.set({
+    elevenLabsFirebaseToken: 'firebase-token',
+    leonardoIdToken: 'id-token',
+    leonardoUserSub: 'sub',
+    elevenLabsApiKey: KEY,
+    leonardoApiKey: 'leo_key',
+    claudeSnapshot: { pct: 1 },
+  });
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+
+  const after = await local.get(['elevenLabsFirebaseToken', 'leonardoIdToken', 'leonardoUserSub', 'elevenLabsApiKey', 'leonardoApiKey', 'claudeSnapshot']);
+  assert.equal('elevenLabsFirebaseToken' in after, false);
+  assert.equal('leonardoIdToken' in after, false);
+  assert.equal('leonardoUserSub' in after, false);
+  assert.ok(isEncryptedSecret(after['elevenLabsApiKey']));
+  assert.ok(!JSON.stringify(after).includes(KEY));
+  assert.equal(await decryptSecret(after['elevenLabsApiKey'], store), KEY);
+  assert.equal(await decryptSecret(after['leonardoApiKey'], store), 'leo_key');
+  assert.deepEqual(after['claudeSnapshot'], { pct: 1 });
+});
+
+test('migration: running again changes nothing (idempotent)', async () => {
+  const local = memoryArea();
+  const store = fakeKeyStore();
+  await local.set({ elevenLabsApiKey: KEY });
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  const first = (await local.get('elevenLabsApiKey'))['elevenLabsApiKey'];
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  const second = (await local.get('elevenLabsApiKey'))['elevenLabsApiKey'];
+  assert.deepEqual(second, first);
+  assert.equal(store.saves, 1);
+  assert.equal(await decryptSecret(second, store), KEY);
+});
+
+test('migration: interrupted after one key, the next run finishes with the same CryptoKey', async () => {
+  const local = memoryArea();
+  const store = fakeKeyStore();
+  await local.set({ elevenLabsApiKey: KEY, leonardoApiKey: 'leo_key' });
+  // Simulate the worker dying after the second write began: the first key is
+  // encrypted, the second is still plaintext.
+  const realSet = local.set;
+  let writes = 0;
+  local.set = async (items) => {
+    writes += 1;
+    if (writes === 2) throw new Error('worker stopped');
+    return realSet(items);
+  };
+  await assert.rejects(migrateStoredSecrets(local, store, MIGRATE_KEYS));
+  local.set = realSet;
+  const mid = await local.get(['elevenLabsApiKey', 'leonardoApiKey']);
+  assert.ok(isEncryptedSecret(mid['elevenLabsApiKey']));
+  assert.equal(mid['leonardoApiKey'], 'leo_key');
+
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  const done = await local.get(['elevenLabsApiKey', 'leonardoApiKey']);
+  assert.equal(await decryptSecret(done['elevenLabsApiKey'], store), KEY);
+  assert.equal(await decryptSecret(done['leonardoApiKey'], store), 'leo_key');
+});
+
+test('migration: if the key cannot be stored, the plaintext key is left for the next run, not lost', async () => {
+  const local = memoryArea();
+  await local.set({ elevenLabsApiKey: KEY, elevenLabsFirebaseToken: 't' });
+  await assert.rejects(migrateStoredSecrets(local, fakeKeyStore({ failSave: true }), MIGRATE_KEYS));
+  const after = await local.get(['elevenLabsApiKey', 'elevenLabsFirebaseToken']);
+  assert.equal(after['elevenLabsApiKey'], KEY);
+  // Tokens are dropped first, whatever happens to the keys.
+  assert.equal('elevenLabsFirebaseToken' in after, false);
+});
+
+test('migration: nothing to migrate creates no key', async () => {
+  const local = memoryArea();
+  const store = fakeKeyStore();
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.equal(store.saves, 0);
+});

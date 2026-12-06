@@ -6,6 +6,16 @@ import type { AuthState, BackoffState, CachedValue, ProviderUsageSnapshot } from
 import type { RenewalState } from './renewal';
 import type { ExtensionMessage } from './messages';
 import { CONSENT_VERSION, isConsentGranted } from './consent-state';
+import {
+  decryptSecret,
+  encryptSecret,
+  indexedDbKeyStore,
+  isEncryptedSecret,
+  memoryArea,
+  migrateStoredSecrets,
+  type KeyStore,
+  type StorageAreaLike,
+} from './secrets';
 
 const KEYS = {
   selectedTab: 'selectedTab',
@@ -27,7 +37,8 @@ const KEYS = {
   elevenLabsSnapshot: 'elevenLabsSnapshot',
   elevenLabsAuth: 'elevenLabsAuth',
   elevenLabsBackoff: 'elevenLabsBackoff',
-  // ElevenLabs Firebase token (from elevenlabs-grab content script)
+  // ElevenLabs Firebase token (from elevenlabs-grab content script).
+  // Session storage only — see SECRET STORAGE below.
   elevenLabsFirebaseToken: 'elevenLabsFirebaseToken',
   // Grok
   grokSnapshot: 'grokSnapshot',
@@ -49,12 +60,12 @@ const KEYS = {
   leonardoSnapshot: 'leonardoSnapshot',
   leonardoAuth: 'leonardoAuth',
   leonardoBackoff: 'leonardoBackoff',
-  // Leonardo Cognito credentials (from leonardo-grab content script)
+  // Leonardo credentials (from the leonardo content script). Session storage only.
   leonardoIdToken: 'leonardoIdToken',
   leonardoUserSub: 'leonardoUserSub',
   // User-pasted API keys (optional). When set, the matching reader uses the
   // vendor's official endpoint and the captured site token is deleted.
-  // Never read by bridge.ts — keys stay in the browser.
+  // Stored encrypted (EncryptedSecret). Never read by bridge.ts — keys stay in the browser.
   elevenLabsApiKey: 'elevenLabsApiKey',
   leonardoApiKey: 'leonardoApiKey',
   leonardoRenewal: 'leonardoRenewal',
@@ -120,6 +131,55 @@ export async function revokeConsentAndClear(): Promise<void> {
   const notice: ExtensionMessage = { kind: 'REVOKE_CONSENT' };
   await browser.runtime.sendMessage(notice).catch(() => undefined);
   await browser.storage.local.clear();
+  await clearSecrets();
+}
+
+// ── SECRET STORAGE ──────────────────────────────────────────
+//
+// Captured sign-in tokens: memory-only session storage (never on disk, gone
+// when the browser quits). Pasted API keys: encrypted in storage.local, key in
+// IndexedDB. See secrets.ts.
+
+// Read lazily: storage.session exists from Chrome 102 / Safari 16.4, but a
+// browser without it gets an in-memory variable, never disk.
+let fallbackSession: StorageAreaLike | null = null;
+function sessionArea(): StorageAreaLike {
+  const session = (browser.storage as { session?: StorageAreaLike }).session;
+  if (session) return session;
+  fallbackSession ??= memoryArea();
+  return fallbackSession;
+}
+
+let keyStore: KeyStore = indexedDbKeyStore();
+
+/** Tests swap in an in-memory store (node has no IndexedDB). */
+export function setKeyStoreForTests(store: KeyStore): void {
+  keyStore = store;
+}
+
+/** Writes a captured token only while consent stands, like setProviderData. */
+async function setSessionSecret(items: Record<string, unknown>): Promise<void> {
+  if (!(await hasConsent())) return;
+  await sessionArea().set(items);
+}
+
+/**
+ * Deletes the in-memory tokens and the encryption key (the ciphertext goes
+ * with storage.local). Called on revoke from the page that revokes, and by the
+ * service worker when it sees consent go, since only it can reach its own
+ * in-memory fallback.
+ */
+export async function clearSecrets(): Promise<void> {
+  await sessionArea().clear().catch(() => undefined);
+  await keyStore.remove().catch((err) => console.warn('[tokenomics] could not delete the key store', err));
+}
+
+/** Service-worker start: moves secrets stored in plaintext by older versions. */
+export async function migrateSecrets(): Promise<void> {
+  await migrateStoredSecrets(browser.storage.local, keyStore, {
+    capturedTokens: [KEYS.elevenLabsFirebaseToken, KEYS.leonardoIdToken, KEYS.leonardoUserSub],
+    apiKeys: [KEYS.elevenLabsApiKey, KEYS.leonardoApiKey],
+  });
 }
 
 export async function getSelectedTab(): Promise<ProviderId | null> {
@@ -308,18 +368,18 @@ function isChatGPTPlan(value: unknown): value is ChatGPTPlan {
 // ── ElevenLabs Firebase token (from content script) ─────────
 
 export async function getElevenLabsFirebaseToken(): Promise<string | null> {
-  const result = await browser.storage.local.get(KEYS.elevenLabsFirebaseToken);
+  const result = await sessionArea().get(KEYS.elevenLabsFirebaseToken);
   const raw = result[KEYS.elevenLabsFirebaseToken];
   return typeof raw === 'string' && raw.length > 0 ? raw : null;
 }
 
 /** A captured token the API refused: drop it so it isn't re-sent every poll until the next visit. */
 export async function clearElevenLabsFirebaseToken(): Promise<void> {
-  await browser.storage.local.remove(KEYS.elevenLabsFirebaseToken);
+  await sessionArea().remove(KEYS.elevenLabsFirebaseToken);
 }
 
 export async function setElevenLabsFirebaseToken(token: string): Promise<void> {
-  await setProviderData({ [KEYS.elevenLabsFirebaseToken]: token });
+  await setSessionSecret({ [KEYS.elevenLabsFirebaseToken]: token });
 }
 
 // ── Grok snapshot ───────────────────────────────────────────
@@ -470,7 +530,7 @@ export async function setLeonardoAuth(state: AuthState): Promise<void> {
 // ── Leonardo Cognito credentials (from content script) ──────
 
 export async function getLeonardoCredentials(): Promise<{ idToken: string; userSub: string } | null> {
-  const result = await browser.storage.local.get([KEYS.leonardoIdToken, KEYS.leonardoUserSub]);
+  const result = await sessionArea().get([KEYS.leonardoIdToken, KEYS.leonardoUserSub]);
   const idToken = result[KEYS.leonardoIdToken];
   const userSub = result[KEYS.leonardoUserSub];
   if (typeof idToken !== 'string' || typeof userSub !== 'string') return null;
@@ -480,11 +540,11 @@ export async function getLeonardoCredentials(): Promise<{ idToken: string; userS
 
 /** Captured credentials the API refused: drop them so they aren't re-sent every poll. */
 export async function clearLeonardoCredentials(): Promise<void> {
-  await browser.storage.local.remove([KEYS.leonardoIdToken, KEYS.leonardoUserSub]);
+  await sessionArea().remove([KEYS.leonardoIdToken, KEYS.leonardoUserSub]);
 }
 
 export async function setLeonardoCredentials(idToken: string, userSub: string): Promise<void> {
-  await setProviderData({
+  await setSessionSecret({
     [KEYS.leonardoIdToken]: idToken,
     [KEYS.leonardoUserSub]: userSub,
   });
@@ -514,16 +574,31 @@ const READER_STATE_STORAGE: Record<ApiKeyProvider, string[]> = {
   leonardo: [KEYS.leonardoSnapshot, KEYS.leonardoAuth, KEYS.leonardoBackoff],
 };
 
+/**
+ * The decrypted key, or null when none is saved or it can't be decrypted (key
+ * store lost or value damaged) — the options page then asks for a key again.
+ * Background worker only: on Safari before 18 a CryptoKey written by the
+ * worker can't be read back from a page, so pages ask via API_KEY_STATUS.
+ */
 export async function getApiKey(provider: ApiKeyProvider): Promise<string | null> {
   const storageKey = API_KEY_STORAGE[provider];
   const result = await browser.storage.local.get(storageKey);
   const raw = result[storageKey];
-  return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  // A pre-1.1.5 plaintext key not yet migrated: still the user's key, so use it.
+  if (typeof raw === 'string') return raw.length > 0 ? raw : null;
+  if (!isEncryptedSecret(raw)) return null;
+  const key = await decryptSecret(raw, keyStore);
+  if (key === null) console.warn(`[tokenomics] ${provider} API key could not be decrypted; treating it as not set`);
+  return key;
 }
 
+/** Throws (storing nothing) if the key can't be encrypted. */
 export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<void> {
-  await browser.storage.local.set({ [API_KEY_STORAGE[provider]]: key });
-  await browser.storage.local.remove(CAPTURED_TOKEN_STORAGE[provider]);
+  // Checked before encrypting too: the first encryption creates the key store.
+  if (!(await hasConsent())) return;
+  const encrypted = await encryptSecret(key, keyStore);
+  await setProviderData({ [API_KEY_STORAGE[provider]]: encrypted });
+  await sessionArea().remove(CAPTURED_TOKEN_STORAGE[provider]);
 }
 
 /** Removes the key and the data read with it; the capture fallback takes over. */
