@@ -167,12 +167,24 @@ export async function decryptSecret(raw: unknown, store: KeyStore): Promise<stri
 }
 
 /**
+ * Non-secret marker that the migration deleted a plaintext key it couldn't
+ * encrypt, so the options page can say why the key is gone. Cleared when a key
+ * is saved, and with everything else by "Stop reading and delete my data".
+ */
+export function removedFlagKey(apiKeyStorageKey: string): string {
+  return `${apiKeyStorageKey}Removed`;
+}
+
+/**
  * One-time move for installs that stored secrets in plaintext (before 1.1.5).
  * Captured tokens are deleted from disk (they expire within the hour; the next
  * site visit captures a fresh one into session storage). Plaintext API keys are
  * encrypted in place. Safe to run on every start and to interrupt: each key is
- * replaced by its ciphertext in a single write, and a failed encryption leaves
- * the plaintext for the next run rather than losing the user's key.
+ * replaced by its ciphertext in a single write.
+ *
+ * If a key can't be encrypted (Safari 17's worker can't store a CryptoKey,
+ * WebKit bug 183167), it is deleted rather than left in plaintext, which the
+ * consent text promises never to do; the flag tells the user to paste it again.
  */
 export async function migrateStoredSecrets(
   local: StorageAreaLike,
@@ -189,7 +201,16 @@ export async function migrateStoredSecrets(
       await local.remove(k);
       continue;
     }
-    const encrypted = await encryptSecret(raw, store);
+    let encrypted: EncryptedSecret;
+    try {
+      encrypted = await encryptSecret(raw, store);
+    } catch (err) {
+      console.warn('[tokenomics] could not encrypt a stored API key; deleting it', err);
+      // Flag first: if the worker stops in between, the next run deletes again.
+      await local.set({ [removedFlagKey(k)]: true });
+      await local.remove(k);
+      continue;
+    }
     await local.set({ [k]: encrypted });
   }
 }

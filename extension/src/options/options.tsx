@@ -388,6 +388,12 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
         const saved = res?.kind === 'API_KEY_STATUS' && res.saved;
         setHasKey(saved);
         if (saved) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
+        else if (res?.kind === 'API_KEY_STATUS' && res.removed) {
+          setStatus({
+            tone: 'error',
+            text: 'Your saved key was removed because this browser can’t store it securely. Update your browser to save one.',
+          });
+        }
       });
   }, [provider]);
 

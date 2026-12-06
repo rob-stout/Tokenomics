@@ -83,6 +83,7 @@ import {
   setLeonardoSnapshot,
   getLeonardoCredentials,
   getApiKey,
+  getApiKeyRemoved,
   setApiKey,
   removeApiKey,
   type ApiKeyProvider,
@@ -276,7 +277,11 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'API_KEY_STATUS') {
       // Decrypted here, not in the page (see getApiKey): a key that no longer
       // decrypts shows as "not saved", so the user is asked for it again.
-      return { kind: 'API_KEY_STATUS', saved: (await getApiKey(msg.provider)) !== null };
+      return {
+        kind: 'API_KEY_STATUS',
+        saved: (await getApiKey(msg.provider)) !== null,
+        removed: await getApiKeyRemoved(msg.provider),
+      };
     }
     if (msg.kind === 'API_KEY_REMOVE') {
       await removeApiKey(msg.provider);
@@ -779,7 +784,7 @@ async function saveApiKey(provider: ApiKeyProvider, rawKey: string): Promise<Ext
   } catch (err) {
     // Nothing was stored: never fall back to saving the key unencrypted.
     console.warn('[tokenomics] could not store the API key encrypted', err);
-    return { kind: 'API_KEY_RESULT', ok: false, error: 'This browser could not save the key securely, so it was not saved.' };
+    return { kind: 'API_KEY_RESULT', ok: false, error: 'This browser can’t store the key securely, so it wasn’t saved. Update your browser to save one.' };
   }
   // Clear stale state from the old credential source, then poll with the key.
   if (provider === 'elevenlabs') {

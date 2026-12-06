@@ -6,6 +6,7 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  removedFlagKey,
   type KeyStore,
 } from './secrets';
 import { fakeKeyStore } from './__mocks__/key-store';
@@ -134,14 +135,18 @@ test('migration: interrupted after one key, the next run finishes with the same 
   assert.equal(await decryptSecret(done['leonardoApiKey'], store), 'leo_key');
 });
 
-test('migration: if the key cannot be stored, the plaintext key is left for the next run, not lost', async () => {
+test('migration: if the key cannot be stored, the plaintext key is deleted and flagged, never kept', async () => {
   const local = memoryArea();
-  await local.set({ elevenLabsApiKey: KEY, elevenLabsFirebaseToken: 't' });
-  await assert.rejects(migrateStoredSecrets(local, fakeKeyStore({ failSave: true }), MIGRATE_KEYS));
-  const after = await local.get(['elevenLabsApiKey', 'elevenLabsFirebaseToken']);
-  assert.equal(after['elevenLabsApiKey'], KEY);
-  // Tokens are dropped first, whatever happens to the keys.
-  assert.equal('elevenLabsFirebaseToken' in after, false);
+  await local.set({ elevenLabsApiKey: KEY, leonardoApiKey: 'leo_key', elevenLabsFirebaseToken: 't' });
+  await migrateStoredSecrets(local, fakeKeyStore({ failSave: true }), MIGRATE_KEYS);
+  const after = await local.get([
+    'elevenLabsApiKey',
+    'leonardoApiKey',
+    'elevenLabsFirebaseToken',
+    removedFlagKey('elevenLabsApiKey'),
+    removedFlagKey('leonardoApiKey'),
+  ]);
+  assert.deepEqual(after, { elevenLabsApiKeyRemoved: true, leonardoApiKeyRemoved: true });
 });
 
 test('migration: nothing to migrate creates no key', async () => {

@@ -13,6 +13,7 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  removedFlagKey,
   type KeyStore,
   type StorageAreaLike,
 } from './secrets';
@@ -577,8 +578,10 @@ const READER_STATE_STORAGE: Record<ApiKeyProvider, string[]> = {
 /**
  * The decrypted key, or null when none is saved or it can't be decrypted (key
  * store lost or value damaged) — the options page then asks for a key again.
- * Background worker only: on Safari before 18 a CryptoKey written by the
- * worker can't be read back from a page, so pages ask via API_KEY_STATUS.
+ * Background worker only; pages ask via API_KEY_STATUS. On Safari 17 the
+ * worker can't store a CryptoKey in IndexedDB at all (WebKit bug 183167, fixed
+ * in Safari 18), so no key can be saved there and the start-up migration
+ * deletes an old plaintext key instead of keeping it.
  */
 export async function getApiKey(provider: ApiKeyProvider): Promise<string | null> {
   const storageKey = API_KEY_STORAGE[provider];
@@ -599,6 +602,14 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
   const encrypted = await encryptSecret(key, keyStore);
   await setProviderData({ [API_KEY_STORAGE[provider]]: encrypted });
   await sessionArea().remove(CAPTURED_TOKEN_STORAGE[provider]);
+  await browser.storage.local.remove(removedFlagKey(API_KEY_STORAGE[provider]));
+}
+
+/** True when the migration deleted this provider's old key because it couldn't be encrypted. */
+export async function getApiKeyRemoved(provider: ApiKeyProvider): Promise<boolean> {
+  const flag = removedFlagKey(API_KEY_STORAGE[provider]);
+  const result = await browser.storage.local.get(flag);
+  return result[flag] === true;
 }
 
 /** Removes the key and the data read with it; the capture fallback takes over. */

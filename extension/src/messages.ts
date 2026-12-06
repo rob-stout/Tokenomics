@@ -41,5 +41,5 @@ export type ExtensionResponse =
   | { kind: 'REFRESH_BACKOFF'; until: number }
   | { kind: 'API_KEY_RESULT'; ok: true }
   | { kind: 'API_KEY_RESULT'; ok: false; error: string }
-  | { kind: 'API_KEY_STATUS'; saved: boolean }
+  | { kind: 'API_KEY_STATUS'; saved: boolean; removed: boolean }
   | { kind: 'ACK' };
