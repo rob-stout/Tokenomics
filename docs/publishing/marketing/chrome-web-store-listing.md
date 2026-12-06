@@ -78,7 +78,7 @@ The extension works on its own. If you also install the free Tokenomics app for 
 PRIVACY
 • No analytics. No telemetry. No account to create.
 • Tokenomics sends nothing to us. It talks only to the AI sites you use, with the sign-in you already have, and to the Mac app on your own computer if you have it.
-• It saves your settings and usage numbers in your browser's extension storage on your device. An API key you paste in Settings is saved encrypted. For a couple of sites it keeps the access token the site gives your browser in memory only, so it is gone when you quit the browser. It does not store your prompts or conversations.
+• It saves your settings and usage numbers in your browser's extension storage on your device. An API key you paste in Settings is saved encrypted, though someone with full access to your browser profile could still recover it. For a couple of sites it keeps the access token the site gives your browser in memory only, so it is gone when you quit the browser. It does not store your prompts or conversations.
 • You can delete everything by uninstalling the extension.
 Full policy: https://trytokenomics.com/privacy
 
