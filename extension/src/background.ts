@@ -84,6 +84,7 @@ import {
   getLeonardoCredentials,
   getApiKey,
   getApiKeyRemoved,
+  canStoreApiKeyNow,
   setApiKey,
   removeApiKey,
   type ApiKeyProvider,
@@ -283,10 +284,12 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'API_KEY_STATUS') {
       // Decrypted here, not in the page (see getApiKey): a key that no longer
       // decrypts shows as "not saved", so the user is asked for it again.
+      const removed = await getApiKeyRemoved(msg.provider);
       return {
         kind: 'API_KEY_STATUS',
         saved: (await getApiKey(msg.provider)) !== null,
-        removed: await getApiKeyRemoved(msg.provider),
+        removed,
+        canStoreNow: removed === 'safari-update' && (await canStoreApiKeyNow()),
       };
     }
     if (msg.kind === 'API_KEY_REMOVE') {

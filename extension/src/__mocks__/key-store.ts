@@ -1,10 +1,15 @@
 import type { KeyStore } from '../secrets';
 
 /** In-memory key store; `failSave` mimics a browser that can't store a CryptoKey. */
-export function fakeKeyStore(options: { failSave?: boolean } = {}): KeyStore & { key: CryptoKey | null; saves: number } {
+export function fakeKeyStore(options: { failSave?: boolean } = {}): KeyStore & { key: CryptoKey | null; saves: number; probes: number } {
   const store = {
     key: null as CryptoKey | null,
     saves: 0,
+    probes: 0,
+    async probe() {
+      store.probes += 1;
+      return !options.failSave;
+    },
     async load() {
       return store.key;
     },

@@ -42,5 +42,6 @@ export type ExtensionResponse =
   | { kind: 'REFRESH_BACKOFF'; until: number }
   | { kind: 'API_KEY_RESULT'; ok: true }
   | { kind: 'API_KEY_RESULT'; ok: false; error: string }
-  | { kind: 'API_KEY_STATUS'; saved: boolean; removed: KeyStoreFailure | null }
+  /** `canStoreNow`: only probed while a 'safari-update' notice is up (false otherwise). */
+  | { kind: 'API_KEY_STATUS'; saved: boolean; removed: KeyStoreFailure | null; canStoreNow: boolean }
   | { kind: 'ACK' };

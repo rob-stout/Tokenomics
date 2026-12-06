@@ -69,7 +69,7 @@ test('secrets: decryption failures read as "no key" and never throw', async () =
   await store.remove();
   assert.equal(await decryptSecret(enc, store), null);
   // Key store that throws on read.
-  const broken: KeyStore = { load: async () => { throw new Error('idb gone'); }, save: async () => undefined, remove: async () => undefined };
+  const broken: KeyStore = { load: async () => { throw new Error('idb gone'); }, save: async () => undefined, remove: async () => undefined, probe: async () => false };
   assert.equal(await decryptSecret(enc, broken), null);
 });
 

@@ -3,7 +3,7 @@ import { mockLocal, mockSession, resetMockBrowser } from './__mocks__/browser';
 import { after, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { fakeKeyStore } from './__mocks__/key-store';
-import { getApiKeyRemoved, setApiKey, setElevenLabsFirebaseToken, setKeyStoreForTests } from './storage';
+import { canStoreApiKeyNow, getApiKeyRemoved, setApiKey, setElevenLabsFirebaseToken, setKeyStoreForTests } from './storage';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 
 /**
@@ -57,18 +57,21 @@ test('worker: API_KEY_STATUS reports a saved key, no key, and the removed-key no
     kind: 'API_KEY_STATUS',
     saved: false,
     removed: null,
+    canStoreNow: false,
   });
   await setApiKey('elevenlabs', KEY);
   assert.deepEqual(await send({ kind: 'API_KEY_STATUS', provider: 'elevenlabs' }), {
     kind: 'API_KEY_STATUS',
     saved: true,
     removed: null,
+    canStoreNow: false,
   });
   mockLocal.data['leonardoApiKeyRemoved'] = 'storage-error';
   assert.deepEqual(await send({ kind: 'API_KEY_STATUS', provider: 'leonardo' }), {
     kind: 'API_KEY_STATUS',
     saved: false,
     removed: 'storage-error',
+    canStoreNow: false,
   });
 });
 
@@ -106,4 +109,41 @@ test('worker: when consent goes, it clears session tokens and the key store', as
 
   assert.deepEqual(mockSession.data, {});
   assert.equal(store.key, null);
+});
+
+test('worker: with a Safari-update notice, API_KEY_STATUS probes whether Safari can store the key now', async () => {
+  resetMockBrowser();
+  await loadWorker();
+  mockLocal.data['elevenLabsApiKeyRemoved'] = 'safari-update';
+
+  // Not updated yet: the key store still fails.
+  const old = fakeKeyStore({ failSave: true });
+  setKeyStoreForTests(old);
+  const before = await send({ kind: 'API_KEY_STATUS', provider: 'elevenlabs' });
+  assert.equal(before?.kind === 'API_KEY_STATUS' && before.canStoreNow, false);
+  assert.equal(old.probes, 1);
+
+  // Updated: the probe succeeds and leaves no key behind.
+  const updated = fakeKeyStore();
+  setKeyStoreForTests(updated);
+  const after = await send({ kind: 'API_KEY_STATUS', provider: 'elevenlabs' });
+  assert.equal(after?.kind === 'API_KEY_STATUS' && after.canStoreNow, true);
+  assert.equal(updated.probes, 1);
+  assert.equal(updated.key, null);
+  assert.equal(updated.saves, 0);
+});
+
+test('worker: no probe without a Safari-update notice, and none without consent', async () => {
+  resetMockBrowser();
+  await loadWorker();
+  const store = fakeKeyStore();
+  setKeyStoreForTests(store);
+  mockLocal.data['leonardoApiKeyRemoved'] = 'storage-error';
+  await send({ kind: 'API_KEY_STATUS', provider: 'leonardo' });
+  assert.equal(store.probes, 0);
+
+  resetMockBrowser({ consent: false });
+  mockLocal.data['leonardoApiKeyRemoved'] = 'safari-update';
+  assert.equal(await canStoreApiKeyNow(), false);
+  assert.equal(store.probes, 0);
 });

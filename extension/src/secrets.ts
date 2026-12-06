@@ -24,6 +24,8 @@ export interface KeyStore {
   load(): Promise<CryptoKey | null>;
   save(key: CryptoKey): Promise<void>;
   remove(): Promise<void>;
+  /** Whether a CryptoKey can be stored right now. Leaves nothing behind; never throws. */
+  probe(): Promise<boolean>;
 }
 
 /** What an encrypted API key looks like in `storage.local`. */
@@ -62,6 +64,7 @@ export function memoryArea(): StorageAreaLike {
 const DB_NAME = 'tokenomics-secrets';
 const DB_STORE = 'keys';
 const DB_KEY = 'apiKeyEncryption';
+const DB_PROBE = 'probe';
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -99,6 +102,21 @@ export function indexedDbKeyStore(): KeyStore {
     },
     async save(key) {
       await withStore('readwrite', (s) => s.put(key, DB_KEY));
+    },
+    // The same put that fails on Safari 17 (DataCloneError), under a scratch id
+    // and deleted in the same transaction, so nothing is ever committed. Only
+    // called once a failed save has already opened (and so created) the database.
+    async probe() {
+      try {
+        const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+        await withStore('readwrite', (s) => {
+          s.put(key, DB_PROBE);
+          return s.delete(DB_PROBE);
+        });
+        return true;
+      } catch {
+        return false;
+      }
     },
     // Deletes the whole database: opening it to delete the entry would create
     // an empty one on a profile that never had a key.

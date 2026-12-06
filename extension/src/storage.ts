@@ -616,6 +616,16 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
   await browser.storage.local.remove(removedFlagKey(API_KEY_STORAGE[provider]));
 }
 
+/**
+ * Whether the key store works now, e.g. after a Safari update, so the removed-
+ * key notice can say whether updating is still needed. Consent-gated: it
+ * touches IndexedDB. Uses a throwaway key, never the real one.
+ */
+export async function canStoreApiKeyNow(): Promise<boolean> {
+  if (!(await hasConsent())) return false;
+  return keyStore.probe().catch(() => false);
+}
+
 /** Why the migration deleted this provider's old key, or null if it didn't. */
 export async function getApiKeyRemoved(provider: ApiKeyProvider): Promise<KeyStoreFailure | null> {
   const flag = removedFlagKey(API_KEY_STORAGE[provider]);
