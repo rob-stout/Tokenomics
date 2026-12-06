@@ -221,9 +221,16 @@ export async function migrateStoredSecrets(
   keys: { capturedTokens: string[]; apiKeys: string[]; consentKey: string },
   safariBuild = false,
 ): Promise<void> {
-  const found = await local.get([...keys.capturedTokens, ...keys.apiKeys]);
+  const found = await local.get([...keys.capturedTokens, ...keys.apiKeys, keys.consentKey]);
   const staleTokens = keys.capturedTokens.filter((k) => k in found);
   if (staleTokens.length > 0) await local.remove(staleTokens);
+  if (found[keys.consentKey] === undefined) {
+    // No consent record (1.1.x saved keys without checking it): nothing may be
+    // kept, and encrypting would create a key store before consent.
+    const plain = keys.apiKeys.filter((k) => typeof found[k] === 'string');
+    if (plain.length > 0) await local.remove(plain);
+    return;
+  }
   for (const k of keys.apiKeys) {
     const raw = found[k];
     if (typeof raw !== 'string') continue;

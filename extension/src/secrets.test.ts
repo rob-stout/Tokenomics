@@ -238,3 +238,13 @@ test('migration: on the Safari build the removed-key flag records that an update
     elevenLabsApiKeyRemoved: 'safari-update',
   });
 });
+
+test('migration: with no consent record, a plaintext key is deleted without creating a key store', async () => {
+  const local = memoryArea();
+  const store = fakeKeyStore();
+  await local.set({ elevenLabsApiKey: KEY, leonardoApiKey: { v: 1, iv: 'aXY=', data: 'eA==' } });
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.deepEqual(await local.get(['elevenLabsApiKey', removedFlagKey('elevenLabsApiKey')]), {});
+  assert.equal(store.saves, 0);
+  assert.equal(store.key, null);
+});
