@@ -254,12 +254,19 @@ export async function migrateStoredSecrets(
       return;
     }
     if (now[k] !== raw) continue; // removed or replaced meanwhile
+    const written = encrypted ? k : removedFlagKey(k);
     if (encrypted) {
       await local.set({ [k]: encrypted });
     } else {
       // Flag first: if the worker stops in between, the next run deletes again.
       await local.set({ [removedFlagKey(k)]: failure });
       await local.remove(k);
+    }
+    // A revoke can still land between the check above and the write: undo it.
+    if ((await local.get(keys.consentKey))[keys.consentKey] === undefined) {
+      await local.remove(written);
+      await store.remove().catch(() => undefined);
+      return;
     }
   }
 }

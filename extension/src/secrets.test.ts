@@ -248,3 +248,35 @@ test('migration: with no consent record, a plaintext key is deleted without crea
   assert.equal(store.saves, 0);
   assert.equal(store.key, null);
 });
+
+/** Makes a revoke (storage cleared, key store removed) land just before the next write of `key`. */
+function revokeBeforeWriteOf(local: ReturnType<typeof memoryArea>, key: string, store: { remove(): Promise<void> }) {
+  const realSet = local.set;
+  local.set = async (items) => {
+    if (key in items) {
+      local.set = realSet;
+      await local.clear();
+      await store.remove();
+    }
+    await realSet(items);
+  };
+}
+
+test('migration race: ciphertext written just after a revoke is removed again', async () => {
+  const local = memoryArea();
+  const store = fakeKeyStore();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+  revokeBeforeWriteOf(local, 'elevenLabsApiKey', store);
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.deepEqual(await local.get(['elevenLabsApiKey', 'consent']), {});
+  assert.equal(store.key, null);
+});
+
+test('migration race: a removed-key flag written just after a revoke is removed again', async () => {
+  const local = memoryArea();
+  const store = fakeKeyStore({ failSave: true });
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+  revokeBeforeWriteOf(local, removedFlagKey('elevenLabsApiKey'), store);
+  await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+  assert.deepEqual(await local.get(['elevenLabsApiKey', removedFlagKey('elevenLabsApiKey'), 'consent']), {});
+});
