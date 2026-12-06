@@ -390,7 +390,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
       .then((res) => {
         if (res?.kind !== 'API_KEY_STATUS') {
           setHasKey(null);
-          setStatus({ tone: 'neutral', text: 'Couldn’t check the saved key. Reopen settings.' });
+          setStatus({ tone: 'neutral', text: 'Sorry, we couldn’t check the saved key. Reopen settings.' });
           return;
         }
         setHasKey(res.saved);
