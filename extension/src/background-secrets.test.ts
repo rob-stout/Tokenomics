@@ -79,7 +79,7 @@ test('worker: a key that verifies but cannot be encrypted is refused and nothing
   // Chrome/Edge build: the storage-error wording, which promises no update.
   assert.equal(
     res?.kind === 'API_KEY_RESULT' && !res.ok && res.error,
-    'Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, restarting your browser usually helps.',
+    'Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser.',
   );
   assert.equal('elevenLabsApiKey' in mockLocal.data, false);
   assert.ok(!JSON.stringify(mockLocal.data).includes(KEY));

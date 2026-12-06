@@ -793,7 +793,7 @@ async function saveApiKey(provider: ApiKeyProvider, rawKey: string): Promise<Ext
     const error =
       keyStoreFailure(err, SAFARI_BUILD) === 'safari-update'
         ? 'To keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again.'
-        : 'Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, restarting your browser usually helps.';
+        : 'Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser.';
     return { kind: 'API_KEY_RESULT', ok: false, error };
   }
   // Clear stale state from the old credential source, then poll with the key.

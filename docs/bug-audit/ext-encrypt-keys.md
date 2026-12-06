@@ -45,8 +45,8 @@ Wording when a key can't be stored (owner's text). The worker decides the case: 
 
 | | Safari update | Storage error |
 |---|---|---|
-| Removed-key notice | Heads up: to keep your API key safe, we removed it. Your version of Safari couldn’t store it securely, but newer versions can. If you haven’t yet, update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, restarting your browser usually helps. |
-| Save failure | To keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, restarting your browser usually helps. |
+| Removed-key notice | Heads up: to keep your API key safe, we removed it. Your version of Safari couldn’t store it securely, but newer versions can. If you haven’t yet, update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser. |
+| Save failure | To keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser. |
 
 ## Limits (not overclaimed in the copy)
 
