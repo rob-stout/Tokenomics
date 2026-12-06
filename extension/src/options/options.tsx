@@ -398,7 +398,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
             tone: 'error',
             text:
               res.removed === 'safari-update'
-                ? 'To keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again.'
+                ? 'Heads up: to keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again.'
                 : 'Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, restarting your browser usually helps.',
           });
         }
