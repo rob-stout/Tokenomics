@@ -366,7 +366,7 @@ interface ApiKeySectionProps {
   hint: string;
 }
 
-type KeyStatus = { tone: 'ok' | 'error' | 'busy' | 'neutral'; text: string } | null;
+type KeyStatus = { tone: 'ok' | 'error' | 'busy' | 'warning'; text: string } | null;
 
 /**
  * Optional API key for a provider. The background worker verifies the key with
@@ -390,7 +390,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
       .then((res) => {
         if (res?.kind !== 'API_KEY_STATUS') {
           setHasKey(null);
-          setStatus({ tone: 'neutral', text: 'Sorry, we couldn’t check the saved key. Reopen settings.' });
+          setStatus({ tone: 'warning', text: 'Sorry, we couldn’t check the saved key. Reopen settings.' });
           return;
         }
         setHasKey(res.saved);
@@ -398,7 +398,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
         else if (res.removed) {
           setNotice(true);
           setStatus({
-            tone: 'error',
+            tone: 'warning',
             text:
               res.removed !== 'safari-update'
                 ? 'Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser.'
