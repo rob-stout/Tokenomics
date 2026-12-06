@@ -376,6 +376,8 @@ type KeyStatus = { tone: 'ok' | 'error' | 'busy' | 'neutral'; text: string } | n
 function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
   // null: the worker didn't answer, so whether a key is saved is unknown.
   const [hasKey, setHasKey] = useState<boolean | null>(false);
+  // A removed-key notice is up; Remove then dismisses it.
+  const [notice, setNotice] = useState(false);
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<KeyStatus>(null);
 
@@ -394,6 +396,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
         setHasKey(res.saved);
         if (res.saved) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
         else if (res.removed) {
+          setNotice(true);
           setStatus({
             tone: 'error',
             text:
@@ -411,6 +414,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
       const res = await send({ kind: 'API_KEY_SAVE', provider, key: draft });
       if (res?.kind === 'API_KEY_RESULT' && res.ok) {
         setHasKey(true);
+        setNotice(false);
         setDraft('');
         setStatus({ tone: 'ok', text: 'Connected.' });
       } else if (res?.kind === 'API_KEY_RESULT') {
@@ -435,6 +439,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
       return;
     }
     setHasKey(false);
+    setNotice(false);
     setStatus({ tone: 'ok', text: 'Key removed. Tokenomics will use your signed-in session again.' });
   };
 
@@ -467,7 +472,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
         >
           Save
         </button>
-        {hasKey !== false ? (
+        {hasKey !== false || notice ? (
           <button type="button" class="options-section__danger" onClick={() => void handleRemove()}>
             Remove
           </button>

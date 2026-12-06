@@ -624,10 +624,14 @@ export async function getApiKeyRemoved(provider: ApiKeyProvider): Promise<KeySto
   return raw === 'safari-update' || raw === 'storage-error' ? raw : null;
 }
 
-/** Removes the key and the data read with it; the capture fallback takes over. */
+/**
+ * Removes the key and the data read with it; the capture fallback takes over.
+ * Also dismisses the removed-key notice, which otherwise stays until a save.
+ */
 export async function removeApiKey(provider: ApiKeyProvider): Promise<void> {
   await browser.storage.local.remove([
     API_KEY_STORAGE[provider],
+    removedFlagKey(API_KEY_STORAGE[provider]),
     ...READER_STATE_STORAGE[provider],
   ]);
 }

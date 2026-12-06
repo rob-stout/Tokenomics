@@ -215,3 +215,12 @@ test('storage: under stale v2 consent the migration still encrypts a plaintext k
   mockLocal.data['consent'] = { version: Number.MAX_SAFE_INTEGER, grantedAt: 2 };
   assert.equal(await getApiKey('elevenlabs'), KEY);
 });
+
+test('storage: Remove dismisses the removed-key notice', async () => {
+  setup({ failSave: true });
+  mockLocal.data['elevenLabsApiKey'] = KEY;
+  await migrateSecrets(true);
+  assert.equal(await getApiKeyRemoved('elevenlabs'), 'safari-update');
+  await removeApiKey('elevenlabs');
+  assert.equal(await getApiKeyRemoved('elevenlabs'), null);
+});
