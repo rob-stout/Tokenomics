@@ -100,8 +100,18 @@ export function indexedDbKeyStore(): KeyStore {
     async save(key) {
       await withStore('readwrite', (s) => s.put(key, DB_KEY));
     },
-    async remove() {
-      await withStore('readwrite', (s) => s.delete(DB_KEY));
+    // Deletes the whole database: opening it to delete the entry would create
+    // an empty one on a profile that never had a key.
+    remove() {
+      return new Promise<void>((resolve, reject) => {
+        const req = indexedDB.deleteDatabase(DB_NAME);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+        // Another context still has it open. The delete stays queued and runs
+        // when that connection closes (ours close after each use), and any
+        // later open waits behind it, so there is nothing to wait for.
+        req.onblocked = () => resolve();
+      });
     },
   };
 }
