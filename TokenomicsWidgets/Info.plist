@@ -17,7 +17,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>2.10.6-beta.1</string>
 	<key>CFBundleVersion</key>
-	<string>73</string>
+	<string>74</string>
 	<key>EXAppExtensionAttributes</key>
 	<dict>
 		<key>EXExtensionPointIdentifier</key>
