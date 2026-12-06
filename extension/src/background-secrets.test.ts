@@ -1,6 +1,6 @@
 // Must be imported before anything that imports the polyfill (storage.ts).
 import { mockLocal, mockSession, resetMockBrowser } from './__mocks__/browser';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { fakeKeyStore } from './__mocks__/key-store';
 import { getApiKeyRemoved, setApiKey, setElevenLabsFirebaseToken, setKeyStoreForTests } from './storage';
@@ -38,6 +38,11 @@ async function loadWorker(): Promise<void> {
 async function send(msg: ExtensionMessage): Promise<ExtensionResponse | undefined> {
   return onMessage[0](msg);
 }
+
+const realFetch = g.fetch;
+after(() => {
+  g.fetch = realFetch;
+});
 
 function stubFetch(body: unknown): void {
   g.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
