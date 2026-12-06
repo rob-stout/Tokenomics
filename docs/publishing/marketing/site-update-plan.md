@@ -197,7 +197,7 @@ Also, **each new Q&A needs three edits**: the HTML answer, a line in the "On thi
 > That's the permission the extension uses to hand your usage numbers to the Tokenomics Mac app, if you have it installed. Without the Mac app, nothing happens. It lets the web usage show up in your menu bar and widgets.
 
 **Q: Does it see my chats or prompts?** (`id="ext-chats"`)
-> The extension reads usage numbers, not conversations. It doesn't store your prompts or chats. On ChatGPT it asks ChatGPT for your usage numbers first. When exact numbers aren't available, it estimates by counting your messages: it notes when you send one and which model it used. It does not keep what you wrote. Details are on the <a href="/privacy#browser-extension">privacy page</a>.
+> The extension reads usage numbers, not conversations. It doesn't store your prompts or chats. On ChatGPT it asks ChatGPT for your usage numbers first. It also notes when you send each message and which model it used, to estimate usage when exact numbers aren't available. It does not keep what you wrote. Details are on the <a href="/privacy#browser-extension">privacy page</a>.
 
 **Q: Is any of my data sent to Tokenomics?** (`id="ext-data"`)
 > No. There's no analytics or telemetry in the extension. It talks only to the AI sites you use, plus the Mac app on your own computer if you have it. The privacy page lists exactly what it connects to.
