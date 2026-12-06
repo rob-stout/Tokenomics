@@ -390,22 +390,30 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
       .then((res) => {
         if (res?.kind !== 'API_KEY_STATUS') {
           setHasKey(null);
-          setStatus({ tone: 'warning', text: 'Sorry, we couldn’t check the saved key. Reopen settings.' });
+          setStatus({ tone: 'error', text: 'Sorry, we couldn’t check the saved key. Reopen settings.' });
           return;
         }
         setHasKey(res.saved);
         if (res.saved) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
         else if (res.removed) {
           setNotice(true);
-          setStatus({
-            tone: 'warning',
-            text:
-              res.removed !== 'safari-update'
-                ? 'Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser.'
-                : res.canStoreNow
-                  ? 'Heads up: to keep your API key safe, we removed it, because your older version of Safari couldn’t store it securely. Safari is up to date now, so you can paste your key again.'
-                  : 'Heads up: to keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again.',
-          });
+          // Red tells the user a key is gone; amber only asks them to put it back.
+          setStatus(
+            res.removed !== 'safari-update'
+              ? {
+                  tone: 'error',
+                  text: 'Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser.',
+                }
+              : res.canStoreNow
+                ? {
+                    tone: 'warning',
+                    text: 'Heads up: Safari is up to date now, so please add your key again. This time we’ll save and encrypt it for you.',
+                  }
+                : {
+                    tone: 'error',
+                    text: 'Heads up: to keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again.',
+                  },
+          );
         }
       });
   }, [provider]);

@@ -47,12 +47,14 @@ Wording when a key can't be stored (owner's text). The worker decides the case: 
 
 | Message | Text | Tone |
 |---|---|---|
-| Removed-key notice, Safari, probe fails (not updated) | Heads up: to keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | warning |
-| Removed-key notice, Safari, probe succeeds (updated) | Heads up: to keep your API key safe, we removed it, because your older version of Safari couldn’t store it securely. Safari is up to date now, so you can paste your key again. | warning |
-| Removed-key notice, storage error | Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser. | warning |
+| Removed-key notice, Safari, probe fails (not updated) | Heads up: to keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | error (red) |
+| Removed-key notice, Safari, probe succeeds (updated) | Heads up: Safari is up to date now, so please add your key again. This time we’ll save and encrypt it for you. | warning (amber) |
+| Removed-key notice, storage error | Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser. | error (red) |
 | Save failure, Safari | Heads up: to keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | error (red) |
 | Save failure, storage error | Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser. | error (red) |
-| Worker didn’t answer | Sorry, we couldn’t check the saved key. Reopen settings. | warning |
+| Worker didn’t answer | Sorry, we couldn’t check the saved key. Reopen settings. | error (red) |
+
+Tone rule (owner): telling the user a key was removed, couldn't be saved or couldn't be read is red; asking them to put it back is amber.
 
 Probe: while a `safari-update` notice is up, `API_KEY_STATUS` calls `KeyStore.probe()` (consent-gated, never throws). It generates a throwaway non-extractable AES key and, in one IndexedDB transaction, `put`s it under the scratch id `probe` and deletes it, so nothing is committed and `apiKeyEncryption` is never touched. On Safari 17 the `put` throws `DataCloneError` → false. The database already exists on any profile with this notice (the failed save opened it), so the probe creates nothing new.
 
@@ -93,7 +95,7 @@ Safari (test on Safari 17 if possible, then 18+):
 11. Options page with the worker stopped/unresponsive: "Sorry, we couldn’t check the saved key. Reopen settings." and Remove is visible; pressing Remove then shows an error, not "Key removed".
 12. Safari 17 must throw a DOMException named `DataCloneError` from the key store put; if the name differs, users get the storage-error message instead of the Safari-update one. Check the warning in the worker console when saving a key.
 13. With a removed-key notice showing, Remove dismisses it and it doesn't come back on reopening settings.
-14. Safari 17 with a removed-key notice: the "Update Safari…" variant shows; after updating to Safari 18+, reopening settings shows the "Safari is up to date now" variant, and the `tokenomics-secrets` database holds no `probe` record. Notices are amber in light and dark themes; save failures stay red.
+14. Safari 17 with a removed-key notice: the "Update Safari…" variant shows; after updating to Safari 18+, reopening settings shows the "Heads up: Safari is up to date now…" variant, and the `tokenomics-secrets` database holds no `probe` record. The "Update Safari…" notice is red and the "Safari is up to date now" notice amber, in light and dark themes; save failures and "couldn’t check" stay red.
 
 ## Open decisions
 
