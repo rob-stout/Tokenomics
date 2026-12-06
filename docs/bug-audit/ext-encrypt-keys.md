@@ -14,20 +14,24 @@ Other stored values were checked and are not secrets: usage snapshots, auth stat
 
 - `src/secrets.ts`: polyfill-free encrypt/decrypt, IndexedDB key store, in-memory area, migration.
 - `src/storage.ts`: token getters/setters use session storage; `setApiKey` encrypts (and checks consent before creating the key); `getApiKey` decrypts and returns null on any failure; `clearSecrets()`; `migrateSecrets()`.
-- `src/background.ts`: runs the migration at every worker start; clears secrets when consent goes; new `API_KEY_STATUS` message; a failed encryption returns an error and stores nothing.
-- `src/options/options.tsx`: asks the worker whether a usable key is saved instead of reading storage itself (see the Safari note below). Display unchanged: the key is never shown, only "Connected with your API key".
+- `src/background.ts`: runs the migration at every worker start; clears secrets when consent goes; new `API_KEY_STATUS` message (`saved` + `removed` notice); a failed encryption returns an error and stores nothing.
+- `src/options/options.tsx`: asks the worker whether a usable key is saved instead of reading storage itself. The key is never shown, only "Connected with your API key". If the worker doesn't answer it says "Couldn’t check the saved key. Reopen settings." and keeps Remove visible. If the migration removed a key it shows the removed-key notice (below).
 - Consent copy v3 (`consent-copy.ts`, `CONSENT_VERSION = 3`).
 
 ## Migration
 
-At each worker start: captured tokens in `storage.local` are deleted (not copied to session storage; they expire within the hour and the next site visit recaptures them). Plaintext API keys are encrypted in place, one write per key. Idempotent; an interruption leaves either ciphertext or the original plaintext, and the next start finishes. If the key store can't be written, the plaintext key is left as is and retried at the next start.
+At each worker start: captured tokens in `storage.local` are deleted (not copied to session storage; they expire within the hour and the next site visit recaptures them). Plaintext API keys are encrypted in place, one write per key. Idempotent; an interruption leaves either ciphertext or the original plaintext, and the next start finishes.
+
+If a key can't be encrypted (the key store can't be written), the plaintext key is **deleted**, never kept, and a non-secret flag `<storageKey>Removed` records why: `safari-update` (Safari build + `DataCloneError`, the Safari 17 bug) or `storage-error` (anything else). The options page shows the matching notice; saving a key or "Stop reading and delete my data" clears the flag.
+
+Races: before each write (or deletion) the migration re-reads the key and the consent record and goes ahead only if the same plaintext and a consent record (any version) are still there. So a revoke, a Remove or a new save during the migration wins. If consent is gone it also deletes the key store, because `encryptSecret` may have created it after the revoke deleted it; `setApiKey` does the same. A get-then-set window of one storage round trip remains (storage has no compare-and-set).
 
 It runs regardless of consent. During the v3 re-ask it encrypts a key the user already stored under v2; with nothing to migrate it creates nothing.
 
 ## Consent and revoke
 
 - Token writes are gated by `hasConsent()` like `setProviderData`; `setApiKey` checks before creating the IndexedDB key.
-- "Stop reading and delete my data" clears `storage.local`, `storage.session` and the IndexedDB key; the worker also clears its in-memory fallback when it sees consent go.
+- "Stop reading and delete my data" clears `storage.local`, `storage.session` and deletes the IndexedDB database (`indexedDB.deleteDatabase`, so a profile that never had a key doesn't get an empty one; a blocked delete resolves at once and completes when the other connection closes). The worker also clears its in-memory fallback when it sees consent go.
 - `CONSENT_VERSION` 2 → 3: `isConsentGranted` is false for v2 records, so nothing is read or written until the user agrees again; `onInstalled` opens the consent page on update. Stored v2 data stays in `storage.local` (reused on agree, deleted by "Stop reading"). The bridge sends no readings meanwhile. Session storage is emptied by the update itself.
 - Bridge: still sends only snapshots + settings (`SNAPSHOT_KEYS` in `bridge.ts`). No token or key reaches the Mac.
 
@@ -35,16 +39,27 @@ It runs regardless of consent. During the v3 re-ask it encrypts a key the user a
 
 - `storage.session`: Chrome 102, Edge (mirror), Safari 16.4 (MDN browser-compat-data `webextensions/api/storage.json`). Chrome docs: held in memory, not persisted; cleared on browser restart and on extension disable/reload/update; not exposed to content scripts by default. Content scripts only send tokens by message; the worker writes them.
 - No new permission: `storage` covers session storage. Built manifests are unchanged.
-- CryptoKey in IndexedDB from a service worker on Safari: WebKit bug 183167 ("Cannot store CryptoKey to IndexedDB in ServiceWorker", DataCloneError) was fixed in March 2024 (276088@main, 276197@main). I could not confirm which Safari release shipped it; most likely Safari 18. On Safari 17.x the worker may not be able to store or read the key. Then saving a key fails with "This browser could not save the key securely, so it was not saved." and a v2 plaintext key stays plaintext (see open decisions). The fix also aligned page and worker master keys, so pages don't decrypt; they ask the worker.
+- CryptoKey in IndexedDB from a service worker on Safari: WebKit bug 183167 ("Cannot store CryptoKey to IndexedDB in ServiceWorker", DataCloneError) was fixed in March 2024 (276088@main, 276197@main). I could not confirm which Safari release shipped it; most likely Safari 18. On Safari 17.x the worker can't store the key at all. Then saving a key fails and an old plaintext key is deleted by the migration (see Migration). The fix also aligned page and worker master keys, so pages don't decrypt; they ask the worker.
+
+Wording when a key can't be stored (owner's text). The worker decides the case: Safari build (the existing `__SAFARI_MAIN_WORLD_SCRIPTS__` define is non-null only in the Safari bundle; no user-agent sniffing) **and** the error's `name` is `DataCloneError` → Safari update; anything else → storage error.
+
+| | Safari update | Storage error |
+|---|---|---|
+| Removed-key notice | To keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, restarting your browser usually helps. |
+| Save failure | To keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, restarting your browser usually helps. |
 
 ## Limits (not overclaimed in the copy)
 
-- Chrome/Edge keep the non-extractable key's bytes in the profile's IndexedDB files. Someone with the unlocked profile can still get the key, so this protects against casual reading of `storage.local`, not against a determined local attacker. Safari wraps stored CryptoKeys with a keychain master key (WebKit `SerializedCryptoKeyWrap`); unverified for extensions.
+- Chrome/Edge keep the non-extractable key's bytes in the profile's IndexedDB files (raw bytes, next to the ciphertext; checked in Chromium source by the reviewer). Someone with the unlocked profile can still get the key, so this protects against casual reading of `storage.local`, not against a determined local attacker. The consent point and docs now say so: "An API key you choose to paste is saved encrypted, though someone with full access to your browser profile could still recover it." Safari wraps stored CryptoKeys with a keychain master key (WebKit `SerializedCryptoKeyWrap`); unverified for extensions.
 - Values deleted or overwritten in `storage.local` may persist in LevelDB log files until compaction.
 
 ## Verified by running
 
 `npm run typecheck` clean; `npm test` 406/406 (baseline 384 + 22 new in `secrets.test.ts`, `storage-secrets.test.ts`); `node build.mjs`, `--store`, `--safari` all build.
+
+After the review fixes: `npm test` 420/420. New: migration deletes + flags an unencryptable key, case selection (`keyStoreFailure`), the three migration races plus the unencryptable-key race, orphan key on revoke during save and during migration, migration under stale v2 consent, and `background-secrets.test.ts` (worker `API_KEY_STATUS`, save-error path, `clearSecrets` on consent change, driven through the real listeners). All three builds pass; manifests unchanged.
+
+Not unit-tested (no IndexedDB in Node, no UI test harness): `indexedDbKeyStore` (incl. `deleteDatabase` and `onblocked`) and the options page's key-section states. Covered by the live checks below.
 
 ## Not verified (needs a person)
 
@@ -58,10 +73,13 @@ Chrome:
 
 Safari (test on Safari 17 if possible, then 18+):
 7. Steps 1–6 in Safari's Web Inspector for the extension.
-8. On Safari 17, saving a key: note whether it works or shows the "could not save the key securely" error.
+8. On Safari 17, saving a key shows the Safari-update save-failure text; with a 1.1.4 plaintext key, after update the key is gone from `storage.local` and options shows the Safari-update removed-key notice.
+9. Paste a key, quit and relaunch Safari, confirm it still decrypts and a poll succeeds.
+10. "Stop reading and delete my data" on a profile that never saved a key: no `tokenomics-secrets` database appears. With the options page open in a second tab, revoke still finishes.
+11. Options page with the worker stopped/unresponsive: "Couldn’t check the saved key. Reopen settings." and Remove is visible.
 
 ## Open decisions
 
-1. Safari 17: if the key store fails, a v2 plaintext key stays on disk (data kept, retried each start), which contradicts the new copy for those users. The alternatives are deleting it (the user re-pastes, and saving may then fail too) or dropping Safari 17 support for pasted keys.
+1. Resolved: a key that can't be encrypted is deleted with a notice (see Migration).
 2. The migration encrypts during the re-ask, before the user agrees to v3. That only touches data already stored under v2 consent.
 3. The legal doc `docs/publishing/legal/chrome-web-store-privacy-practices.md` is gitignored and lives only in the main checkout, so it was not edited here. The site privacy page is also outside this repo.
