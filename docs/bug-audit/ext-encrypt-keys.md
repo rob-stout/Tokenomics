@@ -15,7 +15,7 @@ Other stored values were checked and are not secrets: usage snapshots, auth stat
 - `src/secrets.ts`: polyfill-free encrypt/decrypt, IndexedDB key store, in-memory area, migration.
 - `src/storage.ts`: token getters/setters use session storage; `setApiKey` encrypts (and checks consent before creating the key); `getApiKey` decrypts and returns null on any failure; `clearSecrets()`; `migrateSecrets()`.
 - `src/background.ts`: runs the migration at every worker start; clears secrets when consent goes; new `API_KEY_STATUS` message (`saved` + `removed` notice); a failed encryption returns an error and stores nothing.
-- `src/options/options.tsx`: asks the worker whether a usable key is saved instead of reading storage itself. The key is never shown, only "Connected with your API key". If the worker doesn't answer it says "Couldn’t check the saved key. Reopen settings." and keeps Remove visible. If the migration removed a key it shows the removed-key notice (below).
+- `src/options/options.tsx`: asks the worker whether a usable key is saved instead of reading storage itself. The key is never shown, only "Connected with your API key". If the worker doesn't answer it says "Sorry, we couldn’t check the saved key. Reopen settings." and keeps Remove visible. If the migration removed a key it shows the removed-key notice (below).
 - Consent copy v3 (`consent-copy.ts`, `CONSENT_VERSION = 3`).
 
 ## Migration
@@ -45,10 +45,18 @@ It runs with any consent record. During the v3 re-ask it encrypts a key the user
 
 Wording when a key can't be stored (owner's text). The worker decides the case: Safari build (the existing `__SAFARI_MAIN_WORLD_SCRIPTS__` define is non-null only in the Safari bundle; no user-agent sniffing) **and** the error's `name` is `DataCloneError` → Safari update; anything else → storage error.
 
-| | Safari update | Storage error |
+| Message | Text | Tone |
 |---|---|---|
-| Removed-key notice | Heads up: to keep your API key safe, we removed it. Your version of Safari couldn’t store it securely, but newer versions can. If you haven’t yet, update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser. |
-| Save failure | To keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser. |
+| Removed-key notice, Safari, probe fails (not updated) | Heads up: to keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | warning |
+| Removed-key notice, Safari, probe succeeds (updated) | Heads up: to keep your API key safe, we removed it, because your older version of Safari couldn’t store it securely. Safari is up to date now, so you can paste your key again. | warning |
+| Removed-key notice, storage error | Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser. | warning |
+| Save failure, Safari | Heads up: to keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again. | error (red) |
+| Save failure, storage error | Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser. | error (red) |
+| Worker didn’t answer | Sorry, we couldn’t check the saved key. Reopen settings. | warning |
+
+Probe: while a `safari-update` notice is up, `API_KEY_STATUS` calls `KeyStore.probe()` (consent-gated, never throws). It generates a throwaway non-extractable AES key and, in one IndexedDB transaction, `put`s it under the scratch id `probe` and deletes it, so nothing is committed and `apiKeyEncryption` is never touched. On Safari 17 the `put` throws `DataCloneError` → false. The database already exists on any profile with this notice (the failed save opened it), so the probe creates nothing new.
+
+Warning tone: `--warning-text` in `popup/tokens.css` (`#9e5518` light, 4.9:1 on `--bg`; `var(--warning)` = `#e2a765` dark, 9.1:1), used by `.key-row__status--warning`. The existing `--warning` (`#c26a1f`) is only 3.4:1 on the light background.
 
 ## Limits (not overclaimed in the copy)
 
@@ -58,6 +66,8 @@ Wording when a key can't be stored (owner's text). The worker decides the case: 
 ## Verified by running
 
 `npm run typecheck` clean; `npm test` 406/406 (baseline 384 + 22 new in `secrets.test.ts`, `storage-secrets.test.ts`); `node build.mjs`, `--store`, `--safari` all build.
+
+After the owner's copy pass: `npm test` 426/426 (adds the probe: both outcomes, and no probe without a Safari notice or consent). The probe itself (`indexedDbKeyStore.probe`) is live-check only.
 
 After the second review: `npm test` 424/424 (adds no-consent plaintext deletion, Remove clearing the flag, and the revoke-after-write undo for ciphertext and flag).
 
@@ -80,9 +90,10 @@ Safari (test on Safari 17 if possible, then 18+):
 8. On Safari 17, saving a key shows the Safari-update save-failure text; with a 1.1.4 plaintext key, after update the key is gone from `storage.local` and options shows the Safari-update removed-key notice.
 9. Paste a key, quit and relaunch Safari, confirm it still decrypts and a poll succeeds.
 10. "Stop reading and delete my data" on a profile that never saved a key: no `tokenomics-secrets` database appears. With the options page open in a second tab, revoke still finishes.
-11. Options page with the worker stopped/unresponsive: "Couldn’t check the saved key. Reopen settings." and Remove is visible; pressing Remove then shows an error, not "Key removed".
+11. Options page with the worker stopped/unresponsive: "Sorry, we couldn’t check the saved key. Reopen settings." and Remove is visible; pressing Remove then shows an error, not "Key removed".
 12. Safari 17 must throw a DOMException named `DataCloneError` from the key store put; if the name differs, users get the storage-error message instead of the Safari-update one. Check the warning in the worker console when saving a key.
 13. With a removed-key notice showing, Remove dismisses it and it doesn't come back on reopening settings.
+14. Safari 17 with a removed-key notice: the "Update Safari…" variant shows; after updating to Safari 18+, reopening settings shows the "Safari is up to date now" variant, and the `tokenomics-secrets` database holds no `probe` record. Notices are amber in light and dark themes; save failures stay red.
 
 ## Open decisions
 
