@@ -208,3 +208,82 @@ worth trying. If it's still `null`, the cookie is SameSite and only B works.
   WKWebExtension implementation.
 
 [apple-perms]: https://developer.apple.com/documentation/safariservices/managing-safari-web-extension-permissions
+
+## In-tab reading (2026-12-06, in progress, not wired up)
+
+### What the background page measured (before this work)
+
+Automatic self-test, Safari 27.2, background as a non-persistent page, all 13
+origins granted, the owner signed in with a tab open for each service in the
+"Georgia Tech" profile: every background-page sign-in probe was readable but
+signed out (claude 403, chatgpt 200 without a session, midjourney 401, grok
+401, perplexity 200 without a session, udio 401, leonardo 200 `null`,
+elevenlabs 401 = not a cookie session). So the background page fixed CORS
+and CryptoKey storage but not cookies: the remaining cookie-readers need to
+read from the site's own tab.
+
+### Step A probes (built, not yet measured live)
+
+`--diagnostics` builds now add, in the background's run only and only after
+consent:
+
+- `env.build: <short commit> <ISO build time>` (stamped by build.mjs), so a
+  run from a fresh build can be told from an older copy.
+- `env.install: <random id>` saved once per profile in `storage.local`
+  (`tokenomicsSelfTestInstallId`; "(new)" the first time), and
+  `env.instance: <random id> since <time>` per loaded copy of the background.
+  Two runs with different install ids are two profiles; the same install id
+  with different instance ids is two background starts.
+- `tab.all: N tabs, M with url visible` (tells whether Safari shows tab URLs
+  without the `tabs` permission).
+- Per cookie provider: `tab.query.<p>: N open, M with url visible`
+  (`tabs.query({ url })` with only the host grant), then either
+  `tab.none.<p>` or three routes, each printing only status and signed-in
+  yes/no: `tab.cs.<p>` (content script already in the tab does the request
+  when asked through `tabs.sendMessage`; listener in `activity-watch` and
+  `leonardo-watch`, diagnostics builds only), `tab.exec.isolated.<p>` and
+  `tab.exec.main.<p>` (`scripting.executeScript` with a self-contained
+  function; also shows whether Safari returns the function's result).
+
+### Why the live loop stopped
+
+At 21:04:48 (the first rebuild with these probes) and again at 21:09:28
+(Safari relaunch) and 21:14:21 (another rebuild), Safari logged
+`[com.apple.Safari:Extensions] Disabling and blocking extension with
+identifier: <private>`, and the extension's `Enabled` flag is `false` in
+every profile's `WebExtensions/Extensions.plist` (last changed
+2026-12-07 04:00:01Z, the rebuild before). No background start, bridge
+heartbeat or self-test line has appeared since 21:04:25. The same message
+also appeared at 21:00:01, when runs still happened, so the exact rule isn't
+known. The Debug app is signed "Apple Development" (not App Store, not
+notarized); Safari runs such builds only with Settings › Developer › "Allow
+unsigned extensions", which resets every time Safari quits. Re-enabling needs
+the owner (a click plus authentication in Safari).
+
+### Groundwork for the design (built and unit-tested, not wired)
+
+- `site-fetch.ts`: `SiteFetch` (fetch-shaped). Every cookie reader now takes
+  one as an optional last argument, default `directFetch` (the background's
+  own `fetch`), so Chrome and Edge behave exactly as before and the parsing
+  and mapping code is shared. Readers: Claude, ChatGPT (plan, session, Codex
+  usage, chat limits), Midjourney, Grok (subscriptions, credits, rate limits),
+  Perplexity (all five calls), Udio, Leonardo's get-session.
+- `site-requests.ts`: the allowlist of exact requests per site (origin,
+  method, path, header names; no query strings; bodies only on the listed
+  POSTs). Threat model in the file header and in `tab-fetch.ts`.
+- `tab-fetch.ts`: the candidate Safari transport. Finds the best open tab of
+  the site (`pickSiteTab`), checks the request against the allowlist, runs a
+  self-contained function in the tab's isolated world with
+  `scripting.executeScript`, and rebuilds a `Response` from status, content
+  type and base64 body (binary-safe for Grok's gRPC-web). Throws
+  `NoSiteTabError` / `TabFetchError`. Chosen tentatively because it needs no
+  listener in the page; whether Safari returns `executeScript` results, and
+  whether the isolated-world fetch carries the cookie, is exactly what Step A
+  measures. If `tab.cs.*` is the only route that works, the same allowlist
+  moves into a content-script listener instead.
+
+Still to do once the extension runs again: measure Step A, pick the route,
+wire it into the polls (no-tab state, never flip to "signed out" without a
+tab, read on tab load/return, activity, alarm with a tab open, manual
+refresh), the popup's "open the site to update" state, `read.<provider>`
+self-test lines, then the live check and doc update.
