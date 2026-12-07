@@ -384,6 +384,17 @@ targets:
         type: folder
         buildPhase: resources
         optional: true
+    # dist-safari/diagnostics only exists in `node build.mjs --safari --diagnostics`
+    # self-test builds. A script, not a folder resource: Xcode fails the build on a
+    # missing folder reference even when xcodegen marks it optional.
+    postCompileScripts:
+      - name: Copy self-test page (diagnostics builds only)
+        basedOnDependencyAnalysis: false
+        script: |
+          SRC="$SRCROOT/extension/dist-safari/diagnostics"
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/diagnostics"
+          rm -rf "$DEST"
+          if [ -d "$SRC" ]; then ditto "$SRC" "$DEST"; fi
     info:
       path: TokenomicsSafariExtension/Info.plist
       properties:

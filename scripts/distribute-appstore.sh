@@ -97,6 +97,8 @@ else
 fi
 
 [[ -f "$DIST_SAFARI/manifest.json" ]] || die "extension/dist-safari/manifest.json still missing after build — check the build.mjs --safari output above."
+# A fresh `--diagnostics` build skips the staleness rebuild above, so check for it explicitly.
+[[ ! -e "$DIST_SAFARI/diagnostics" ]] || die "extension/dist-safari is a --diagnostics self-test build. Run 'node extension/build.mjs --safari' and re-run this script."
 
 # ---------------------------------------------------------------------------
 # Preflight 2: xcodegen present + project current

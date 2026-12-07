@@ -208,8 +208,10 @@ implemented. Options for a decision:
 Build: `node build.mjs --safari --diagnostics`, then build and run the
 TokenomicsSafari scheme. (`--store --diagnostics` refuses to build. The flag
 writes to `dist-safari/` like a normal Safari build, so run
-`node build.mjs --safari` again before anything is packaged; nothing checks
-this automatically yet.)
+`node build.mjs --safari` again before anything is packaged;
+`scripts/distribute-appstore.sh` refuses to run while `dist-safari/diagnostics`
+exists. A script phase in `project.yml` copies `dist-safari/diagnostics` into
+the appex only when it is present.)
 
 Open: open Tokenomics' settings in Safari (it opens in a tab at
 `safari-web-extension://<id>/options/index.html`) and change the end of the
