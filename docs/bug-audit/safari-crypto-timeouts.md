@@ -457,6 +457,20 @@ list behind; after the extension is turned off and on, opening the page shows
 "Previous run stopped after: <last line>" and that run's lines above the new
 run. A run that finishes (or stops with an error) clears it.
 
+A freeze only once: before the CryptoKey checks start, a marker is saved to
+`storage.local` and the save awaited (`tokenomicsSelfTestKeyStoreAttempt` for
+the background's, `tokenomicsSelfTestPageKeyStoreAttempt` for the page's:
+`{ at, runId, finished: false }`); when the checks return (pass, fail,
+timeout or error) it becomes `finished: true, ok: <all passed>`. If a run
+finds its marker unfinished, the last attempt froze, so it prints
+`worker.idb.cryptoKey.put: skip — an earlier attempt never finished (<runId>, <ISO time>) (0 ms)`
+(one line per check; `page.…` for the page's), sends them to the unified log
+as usual and leaves the marker. A marker that can't be saved also skips them
+(`could not save the attempt marker first …`). "Retry key storage check" on
+the self-test page clears both markers and starts a run. Automatic runs
+repeat the background's CryptoKey checks at most once per background start
+(later ones print `skip — already ran since the background started (<runId>, passed|did not pass)`).
+
 Checks (one line per call, so a hang names it): `env.*` (user agent,
 version, context kind and manifest background type), `crypto.digest`,
 `crypto.generateKey.nonExtractable`, `crypto.generateKey.extractable`,
@@ -503,7 +517,9 @@ Run ids:
   (time kept in `storage.session`). Same background checks as the page asks
   for (all of them; none need a page or a user gesture), CryptoKey checks
   skipped while the background is a service worker, sign-in fetches skipped
-  without consent. Writes nothing to `storage.local`.
+  without consent. Writes nothing to `storage.local` but the key-store
+  attempt marker, and runs the CryptoKey checks at most once per background
+  start (see "A freeze only once" above).
 
 Log lines: `selftest <runId> <seq> <line>` and `selftest <runId> done <total>`.
 

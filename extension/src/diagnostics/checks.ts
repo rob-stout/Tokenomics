@@ -19,6 +19,7 @@ import { scriptContext } from '../background-context';
 import { SAFARI_BUILD } from '../site-access';
 import { nativeLog, newRunId, sendToNativeHandler, type NativeLog } from './native-log';
 import { appendProgress } from './progress';
+import { autoKeyStoreRepeatSkip, BACKGROUND_ATTEMPT_KEY, beginAttempt, finishAttempt, readAttempt } from './key-store-attempt';
 import {
   backgroundKeyStoreSkip,
   describeContext,
@@ -294,7 +295,7 @@ export async function runDiagnostics(phase: DiagnosticsPhase, onResult: OnResult
  */
 export async function collectDiagnostics(phase: DiagnosticsPhase, runId: string): Promise<CheckResult[]> {
   const log = nativeLog(`${runId}-bg-${phase}`, sendToNativeHandler);
-  const results = await runBackgroundPhase(phase, log, saveLine);
+  const results = await runBackgroundPhase(phase, log, { save: saveLine });
   await log.done();
   return results;
 }
@@ -302,27 +303,32 @@ export async function collectDiagnostics(phase: DiagnosticsPhase, runId: string)
 /**
  * The background's own run (`--diagnostics` builds, at start-up and on an
  * alarm; see auto-run.ts). Same checks as the page asks for, lines to the
- * native log only: storage.local is left to page-started runs.
+ * native log only: storage.local only gets the key-store attempt marker.
  */
 export async function runAutoSelfTest(): Promise<void> {
   const log = nativeLog(newRunId('auto'), sendToNativeHandler);
   await runBackgroundPhase('main', log);
-  if (!backgroundKeyStoreSkip(scriptContext(), SAFARI_BUILD)) {
-    await log.line('started: worker key-store checks (CryptoKey in IndexedDB)');
-  }
-  await runBackgroundPhase('keystore', log);
+  await runBackgroundPhase('keystore', log, { auto: true });
   await log.done();
+}
+
+interface PhaseOptions {
+  /** Saves each line to storage.local (page-started runs). */
+  save?: (line: string) => Promise<void>;
+  /** The background's own run: announces the key-store checks and repeats them at most once per start. */
+  auto?: boolean;
 }
 
 /**
  * One phase in the background, each line to `log` (and `save` if given).
  * Never runs the CryptoKey checks in a Safari service worker, whatever the
  * page asked: they deadlock it (the page checks first too; this is the guard).
+ * Nor after an attempt that never finished (key-store-attempt.ts).
  */
 async function runBackgroundPhase(
   phase: DiagnosticsPhase,
   log: NativeLog,
-  save?: (line: string) => Promise<void>,
+  { save, auto = false }: PhaseOptions = {},
 ): Promise<CheckResult[]> {
   const report = async (r: CheckResult) => {
     const line = formatLine(prefixed('worker', [r])[0] as CheckResult);
@@ -331,20 +337,68 @@ async function runBackgroundPhase(
     // The next key-store step may freeze the process: this line goes out first.
     if (phase === 'keystore') await sent;
   };
-  if (phase === 'keystore') {
-    const skip = backgroundKeyStoreSkip(scriptContext(), SAFARI_BUILD);
-    if (skip) {
-      const skipped = skippedKeyStoreChecks(skip);
-      for (const r of skipped) await report(r);
-      return skipped;
-    }
+  if (phase === 'main') return collect(phase, report);
+
+  const skip = await claimKeyStoreChecks(log.runId, auto);
+  if (skip) {
+    const skipped = skippedKeyStoreChecks(skip);
+    for (const r of skipped) await report(r);
+    return skipped;
   }
+  // Anything that returns, even an error, finishes the attempt: only a freeze leaves it open.
+  let ok = false;
+  try {
+    if (auto) await log.line('started: worker key-store checks (CryptoKey in IndexedDB)');
+    const results = await collect(phase, report);
+    ok = results.every((r) => r.status === 'ok');
+    return results;
+  } finally {
+    await finishAttempt(browser.storage.local, BACKGROUND_ATTEMPT_KEY, log.runId, ok);
+    keyStoreBusy = false;
+  }
+}
+
+async function collect(phase: DiagnosticsPhase, report: (r: CheckResult) => Promise<void>): Promise<CheckResult[]> {
   const results: CheckResult[] = [];
   await runDiagnostics(phase, async (r) => {
     results.push(r);
     await report(r);
   });
   return results;
+}
+
+// ── Key-store attempt marker (background) ──────────────────
+
+// Module state lives as long as this background does, so "this start".
+let keyStoreBusy = false;
+let keyStoreRanThisStart = false;
+
+/**
+ * Why the background's CryptoKey checks must not run now, or null after
+ * claiming them: the attempt marker is saved and `keyStoreBusy` is set, and
+ * the caller must clear it.
+ */
+async function claimKeyStoreChecks(runId: string, auto: boolean): Promise<string | null> {
+  const contextSkip = backgroundKeyStoreSkip(scriptContext(), SAFARI_BUILD);
+  if (contextSkip) return contextSkip;
+  // Checked and set with no await between, so two runs can't both pass.
+  if (keyStoreBusy) return 'another key storage check is running right now';
+  keyStoreBusy = true;
+  const area = browser.storage.local;
+  if (auto) {
+    const repeat = autoKeyStoreRepeatSkip(await readAttempt(area, BACKGROUND_ATTEMPT_KEY).catch(() => null), keyStoreRanThisStart);
+    if (repeat) {
+      keyStoreBusy = false;
+      return repeat;
+    }
+  }
+  const decision = await beginAttempt(area, BACKGROUND_ATTEMPT_KEY, runId);
+  if (!decision.run) {
+    keyStoreBusy = false;
+    return decision.reason;
+  }
+  keyStoreRanThisStart = true;
+  return null;
 }
 
 /** Saving is evidence only: a failed write must not stop the self-test. */
