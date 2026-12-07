@@ -44,8 +44,8 @@ after(() => {
   g.fetch = realFetch;
 });
 
-function stubFetch(body: unknown): void {
-  g.fetch = async () => new Response(JSON.stringify(body), { status: 200 });
+function stubFetch(body: unknown, status = 200): void {
+  g.fetch = async () => new Response(JSON.stringify(body), { status });
 }
 
 test('worker: API_KEY_STATUS reports a saved key, no key, and the removed-key notice', async () => {
@@ -146,4 +146,54 @@ test('worker: no probe without a Safari-update notice, and none without consent'
   mockLocal.data['leonardoApiKeyRemoved'] = 'safari-update';
   assert.equal(await canStoreApiKeyNow(), false);
   assert.equal(store.probes, 0);
+});
+
+// ── What the options page shows when a key can't be verified ──
+
+const GENERIC_CHECK_FAILURE = 'We couldn’t check your key right now. Please try again in a moment.';
+
+async function saveError(provider: 'elevenlabs' | 'leonardo'): Promise<string | false | undefined> {
+  const res = await send({ kind: 'API_KEY_SAVE', provider, key: KEY });
+  assert.equal(res?.kind, 'API_KEY_RESULT');
+  return res?.kind === 'API_KEY_RESULT' && !res.ok && res.error;
+}
+
+test('worker: an ElevenLabs 400 invalid_api_key shows the rejected-key advice and stores nothing', async () => {
+  resetMockBrowser();
+  setKeyStoreForTests(fakeKeyStore());
+  await loadWorker();
+  stubFetch({ detail: { code: 'invalid_api_key', status: 'invalid_api_key', message: 'API key is invalid.' } }, 400);
+
+  const error = await saveError('elevenlabs');
+  assert.ok(typeof error === 'string' && error.startsWith('ElevenLabs rejected the API key'), String(error));
+  assert.equal('elevenLabsApiKey' in mockLocal.data, false);
+});
+
+test('worker: a key check that fails for other reasons shows one friendly line, never the internal error', async () => {
+  resetMockBrowser();
+  setKeyStoreForTests(fakeKeyStore());
+  await loadWorker();
+  const cases: [provider: 'elevenlabs' | 'leonardo', body: unknown, status: number][] = [
+    ['elevenlabs', { detail: { status: 'bad_request' } }, 400], // was "elevenlabs subscription fetch failed: 400"
+    ['elevenlabs', {}, 200], // ShapeError
+    ['elevenlabs', {}, 429], // RateLimitError
+    ['leonardo', {}, 500], // was "leonardo /me fetch failed: 500"
+    ['leonardo', { user_details: [] }, 200], // ShapeError
+  ];
+  for (const [provider, body, status] of cases) {
+    stubFetch(body, status);
+    assert.equal(await saveError(provider), GENERIC_CHECK_FAILURE, `${provider} ${status}`);
+  }
+  g.fetch = async () => { throw new TypeError('Failed to fetch'); };
+  assert.equal(await saveError('elevenlabs'), GENERIC_CHECK_FAILURE);
+});
+
+test('worker: a Leonardo 401 keeps its rejected-key advice', async () => {
+  resetMockBrowser();
+  setKeyStoreForTests(fakeKeyStore());
+  await loadWorker();
+  stubFetch({}, 401);
+
+  const error = await saveError('leonardo');
+  assert.ok(typeof error === 'string' && error.startsWith('Leonardo rejected the API key'), String(error));
 });

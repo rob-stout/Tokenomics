@@ -106,7 +106,7 @@ export function authHeaders(credential: ElevenLabsCredential): Record<string, st
 async function fetchSubscription(credential: ElevenLabsCredential): Promise<SubscriptionResponse> {
   const res = await fetch(SUBSCRIPTION_URL, { headers: authHeaders(credential) });
 
-  if (res.status === 401 || res.status === 403) {
+  if (res.status === 401 || res.status === 403 || (res.status === 400 && (await isInvalidKeyResponse(res)))) {
     throw new AuthError(res.status, credential.kind === 'apiKey');
   }
   if (res.status === 429) throw new RateLimitError();
@@ -124,6 +124,18 @@ async function fetchSubscription(credential: ElevenLabsCredential): Promise<Subs
     throw new ShapeError('elevenlabs', 'no character_limit');
   }
   return raw as SubscriptionResponse;
+}
+
+/**
+ * ElevenLabs answers a key-shaped but unknown `xi-api-key` with HTTP 400, not
+ * 401 (confirmed 2026-12-06): `{"detail":{"code":"invalid_api_key",
+ * "status":"invalid_api_key",…}}`. Only that marker makes a 400 a rejected key;
+ * any other 400 (or an unreadable body) stays a generic failure.
+ */
+async function isInvalidKeyResponse(res: Response): Promise<boolean> {
+  const body: unknown = await res.json().catch(() => null);
+  const detail = isRecord(body) ? body.detail : undefined;
+  return isRecord(detail) && (detail.status === 'invalid_api_key' || detail.code === 'invalid_api_key');
 }
 
 // ── Public API ────────────────────────────────────────────────

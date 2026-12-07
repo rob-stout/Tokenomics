@@ -803,6 +803,17 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<void> {
 // ── API keys (options page) ─────────────────────────────────
 
 /**
+ * A rejected key gets the provider's own key-specific advice; anything else
+ * (network, rate limit, unexpected response) is internal detail the user can't
+ * act on, so it stays in the console.
+ */
+function keyCheckFailureMessage(err: unknown): string {
+  if (err instanceof ELAuthError || err instanceof LeoAuthError) return err.message;
+  console.warn('[tokenomics] could not verify the API key', err);
+  return 'We couldn’t check your key right now. Please try again in a moment.';
+}
+
+/**
  * Verify a pasted key with a real call, and only then store it. Storing a bad
  * key would switch off the capture fallback and leave the user with nothing.
  */
@@ -814,8 +825,7 @@ async function saveApiKey(provider: ApiKeyProvider, rawKey: string): Promise<Ext
     if (provider === 'elevenlabs') await fetchElevenLabsUsage({ kind: 'apiKey', key });
     else await fetchLeonardoUsageWithApiKey(key);
   } catch (err) {
-    const error = err instanceof Error ? err.message : 'Could not verify the key.';
-    return { kind: 'API_KEY_RESULT', ok: false, error };
+    return { kind: 'API_KEY_RESULT', ok: false, error: keyCheckFailureMessage(err) };
   }
 
   try {

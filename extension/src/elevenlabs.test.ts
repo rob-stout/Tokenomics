@@ -286,3 +286,61 @@ test('X3-1: a free plan with a numeric character_limit still reads', async () =>
     stub.restore();
   }
 });
+
+// ── A key-shaped but unknown key comes back as 400, not 401 ──
+
+const INVALID_KEY_400 = {
+  detail: {
+    type: 'authentication_error',
+    code: 'invalid_api_key',
+    message: 'API key is invalid.',
+    status: 'invalid_api_key',
+    request_id: 'req_test',
+    param: 'api_key',
+  },
+};
+
+test('api key: 400 with an invalid_api_key body → the same rejected-key AuthError as 401', async () => {
+  for (const body of [INVALID_KEY_400, { detail: { code: 'invalid_api_key' } }, { detail: { status: 'invalid_api_key' } }]) {
+    const stub = stubFetch(400, body);
+    try {
+      await assert.rejects(
+        fetchElevenLabsUsage({ kind: 'apiKey', key: 'sk_0123abcd' }),
+        (err: unknown) => err instanceof AuthError && /rejected the API key/.test(err.message),
+      );
+    } finally {
+      stub.restore();
+    }
+  }
+});
+
+test('api key: 400 without the invalid-key marker stays a generic failure', async () => {
+  for (const body of [{ detail: { status: 'something_else' } }, { detail: 'invalid_api_key' }, {}, null]) {
+    const stub = stubFetch(400, body);
+    try {
+      await assert.rejects(
+        fetchElevenLabsUsage({ kind: 'apiKey', key: 'sk_0123abcd' }),
+        (err: unknown) => err instanceof Error && !(err instanceof AuthError),
+      );
+    } finally {
+      stub.restore();
+    }
+  }
+});
+
+test('api key: 400 with a non-JSON body stays a generic failure', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    status: 400,
+    ok: false,
+    json: async () => { throw new SyntaxError('Unexpected token < in JSON'); },
+  })) as unknown as typeof fetch;
+  try {
+    await assert.rejects(
+      fetchElevenLabsUsage({ kind: 'apiKey', key: 'sk_0123abcd' }),
+      (err: unknown) => err instanceof Error && !(err instanceof AuthError) && err.name !== 'SyntaxError',
+    );
+  } finally {
+    globalThis.fetch = original;
+  }
+});
