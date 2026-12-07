@@ -268,9 +268,9 @@ the owner (a click plus authentication in Safari).
   and mapping code is shared. Readers: Claude, ChatGPT (plan, session, Codex
   usage, chat limits), Midjourney, Grok (subscriptions, credits, rate limits),
   Perplexity (all five calls), Udio, Leonardo's get-session.
-- `site-requests.ts`: the allowlist of exact requests per site (origin,
-  method, path, header names; no query strings; bodies only on the listed
-  POSTs). Threat model in the file header and in `tab-fetch.ts`.
+- `site-requests.ts`: the allowlist of requests per site (origin,
+  method, path pattern, header names; no query strings; bodies only on the
+  listed POSTs; header values and bodies themselves are not checked). Threat model in the file header and in `tab-fetch.ts`.
 - `tab-fetch.ts`: the candidate Safari transport. Finds the best open tab of
   the site (`pickSiteTab`), checks the request against the allowlist, runs a
   self-contained function in the tab's isolated world with
@@ -343,9 +343,12 @@ owner signed in on every service:
 Readers take a `SiteFetch` (`site-fetch.ts`); only the transport differs.
 
 - **Chrome and Edge:** `siteAccessFor` is chosen at build time and always
-  hands back the background's own `fetch`. The in-tab code is not in their
-  bundles (checked by grep), and their manifests are byte-identical to
-  5d4ce5c's.
+  hands back the background's own `fetch`. The in-tab transport
+  (`tab-fetch.ts`: `executeScript` and the injected request) is not in their
+  bundles. What is there is inert, behind the `__SAFARI_BUILD__` flag that is
+  false for them: the allowlist table (`site-requests.ts`, used to know which
+  providers read through a tab), the `siteTabState.<provider>` key names and
+  the Safari popup copy. Their manifests are byte-identical to 5d4ce5c's.
 - **Safari:** `site-transport.ts` → `tab-fetch.ts`. `openSiteTab` finds the
   site's tabs (`tabs.query` with the host grant), orders them (loaded, then
   active, then most recently used), and checks up to three with a tiny
@@ -362,9 +365,10 @@ Readers take a `SiteFetch` (`site-fetch.ts`); only the transport differs.
   request; and it fails in exactly the same tabs (loaded before the
   extension), so it adds no gap.
 - **No usable tab:** the reader doesn't run. The last reading stays, the
-  provider is never marked signed out, and `siteTabState` in
-  `storage.local` (consent-gated, cleared with everything else on "delete my
-  data") records `no-tab` or `needs-reload` for the popup. A read through a
+  provider is never marked signed out, and `siteTabState.<provider>` (one
+  key per provider) in `storage.local` (consent-gated, cleared with
+  everything else on "delete my data") records `no-tab` or `needs-reload`
+  for the popup. A read through a
   tab (fresh or a real "signed out" from the site) clears it.
 - **When Safari reads:** a content script (`site-opened.ts`, in
   `activity-watch` and `leonardo-watch`, Safari build only) sends
@@ -405,7 +409,8 @@ Readers take a `SiteFetch` (`site-fetch.ts`); only the transport differs.
   usage from an open {site} tab. Open {site} to see it here." with the
   existing button "Open {site} →".
 - Empty state, tab needs a reload: "Reload your {site} tab so Tokenomics can
-  read your {Provider} usage." with "Open {site} →".
+  read your {Provider} usage." with the button "Reload {site} tab" (reloads
+  that tab and brings it forward; changed in the review fixes below).
 - Under an older reading, no tab: "Open {site} to update this reading."
 - Under an older reading, tab needs a reload: "Reload your {site} tab to
   update this reading."
@@ -456,3 +461,69 @@ udio.com or leonardo.ai.
 - Safari 17 on macOS 14 (older extension stack): `tabs.query` URL
   visibility, `scripting.executeScript` results and isolated-world cookies
   there are untested.
+
+## Review fixes (2026-12-07)
+
+An independent review of HEAD 89a5f4b found the issues below. Each was
+checked in the code first; all were real.
+
+- **Private windows.** `orderSiteTabs` could pick a private-browsing tab, so
+  a private session's reading would be stored and sent to the Mac. Tabs with
+  `incognito: true` are now left out wherever a tab is chosen or counted for
+  reading, and `SITE_OPENED` from a private tab starts no read. (Content
+  scripts that report from inside a page, such as Gemini, Suno, ChatGPT's
+  message counter and the ElevenLabs/Leonardo token capture, were not part of
+  this change; Safari only runs them in private windows if the user allows the
+  extension there.)
+- **Tab states lost updates.** `siteTabState` was one object written
+  read-modify-write, so polls running together overwrote each other. Now one
+  key per provider (`siteTabState.<provider>`), written whole, and one
+  provider's writes are applied in the order they were made. The popup reads
+  and listens to the new keys; "delete my data" clears them
+  (`storage.local.clear`). A test build's old `siteTabState` key is left
+  unused (never shipped).
+- **Key migration vs. time limits (all browsers).** A `TimeoutError` while
+  encrypting a stored plaintext key leaves it in place and counts the attempt
+  (`<key>MigrationAttempts`); the next background start tries again, three
+  starts in all. After that, or on a definite failure (`DataCloneError`, the
+  Safari service-worker guard, any other error), it is deleted and flagged as
+  before. Saving a key stays strict.
+- **Time limits on the in-tab route.** "Still on the site" check 5 s, each
+  request's `executeScript` 20 s, the in-tab `fetch` aborts after 15 s
+  (AbortController + setTimeout inside the injected function, so nothing
+  depends on `AbortSignal.timeout`). A timeout is a failed read (the reader
+  throws; auth state and the reading stay). `needs-reload` now only means
+  Safari's "Could not execute script on this tab" on a tab that isn't
+  loading; any other failure is a failed read. The popup's Refresh gives up
+  after 60 s with the existing "Couldn't refresh" (all builds).
+- **Leonardo stuck note.** With its tab usable but no session and no captured
+  token, the poll now clears Leonardo's tab state.
+- **Xcode Release guard.** The appex's copy script fails a Release build when
+  `extension/dist-safari/diagnostics` exists. `distribute-appstore.sh` keeps
+  its own check.
+- **Hardening.** The injected request hands back nothing when the answer was
+  redirected to another origin. Message provider ids are looked up as own
+  properties. A cached Claude org id that isn't a UUID is dropped and fetched
+  again. Self-test errors print a fixed text for JSON parse errors (their
+  message quotes the body).
+- **Self-test log.** A line that fails or times out is sent once more; the
+  `done` message lists seq numbers that never went out, logged by the app's
+  Debug handler as `selftest <run> done <total> missing <seq>,…`. A line
+  whose first send arrived but whose answer timed out shows up twice (same
+  seq).
+- **Install id.** `tokenomicsSelfTestInstallId` is written on the first
+  self-test run, before and without consent: six random characters,
+  diagnostics builds only, nothing about the user. Kept on purpose (it tells
+  profiles apart); cleared by "delete my data".
+- **After a diagnostics build.** Installing a normal build over a diagnostics
+  one leaves the `tokenomics-selftest` alarm (it wakes the background every
+  3 minutes and is ignored) and the self-test's `storage.local` keys
+  (`tokenomicsSelfTestInstallId`, the key-store attempt marker) in place.
+  Store code does nothing about them on purpose: no self-test cleanup code in
+  normal builds. Removing the extension clears both; "delete my data" clears
+  the storage keys but not the alarm.
+
+New user-facing string (popup, Safari build only): the needs-reload empty
+state's button "Reload {site} tab", which reloads the site's tab the
+background would read through and brings it forward (if that tab has gone,
+it opens the site). The no-tab state keeps "Open {site} →".

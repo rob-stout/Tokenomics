@@ -1,5 +1,5 @@
 /**
- * The exact requests the cookie readers make to each site, as an allowlist.
+ * The requests the cookie readers make to each site, as an allowlist.
  *
  * Why it exists: in Safari the readers can't call these sites from the
  * background (the request goes out without the user's sign-in cookie; see
@@ -9,7 +9,8 @@
  * anything as the user" tool. Every in-tab request is checked against this
  * list first: same origin as the tab, one of these methods and paths (no
  * query string), and only these header names. Anything else is refused
- * before a tab is touched.
+ * before a tab is touched. Header values and request bodies are not checked:
+ * a body is only allowed on the listed POSTs, and the readers build it.
  *
  * Pure (no browser APIs), so it is unit-tested.
  */

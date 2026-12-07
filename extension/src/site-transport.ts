@@ -34,7 +34,9 @@ async function backgroundAccess(): Promise<SiteAccess> {
 
 /**
  * The fetch a reader should use now, or why it can't read right now. Chosen
- * once at build time, so the Chrome and Edge bundles carry no tab code.
+ * once at build time, so the Chrome and Edge bundles carry no in-tab
+ * transport (tab-fetch.ts); only inert tables and strings that a false build
+ * flag never reaches.
  */
 export const siteAccessFor: (provider: TabReadProvider) => Promise<SiteAccess> = __SAFARI_BUILD__
   ? safariAccess
