@@ -45,6 +45,15 @@ export function SyncFooter({
     return () => clearInterval(id);
   }, []);
 
+  // Accumulates a full turn per refresh, so each one spins exactly once
+  // (same as the Mac's SyncFooterView).
+  const [turns, setTurns] = useState(0);
+  const handleRefresh = () => {
+    if (isLoading) return;
+    setTurns((t) => t + 1);
+    onRefresh();
+  };
+
   return (
     <footer class="sync-footer">
       <span class="sync-footer__text" role="status" aria-live="polite">
@@ -55,12 +64,16 @@ export function SyncFooter({
         <button
           type="button"
           class="sync-footer__icon-button"
-          onClick={onRefresh}
-          disabled={isLoading}
+          // Ignores clicks mid-refresh instead of `disabled`, which would dim
+          // the arrow and hide its spin.
+          onClick={handleRefresh}
+          aria-disabled={isLoading}
           aria-label="Refresh"
           title="Refresh"
         >
-          <IconRefresh />
+          <span class="sync-footer__refresh-icon" style={{ transform: `rotate(${turns * 360}deg)` }}>
+            <IconRefresh />
+          </span>
         </button>
 
         <span class="sync-footer__divider" aria-hidden="true" />

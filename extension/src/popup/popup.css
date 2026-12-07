@@ -531,9 +531,19 @@ button.empty-state__cta {
   color: var(--widget-fg);
 }
 
-.sync-footer__icon-button:disabled {
-  opacity: 0.4;
-  cursor: default;
+/* One clockwise turn per refresh, matching the Mac (Tokens.Motion.refreshSpin:
+   easeOut, 0.6s). The arrow's arc is centred in its 24×24 viewBox, so the box
+   centre is the right pivot. */
+.sync-footer__refresh-icon {
+  display: inline-flex;
+  transform-origin: 50% 50%;
+  transition: transform 600ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sync-footer__refresh-icon {
+    transition: none;
+  }
 }
 
 .sync-footer__divider {
