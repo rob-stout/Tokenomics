@@ -393,6 +393,11 @@ targets:
         script: |
           SRC="$SRCROOT/extension/dist-safari/diagnostics"
           DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/diagnostics"
+          # A self-test build must never ship (scripts/distribute-appstore.sh checks too).
+          if [ "$CONFIGURATION" = "Release" ] && [ -e "$SRC" ]; then
+            echo "error: extension/dist-safari is a --diagnostics self-test build and must not go into a Release build. Run 'node extension/build.mjs --safari', then build again."
+            exit 1
+          fi
           rm -rf "$DEST"
           if [ -d "$SRC" ]; then ditto "$SRC" "$DEST"; fi
     info:
