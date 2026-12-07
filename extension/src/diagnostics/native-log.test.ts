@@ -39,6 +39,45 @@ test('native log: a failing or silent handler never throws and never holds up th
   assert.ok(Date.now() - started < 1_000);
 });
 
+test('native log: lines go out one at a time, in order, even when nobody waits', async () => {
+  const sent: NativeDiagnosticsMessage[] = [];
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const send = async (message: NativeDiagnosticsMessage) => {
+    inFlight += 1;
+    maxInFlight = Math.max(maxInFlight, inFlight);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    sent.push(message);
+    inFlight -= 1;
+  };
+  const log = nativeLog('r', send);
+  for (let i = 0; i < 30; i += 1) void log.line(`line ${i}`);
+  await log.done();
+  assert.equal(maxInFlight, 1);
+  assert.equal(sent.length, 31);
+  assert.deepEqual(
+    sent.slice(0, 30).map((m) => ('seq' in m ? m.seq : 0)),
+    Array.from({ length: 30 }, (_, i) => i + 1),
+  );
+});
+
+test('native log: a stuck send only delays the next line, it doesn\u2019t drop it', async () => {
+  const sent: NativeDiagnosticsMessage[] = [];
+  let first = true;
+  const send = (message: NativeDiagnosticsMessage) => {
+    sent.push(message);
+    if (first) {
+      first = false;
+      return new Promise<never>(() => undefined);
+    }
+    return Promise.resolve();
+  };
+  const log = nativeLog('r', send, 10);
+  void log.line('a');
+  await log.line('b');
+  assert.deepEqual(sent.map((m) => ('line' in m ? m.line : 'done')), ['a', 'b']);
+});
+
 test('native log: lines are kept to one line and capped', () => {
   assert.equal(capLine('a\n  b\tc '), 'a b c');
   const long = capLine('x'.repeat(2_000));

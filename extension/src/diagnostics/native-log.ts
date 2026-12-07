@@ -59,21 +59,32 @@ export interface NativeLog {
   done(): Promise<void>;
 }
 
+/**
+ * Lines go out one at a time, in order: Safari dropped lines when many native
+ * messages were in flight at once (seq 45–66 of a 76-line run went missing,
+ * 2026-12-06). Each send still gives up after `timeoutMs`, so a stuck handler
+ * delays the queue by at most that much per line and never stops it.
+ */
 export function nativeLog(runId: string, send: NativeSend, timeoutMs = NATIVE_SEND_TIMEOUT_MS): NativeLog {
   let seq = 0;
+  let queue: Promise<void> = Promise.resolve();
   const post = (message: NativeDiagnosticsMessage) =>
     withTimeout('self-test native log', timeoutMs, () => send(message)).then(
       () => undefined,
       () => undefined,
     );
+  const enqueue = (message: NativeDiagnosticsMessage): Promise<void> => {
+    queue = queue.then(() => post(message));
+    return queue;
+  };
   return {
     runId,
     line(text) {
       seq += 1;
-      return post({ kind: 'diagnostics', runId, seq, line: capLine(text) });
+      return enqueue({ kind: 'diagnostics', runId, seq, line: capLine(text) });
     },
     done() {
-      return post({ kind: 'diagnostics', runId, done: true, total: seq });
+      return enqueue({ kind: 'diagnostics', runId, done: true, total: seq });
     },
   };
 }
