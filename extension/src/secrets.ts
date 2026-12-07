@@ -190,6 +190,45 @@ export function indexedDbKeyStore(): KeyStore {
   };
 }
 
+/** Thrown instead of touching IndexedDB where storing a CryptoKey would deadlock. */
+export class KeyStoreBlockedError extends Error {
+  override readonly name = 'KeyStoreBlockedError';
+  constructor() {
+    super('CryptoKey storage is disabled here: it deadlocks a Safari extension service worker');
+  }
+}
+
+/**
+ * Guards a key store against Safari's service-worker deadlock (Safari 27.2,
+ * sampled Dec 2026): there, `IDBObjectStore.put(<CryptoKey>)` reaches
+ * `WorkerGlobalScope::serializeAndWrapCryptoKey`, which blocks the web
+ * process's main thread on a semaphore waiting for a task that needs that
+ * same thread. The extension (worker, popup, options) freezes for good and no
+ * time limit can fire. Reading a CryptoKey back takes the same route.
+ *
+ * While `blocked()` is true, load and save fail at once (a storage error, so
+ * nothing is stored and the caller's normal error path runs) and probe says
+ * no, without calling the inner store. Deleting the database stays allowed: it
+ * serializes nothing. The Safari build runs its background as a page, so this
+ * only fires if that regresses.
+ */
+export function refuseCryptoKeysWhen(blocked: () => boolean, inner: KeyStore): KeyStore {
+  return {
+    load(signal) {
+      return blocked() ? Promise.reject(new KeyStoreBlockedError()) : inner.load(signal);
+    },
+    save(key, signal) {
+      return blocked() ? Promise.reject(new KeyStoreBlockedError()) : inner.save(key, signal);
+    },
+    remove() {
+      return inner.remove();
+    },
+    probe() {
+      return blocked() ? Promise.resolve(false) : inner.probe();
+    },
+  };
+}
+
 // One creation at a time: two concurrent first-time saves would otherwise each
 // make a key, and the one stored last would orphan the other's ciphertext.
 let creating: Promise<CryptoKey> | null = null;

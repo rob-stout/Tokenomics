@@ -14,6 +14,7 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  refuseCryptoKeysWhen,
   removeKeyStore,
   SECRET_STEP_TIMEOUT_MS,
   removedFlagKey,
@@ -21,6 +22,7 @@ import {
   type KeyStoreFailure,
   type StorageAreaLike,
 } from './secrets';
+import { cryptoKeysDeadlockHere } from './background-context';
 
 const KEYS = {
   selectedTab: 'selectedTab',
@@ -155,7 +157,16 @@ function sessionArea(): StorageAreaLike {
   return fallbackSession;
 }
 
-let keyStore: KeyStore = indexedDbKeyStore();
+// The Safari build must never store or read a CryptoKey from a service worker
+// (it deadlocks the extension; see refuseCryptoKeysWhen). Its background is a
+// page, so this is a guard against the manifest regressing. Checked per call,
+// so pages (popup, options) that import this module are never affected.
+// Chrome and Edge workers store CryptoKeys fine; esbuild drops the guard there.
+declare const __SAFARI_BUILD__: boolean | undefined;
+let keyStore: KeyStore =
+  typeof __SAFARI_BUILD__ !== 'undefined' && __SAFARI_BUILD__ === true
+    ? refuseCryptoKeysWhen(() => cryptoKeysDeadlockHere(true), indexedDbKeyStore())
+    : indexedDbKeyStore();
 
 /** Tests swap in an in-memory store (node has no IndexedDB). */
 export function setKeyStoreForTests(store: KeyStore): void {
