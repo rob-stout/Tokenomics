@@ -129,6 +129,11 @@ to …".
 | B1. Read through an open tab (Safari) | Background finds an open tab of the site and runs a small fetch there with `scripting.executeScript` (the Safari build already has `scripting`). Readers get a fetch function passed in | ~2–4 h + live check of 6 sites | Only reads while a tab of that site is open. The last reading stays otherwise. |
 | B2. Content script per site (Gemini/Suno model) | Each site's content script reads on load or after activity and sends the result | ~4–6 h | Same "tab open" limit. More code. |
 
+Update 2026-12-06: the background-page option (A) is evaluated in more detail,
+with sources, in `safari-crypto-timeouts.md`, together with a third worker
+problem (saving an API key hangs). A `--diagnostics` build has a self-test
+page that measures page vs worker cookies, CORS and crypto without the console.
+
 Quick live test that splits ITP from SameSite: temporarily turn off Safari ›
 Settings › Privacy › "Prevent cross-site tracking", restart Safari, and run the
 get-session fetch in the worker console again. If it now returns a session, A is
