@@ -7,6 +7,7 @@ import { resetSafari, safari, siteResponse, type FakeTab } from './__mocks__/saf
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
+import { setTabTimeoutsForTests, TabFetchError } from './tab-fetch';
 
 const onMessage: ((msg: unknown, sender: unknown) => Promise<ExtensionResponse | undefined>)[] = [];
 const ignore = { addListener: () => undefined };
@@ -108,4 +109,191 @@ test('safari: polls running together each record their own "open the site" state
   assert.equal(await bg.pollClaude('manual'), 'fresh');
   assert.equal(mockLocal.data['siteTabState.claude'], undefined);
   assert.equal(mockLocal.data['siteTabState.grok'], 'no-tab');
+});
+
+// ── Failures and time limits ───────────────────────────────
+
+const STORED_CLAUDE = { provider: 'claude', capturedAt: 1, shortWindow: { label: '5-Hour Window', utilization: 50 } };
+
+/** Signed in, with an older reading, as a tab failure must leave it. */
+function seedClaude(): void {
+  mockLocal.data['claudeAuth'] = 'authenticated';
+  mockLocal.data['claudeSnapshot'] = STORED_CLAUDE;
+}
+
+function assertClaudeUntouched(): void {
+  assert.equal(mockLocal.data['claudeAuth'], 'authenticated');
+  assert.deepEqual(mockLocal.data['claudeSnapshot'], STORED_CLAUDE);
+}
+
+/** A site that never answers until the in-tab abort fires. */
+function stalledSite(_url: string, init: RequestInit): Promise<Response> {
+  return new Promise((_, reject) => {
+    init.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+  });
+}
+
+async function withShortTabLimits(run: () => Promise<void>): Promise<void> {
+  setTabTimeoutsForTests({ check: 20, request: 60, fetch: 30 });
+  try {
+    await run();
+  } finally {
+    setTabTimeoutsForTests(null);
+  }
+}
+
+test('safari: the site not answering in the tab is a failed read, never "signed out"', async () => {
+  await withShortTabLimits(async () => {
+    resetMockBrowser();
+    seedClaude();
+    resetSafari([tab(1, `${CLAUDE}/new`)], stalledSite);
+    await assert.rejects(bg.pollClaude('alarm'), (err: unknown) => err instanceof TabFetchError && /TimeoutError/.test(err.message));
+    assertClaudeUntouched();
+    assert.equal(mockLocal.data['siteTabState.claude'], undefined);
+  });
+});
+
+test('safari: a tab whose script never comes back fails the read in time', async () => {
+  await withShortTabLimits(async () => {
+    resetMockBrowser();
+    seedClaude();
+    // Answers the "still on the site" check, then hangs on the request.
+    const t = tab(1, `${CLAUDE}/new`);
+    resetSafari([t], claudeSite);
+    const execute = g.browser.scripting.executeScript;
+    g.browser.scripting.executeScript = (details: { args: unknown[] }) =>
+      typeof details.args[0] === 'string' ? execute(details) : new Promise(() => undefined);
+    try {
+      await assert.rejects(bg.pollClaude('alarm'), (err: unknown) => (err as Error).name === 'TimeoutError');
+    } finally {
+      g.browser.scripting.executeScript = execute;
+    }
+    assertClaudeUntouched();
+  });
+});
+
+test('safari: a "still on the site" check that hangs is a failed read, not "needs reload"', async () => {
+  await withShortTabLimits(async () => {
+    resetMockBrowser();
+    seedClaude();
+    resetSafari([tab(1, `${CLAUDE}/new`, { hangs: true })], claudeSite);
+    await assert.rejects(bg.pollClaude('alarm'), TabFetchError);
+    assertClaudeUntouched();
+    assert.equal(mockLocal.data['siteTabState.claude'], undefined);
+  });
+});
+
+test('safari: Safari refusing scripts in a loaded tab is "needs reload"; in a loading tab it is a failed read', async () => {
+  resetMockBrowser();
+  seedClaude();
+  resetSafari([tab(1, `${CLAUDE}/new`, { refuses: true })], claudeSite);
+  assert.equal(await bg.pollClaude('alarm'), 'needs-reload');
+  assert.equal(mockLocal.data['siteTabState.claude'], 'needs-reload');
+  assertClaudeUntouched();
+
+  resetMockBrowser();
+  seedClaude();
+  resetSafari([tab(1, `${CLAUDE}/new`, { refuses: true, status: 'loading' })], claudeSite);
+  await assert.rejects(bg.pollClaude('alarm'), TabFetchError);
+  assert.equal(mockLocal.data['siteTabState.claude'], undefined);
+  assertClaudeUntouched();
+});
+
+test('safari: the next tab is tried when the first refuses, and the read goes through it', async () => {
+  resetMockBrowser();
+  resetSafari([tab(1, `${CLAUDE}/a`, { refuses: true, active: true }), tab(2, `${CLAUDE}/b`)], claudeSite);
+  assert.equal(await bg.pollClaude('alarm'), 'fresh');
+  assert.equal(mockLocal.data['claudeAuth'], 'authenticated');
+});
+
+test('safari: an answer redirected to another site is refused before anything is read from it', async () => {
+  resetMockBrowser();
+  seedClaude();
+  let bodyRead = false;
+  resetSafari([tab(1, `${CLAUDE}/new`)], (url) => {
+    const res = siteResponse({ secret: true }, 200, 'https://elsewhere.example/landing');
+    const realArrayBuffer = res.arrayBuffer.bind(res);
+    res.arrayBuffer = () => {
+      bodyRead = true;
+      return realArrayBuffer();
+    };
+    return url.endsWith('/api/organizations') ? res : claudeSite(url);
+  });
+  await assert.rejects(bg.pollClaude('alarm'), (err: unknown) => err instanceof TabFetchError && /redirected/.test(err.message));
+  assert.equal(bodyRead, false);
+  assertClaudeUntouched();
+});
+
+test('safari: Refresh with a stalled tab finishes and names the provider that failed', async () => {
+  await withShortTabLimits(async () => {
+    resetMockBrowser();
+    seedClaude();
+    resetSafari([tab(1, `${CLAUDE}/new`)], stalledSite);
+    const response = await send({ kind: 'REFRESH_REQUESTED' });
+    assert.equal(response?.kind, 'REFRESH_COMPLETE');
+    assert.deepEqual(response?.kind === 'REFRESH_COMPLETE' ? response.failed : null, ['claude']);
+    assertClaudeUntouched();
+  });
+});
+
+// ── ChatGPT and Leonardo ───────────────────────────────────
+
+test('safari: ChatGPT with no tab open keeps its stored reading as it is', async () => {
+  resetMockBrowser();
+  const stored = { provider: 'chatgpt', capturedAt: 5, estimated: false, shortWindow: { label: 'Chat', utilization: 10 } };
+  mockLocal.data['chatgptSnapshot'] = stored;
+  mockLocal.data['chatgptAuth'] = 'authenticated';
+  resetSafari([]);
+  assert.equal(await bg.recomputeChatGPTSnapshot(), 'no-tab');
+  assert.deepEqual(mockLocal.data['chatgptSnapshot'], stored);
+  assert.equal(mockLocal.data['chatgptAuth'], 'authenticated');
+  assert.equal(mockLocal.data['siteTabState.chatgpt'], 'no-tab');
+});
+
+const LEO = 'https://app.leonardo.ai';
+const LEO_GRAPHQL = 'https://api.leonardo.ai/v1/graphql';
+const LEO_DETAILS = {
+  data: {
+    user_details: [
+      { plan: 'APPRENTICE', subscriptionTokens: 3000, paidTokens: 0, rolloverTokens: 0, tokenRenewalDate: '2030-01-01T00:00:00Z' },
+    ],
+  },
+};
+
+test('safari: Leonardo reads its session through the tab, then the balance from the background', async () => {
+  resetMockBrowser();
+  const seen: { url: string; inTab: boolean }[] = [];
+  resetSafari([tab(1, `${LEO}/`)], (url, init) => {
+    const inTab = (globalThis as any).location?.origin === LEO && url.startsWith(LEO);
+    seen.push({ url, inTab });
+    if (url === `${LEO}/api/auth/get-session`) return siteResponse({ session: { accessToken: 'tok', cognitoSub: 'sub' } });
+    if (url === LEO_GRAPHQL) {
+      assert.equal(new Headers(init.headers).get('authorization'), 'Bearer tok');
+      return siteResponse(LEO_DETAILS);
+    }
+    return siteResponse({}, 404);
+  });
+  assert.equal(await bg.pollLeonardo('alarm'), 'fresh');
+  assert.deepEqual(seen.map((s) => s.url), [`${LEO}/api/auth/get-session`, LEO_GRAPHQL]);
+  assert.equal(safari.executes, 2); // the tab check and the session request
+  assert.equal(mockLocal.data['leonardoAuth'], 'authenticated');
+});
+
+test('safari: Leonardo with a captured token still reads when its tab does not answer', async () => {
+  await withShortTabLimits(async () => {
+    resetMockBrowser();
+    await g.browser.storage.session.set({ leonardoIdToken: 'tok', leonardoUserSub: 'sub' });
+    resetSafari([tab(1, `${LEO}/`, { hangs: true })], (url) => (url === LEO_GRAPHQL ? siteResponse(LEO_DETAILS) : siteResponse({}, 404)));
+    assert.equal(await bg.pollLeonardo('alarm'), 'fresh');
+  });
+});
+
+test('safari: Leonardo with no token and a tab that does not answer is a failed read', async () => {
+  await withShortTabLimits(async () => {
+    resetMockBrowser();
+    mockLocal.data['leonardoAuth'] = 'authenticated';
+    resetSafari([tab(1, `${LEO}/`, { hangs: true })]);
+    await assert.rejects(bg.pollLeonardo('alarm'), TabFetchError);
+    assert.equal(mockLocal.data['leonardoAuth'], 'authenticated');
+  });
 });

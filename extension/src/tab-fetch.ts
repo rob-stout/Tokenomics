@@ -17,7 +17,8 @@
  * - What it can do: only requests on the allowlist in site-requests.ts
  *   (same origin as the tab, fixed paths, no query, fixed header names),
  *   checked in the background before injecting. The injected function also
- *   refuses to run if the tab has meanwhile navigated to another origin.
+ *   refuses to run if the tab has meanwhile navigated to another origin, and
+ *   hands back nothing if the request was redirected to another origin.
  *   It never takes a URL or headers from the page.
  * - Isolated world: the page's own scripts can't see or patch the fetch the
  *   injected function uses, nor read what it returns.
@@ -30,6 +31,7 @@
  */
 
 import browser from 'webextension-polyfill';
+import { withTimeout } from './timeout';
 import { checkSiteRequest, SITE_REQUESTS, type CheckedRequest, type TabReadProvider } from './site-requests';
 
 /** No tab of the site is open, so there is nothing to read through. */
@@ -53,16 +55,46 @@ export type TabAnswer =
   | { status: number; contentType: string | null; bodyBase64: string }
   | { error: string };
 
+// Time limits for the in-tab route. A tab that never answers (Safari busy,
+// a page stuck loading) must fail the read like any other error, never hold
+// up a poll or Refresh. A timeout is a failed read, never "signed out".
+/** The "still on the site?" check: a few milliseconds when it works. */
+export const TAB_CHECK_TIMEOUT_MS = 5_000;
+/** The whole executeScript round trip for one request. */
+export const TAB_REQUEST_TIMEOUT_MS = 20_000;
+/** The site's own answer, inside the tab (aborted there, so it stops). */
+export const IN_TAB_FETCH_TIMEOUT_MS = 15_000;
+
+let limits = { check: TAB_CHECK_TIMEOUT_MS, request: TAB_REQUEST_TIMEOUT_MS, fetch: IN_TAB_FETCH_TIMEOUT_MS };
+
+/** Tests shorten the limits so a stalled tab fails in milliseconds. */
+export function setTabTimeoutsForTests(next: Partial<typeof limits> | null): void {
+  limits = next
+    ? { ...limits, ...next }
+    : { check: TAB_CHECK_TIMEOUT_MS, request: TAB_REQUEST_TIMEOUT_MS, fetch: IN_TAB_FETCH_TIMEOUT_MS };
+}
+
 /**
  * Runs inside the tab (scripting.executeScript serializes it), so it must not
- * use anything from outside its own body.
+ * use anything from outside its own body. Uses AbortController + setTimeout
+ * rather than AbortSignal.timeout, so nothing depends on the Safari version.
  */
-async function requestInTab(req: CheckedRequest): Promise<TabAnswer> {
+async function requestInTab(req: CheckedRequest, timeoutMs: number): Promise<TabAnswer> {
   if (location.origin !== req.origin) return { error: 'the tab is on another site now' };
-  const init: RequestInit = { method: req.method, headers: req.headers, credentials: 'include' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const init: RequestInit = { method: req.method, headers: req.headers, credentials: 'include', signal: controller.signal };
   if (req.body) init.body = req.body.kind === 'text' ? req.body.value : new Uint8Array(req.body.value);
   try {
     const res = await fetch(req.origin + req.path, init);
+    // Redirected to another host: hand back nothing from it.
+    let finalOrigin: string | null = null;
+    try {
+      finalOrigin = new URL(res.url).origin;
+    } catch {
+      finalOrigin = null;
+    }
+    if (finalOrigin !== req.origin) return { error: 'the request was redirected to another site' };
     const bytes = new Uint8Array(await res.arrayBuffer());
     let binary = '';
     for (let i = 0; i < bytes.length; i += 0x8000) {
@@ -70,8 +102,11 @@ async function requestInTab(req: CheckedRequest): Promise<TabAnswer> {
     }
     return { status: res.status, contentType: res.headers.get('content-type'), bodyBase64: btoa(binary) };
   } catch (err) {
+    if (controller.signal.aborted) return { error: `TimeoutError: the site did not answer within ${timeoutMs} ms` };
     const e = err as { name?: string; message?: string } | null;
     return { error: `${e?.name ?? 'Error'}: ${String(e?.message ?? '').slice(0, 120)}` };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -137,7 +172,7 @@ export function answerToResponse(answer: unknown): Response {
 
 // ── The transport ──────────────────────────────────────────
 
-type InjectedFunc = ((req: CheckedRequest) => Promise<TabAnswer>) | ((origin: string) => boolean);
+type InjectedFunc = ((req: CheckedRequest, timeoutMs: number) => Promise<TabAnswer>) | ((origin: string) => boolean);
 
 interface ScriptingLike {
   executeScript(details: {
@@ -192,9 +227,20 @@ function shortError(err: unknown): string {
 }
 
 /**
+ * Safari's answer for a tab it won't run scripts in until it reloads (seen
+ * for tabs loaded before the extension was turned on): "Invalid call to
+ * scripting.executeScript(). Could not execute script on this tab."
+ */
+function isScriptRefused(err: unknown): boolean {
+  return /could not execute script/i.test(String((err as { message?: unknown } | null)?.message ?? ''));
+}
+
+/**
  * A tab of the site that can run our script, or why there is none:
- * `no-tab` (none open) or `needs-reload` (open, but Safari won't run scripts
- * in it; seen for tabs loaded before the extension was turned on).
+ * `no-tab` (none open) or `needs-reload` (Safari refused to run the script in
+ * a tab that has finished loading). Anything else (a tab still loading or
+ * navigating, a check that timed out) is a failed read: throws TabFetchError,
+ * and the next poll tries again.
  */
 export async function openSiteTab(
   provider: TabReadProvider,
@@ -205,9 +251,12 @@ export async function openSiteTab(
   const trace: TabTrace = { tabs: order.length, used: null, refused: [], requests: [] };
   traces.set(provider, trace);
   if (order.length === 0) return { state: 'no-tab' };
+  let needsReload = false;
   for (const [index, tabId] of order.slice(0, 3).entries()) {
     try {
-      const results = await scripting().executeScript({ target: { tabId }, world: 'ISOLATED', func: stillOnSite, args: [origin] });
+      const results = await withTimeout('check the site tab', limits.check, () =>
+        scripting().executeScript({ target: { tabId }, world: 'ISOLATED', func: stillOnSite, args: [origin] }),
+      );
       if (results[0]?.result === true) {
         trace.used = index;
         return { tabId };
@@ -215,9 +264,14 @@ export async function openSiteTab(
       trace.refused.push(`#${index}: not on the site`);
     } catch (err) {
       trace.refused.push(`#${index}: ${shortError(err)}`);
+      // An unknown status counts as loaded, so the reload hint still shows
+      // if a browser leaves the field out.
+      const loading = tabs.find((t) => t.id === tabId)?.status === 'loading';
+      if (!loading && isScriptRefused(err)) needsReload = true;
     }
   }
-  return { state: 'needs-reload' };
+  if (needsReload) return { state: 'needs-reload' };
+  throw new TabFetchError('no tab of the site answered');
 }
 
 /**
@@ -230,12 +284,14 @@ export function tabFetch(provider: TabReadProvider, tabId: number) {
     const line = `${req.method} ${tracePath(req.path)}`;
     const trace = traces.get(provider);
     try {
-      const results = await scripting().executeScript({
-        target: { tabId },
-        world: 'ISOLATED',
-        func: requestInTab,
-        args: [req],
-      });
+      const results = await withTimeout('read in the site tab', limits.request, () =>
+        scripting().executeScript({
+          target: { tabId },
+          world: 'ISOLATED',
+          func: requestInTab,
+          args: [req, limits.fetch],
+        }),
+      );
       const res = answerToResponse(results[0]?.result);
       trace?.requests.push(`${line} ${res.status}`);
       return res;

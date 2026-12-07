@@ -33,6 +33,7 @@ import {
   setSelectedTab,
 } from '../storage';
 import { useTextLabels } from '../label-mode';
+import { withTimeout } from '../timeout';
 import { applyIncomingOrder, effectiveOrder, groupByBrand, stampUserOrder } from '../provider-order';
 import { isProviderId, PROVIDER_META, type ProviderId } from '../types';
 
@@ -63,6 +64,12 @@ import {
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
+
+/**
+ * Longest a manual Refresh may spin. Each in-tab request is limited to 20 s
+ * (tab-fetch.ts), so this only ends a refresh that is stuck.
+ */
+const REFRESH_LIMIT_MS = 60_000;
 
 // ── Theme ─────────────────────────────────────────────────────────
 
@@ -450,7 +457,9 @@ function UsageApp() {
     setRefreshNote(null);
     try {
       const message: ExtensionMessage = { kind: 'REFRESH_REQUESTED' };
-      const response = (await browser.runtime.sendMessage(message)) as
+      // Bounded, so a read that never finishes can't leave the button spinning;
+      // past the limit it shows the usual "Couldn’t refresh".
+      const response = (await withTimeout('refresh', REFRESH_LIMIT_MS, () => browser.runtime.sendMessage(message))) as
         | ExtensionResponse
         | undefined;
       if (response?.kind === 'REFRESH_FAILED') {

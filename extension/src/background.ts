@@ -872,11 +872,22 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<ReadOutcome> {
   // app.leonardo.ai tab, see site-transport.ts); credentials captured by the
   // content script are the fallback. The balance itself is read from the
   // background with that token, so a captured one still reads with no tab.
-  const access = apiKey ? null : await siteAccessFor('leonardo');
+  // A tab that didn't answer (Safari) still leaves the captured credentials.
+  let accessError: unknown = null;
+  const access = apiKey
+    ? null
+    : await siteAccessFor('leonardo').catch((err: unknown) => {
+        accessError = err;
+        return null;
+      });
   const sessionCreds = access?.ok ? await fetchLeonardoSessionCredentials(access.siteFetch) : null;
   const capturedCreds = apiKey || sessionCreds ? null : await getLeonardoCredentials();
   const creds = sessionCreds ?? capturedCreds;
   if (!apiKey && !creds) {
+    if (accessError) {
+      console.error('[tokenomics] leonardo poll failed', accessError);
+      throw accessError;
+    }
     if (access && !access.ok) {
       await noteSiteTabState('leonardo', access.state);
       return access.state;
