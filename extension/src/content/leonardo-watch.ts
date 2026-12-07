@@ -15,6 +15,8 @@ import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { relayConsentToMainWorld } from './consent-relay';
+import { fetchLeonardoSessionCredentials } from '../leonardo';
+import { SAFARI_BUILD } from '../site-access';
 
 // Must match LEO_TAG in leonardo-main.ts exactly.
 const LEO_TAG = '__tokenomics_leonardo_msg__';
@@ -46,3 +48,26 @@ window.addEventListener('message', async (event: MessageEvent) => {
     // SW may be asleep — the next page request will re-trigger the hook.
   });
 });
+
+/**
+ * Safari only: hand the service worker Leonardo's session token from this page.
+ *
+ * In Safari the service worker's own call to /api/auth/get-session comes back
+ * signed out: Safari doesn't attach leonardo.ai's sign-in cookie to requests
+ * from the extension (seen live 2026-12-06). From this page the same call is a
+ * same-site request with the cookie, so it returns the session. The worker
+ * keeps the token in memory (storage.session) and reads the balance with it,
+ * as it does with a token the MAIN-world hook captured. Opening the site also
+ * gives a first reading now instead of at the next 10-minute check.
+ */
+async function sendSessionToken(): Promise<void> {
+  if (!(await hasConsent())) return;
+  const creds = await fetchLeonardoSessionCredentials();
+  if (!creds) return;
+  const message: ExtensionMessage = { kind: 'LEONARDO_TOKEN', idToken: creds.idToken, userSub: creds.userSub };
+  await browser.runtime.sendMessage(message).catch(() => {
+    // Service worker restarting: the next visit sends it again.
+  });
+}
+
+if (SAFARI_BUILD) void sendSessionToken();
