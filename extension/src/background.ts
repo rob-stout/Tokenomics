@@ -142,14 +142,14 @@ console.log('[tokenomics] service worker booted');
 // importing background.ts (which would create a circular dependency).
 registerRefreshWebProvidersHandler(async () => {
   if (!(await hasConsent())) return;
-  void pollClaude('manual');
-  void pollMidjourney('manual');
-  void pollElevenLabs('manual');
-  void pollGrok('manual');
-  void pollPerplexity('manual');
-  void pollLeonardo('manual');
-  void pollUdio('manual');
-  void recomputeChatGPTSnapshot();
+  detach(pollClaude('manual'));
+  detach(pollMidjourney('manual'));
+  detach(pollElevenLabs('manual'));
+  detach(pollGrok('manual'));
+  detach(pollPerplexity('manual'));
+  detach(pollLeonardo('manual'));
+  detach(pollUdio('manual'));
+  detach(recomputeChatGPTSnapshot());
   // geminiConsumer is content-script-driven — no manual re-fetch available.
   // leonardo re-fetches from cached creds (skips silently if none yet).
 });
@@ -176,14 +176,14 @@ if (__SAFARI_MAIN_WORLD_SCRIPTS__) {
 }
 
 function startAllReaders(): void {
-  void pollClaude('install');
-  void pollMidjourney('install');
-  void pollElevenLabs('install');
-  void pollGrok('install');
-  void pollPerplexity('install');
-  void pollLeonardo('install');
-  void pollUdio('install');
-  void redetectChatGPTPlan('install');
+  detach(pollClaude('install'));
+  detach(pollMidjourney('install'));
+  detach(pollElevenLabs('install'));
+  detach(pollGrok('install'));
+  detach(pollPerplexity('install'));
+  detach(pollLeonardo('install'));
+  detach(pollUdio('install'));
+  detach(redetectChatGPTPlan('install'));
 }
 
 browser.runtime.onInstalled.addListener(async () => {
@@ -232,15 +232,15 @@ browser.runtime.onStartup.addListener(async () => {
 browser.alarms.onAlarm.addListener(async (alarm) => {
   // The heartbeat carries no user data — it only tells the Mac app we're alive.
   if (alarm.name !== BRIDGE_HEARTBEAT_ALARM && !(await hasConsent())) return;
-  if (alarm.name === CLAUDE_ALARM) void pollClaude('alarm');
-  else if (alarm.name === MIDJOURNEY_ALARM) void pollMidjourney('alarm');
-  else if (alarm.name === ELEVENLABS_ALARM) void pollElevenLabs('alarm');
-  else if (alarm.name === GROK_ALARM) void pollGrok('alarm');
-  else if (alarm.name === PERPLEXITY_ALARM) void pollPerplexity('alarm');
-  else if (alarm.name === LEONARDO_ALARM) void pollLeonardo('alarm');
-  else if (alarm.name === UDIO_ALARM) void pollUdio('alarm');
-  else if (alarm.name === PLAN_REDETECT_ALARM) void redetectChatGPTPlan('alarm');
-  else if (alarm.name === CHATGPT_ALARM) void recomputeChatGPTSnapshot();
+  if (alarm.name === CLAUDE_ALARM) detach(pollClaude('alarm'));
+  else if (alarm.name === MIDJOURNEY_ALARM) detach(pollMidjourney('alarm'));
+  else if (alarm.name === ELEVENLABS_ALARM) detach(pollElevenLabs('alarm'));
+  else if (alarm.name === GROK_ALARM) detach(pollGrok('alarm'));
+  else if (alarm.name === PERPLEXITY_ALARM) detach(pollPerplexity('alarm'));
+  else if (alarm.name === LEONARDO_ALARM) detach(pollLeonardo('alarm'));
+  else if (alarm.name === UDIO_ALARM) detach(pollUdio('alarm'));
+  else if (alarm.name === PLAN_REDETECT_ALARM) detach(redetectChatGPTPlan('alarm'));
+  else if (alarm.name === CHATGPT_ALARM) detach(recomputeChatGPTSnapshot());
   else if (alarm.name === BRIDGE_HEARTBEAT_ALARM) {
     void sendBridgeBatch('heartbeat').catch(() => undefined);
     // A window can reset with no new reading (Gemini/Suno read only while their
@@ -270,7 +270,7 @@ browser.storage.onChanged.addListener((changes, area) => {
     void updateBadge();
   }
   if ('chatgptPlanOverride' in changes || 'chatgptPlanAuto' in changes) {
-    void recomputeChatGPTSnapshot();
+    detach(recomputeChatGPTSnapshot());
   }
 });
 
@@ -363,7 +363,7 @@ browser.runtime.onMessage.addListener(
       // immediately trigger a usage poll with the fresh token.
       await setElevenLabsFirebaseToken(msg.token);
       console.log('[tokenomics] elevenlabs firebase token received — triggering poll');
-      void pollElevenLabs('manual');
+      detach(pollElevenLabs('manual'));
       return { kind: 'ACK' };
     }
 
@@ -372,7 +372,7 @@ browser.runtime.onMessage.addListener(
       // Cognito credentials from the leonardo-grab content script. Cache and poll.
       await setLeonardoCredentials(msg.idToken, msg.userSub);
       console.log('[tokenomics] leonardo cognito token received — triggering poll');
-      void pollLeonardo('manual');
+      detach(pollLeonardo('manual'));
       return { kind: 'ACK' };
     }
 
@@ -502,6 +502,15 @@ export async function pollClaude(trigger: PollTrigger): Promise<void> {
       throw err;
     }
   }
+}
+
+/**
+ * Start a read without waiting for it. The readers log their own failures and
+ * rethrow (Refresh needs to know which ones failed), so a caller that doesn't
+ * wait drops the error here instead of leaving an unhandled rejection.
+ */
+function detach(read: Promise<unknown>): void {
+  read.catch(() => undefined);
 }
 
 function nextBackoff(prev: { nextDelayMs: number } | null) {
