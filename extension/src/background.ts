@@ -892,6 +892,9 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<ReadOutcome> {
       await noteSiteTabState('leonardo', access.state);
       return access.state;
     }
+    // The tab answered but has no session: no longer waiting for the tab, so
+    // the popup must not keep saying to open leonardo.ai.
+    if (access?.ok) await clearSiteTabState('leonardo');
     console.log('[tokenomics] leonardo: not signed in or no credentials yet, skipping poll');
     return 'no-credentials';
   }

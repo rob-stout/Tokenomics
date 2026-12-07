@@ -297,3 +297,14 @@ test('safari: Leonardo with no token and a tab that does not answer is a failed 
     assert.equal(mockLocal.data['leonardoAuth'], 'authenticated');
   });
 });
+
+test('safari: Leonardo with its tab open but no session clears the "open leonardo.ai" note', async () => {
+  resetMockBrowser();
+  resetSafari([]);
+  assert.equal(await bg.pollLeonardo('alarm'), 'no-tab');
+  assert.equal(mockLocal.data['siteTabState.leonardo'], 'no-tab');
+  // The tab is open now; the site says there's no session (signed out) and no token was captured.
+  resetSafari([tab(1, `${LEO}/`)], (url) => (url === `${LEO}/api/auth/get-session` ? siteResponse('null') : siteResponse({}, 404)));
+  assert.equal(await bg.pollLeonardo('alarm'), 'no-credentials');
+  assert.equal(mockLocal.data['siteTabState.leonardo'], undefined);
+});
