@@ -45,6 +45,8 @@ import { EmptyState, type SiteAccessNeed } from './components/EmptyState';
 import { hostOf, missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from '../site-access';
 import { Header } from './components/Header';
 import { NativeFooter } from './components/NativeFooter';
+import { TabWaitNote } from './components/TabWaitNote';
+import { parseSiteTabStates, SITE_TAB_STATE_KEY, type SiteTabStates } from '../site-tab-state';
 import { ProviderTabBar } from './components/ProviderTabBar';
 import { SyncFooter } from './components/SyncFooter';
 import { UsageBar } from './components/UsageBar';
@@ -56,6 +58,8 @@ import {
   memberHasNothingCurrent,
   refreshNotice,
   liveNativeSnapshots,
+  siteFor,
+  tabWaitNote,
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
@@ -109,7 +113,7 @@ function barProps(w: WindowUsage, capturedAt: number | undefined) {
   return { label: w.label, utilization: w.utilization, pace: computePace(w), sublabel: formatTimeUntilReset(w) };
 }
 
-function renderUsageBars(snapshot: ProviderUsageSnapshot) {
+function renderUsageBars(snapshot: ProviderUsageSnapshot, note: string | null = null) {
   const capturedAt = snapshot.capturedAt;
   const short = snapshot.shortWindow;
   const long = snapshot.longWindow;
@@ -139,6 +143,7 @@ function renderUsageBars(snapshot: ProviderUsageSnapshot) {
           </div>
         </>
       ) : null}
+      {note ? <TabWaitNote text={note} /> : null}
     </div>
   );
 }
@@ -186,6 +191,8 @@ function UsageApp() {
   const [tabOrder, setTabOrder] = useState<string[] | undefined>(undefined);
   const [bridgeState, setBridgeState] = useState<BridgeState | null>(null);
   const [signedOut, setSignedOut] = useState<ReadonlySet<ProviderId>>(new Set());
+  // Safari only: providers waiting for their site's tab (site-tab-state.ts).
+  const [tabWaits, setTabWaits] = useState<SiteTabStates>({});
   const [groupByCompany, setGroupByCompanyState] = useState<boolean>(true);
 
   useEffect(() => {
@@ -283,6 +290,9 @@ function UsageApp() {
     });
     void loadBridgeState().then(setBridgeState);
     void getSignedOutProviders().then(setSignedOut);
+    if (SAFARI_BUILD) {
+      void browser.storage.local.get(SITE_TAB_STATE_KEY).then((r) => setTabWaits(parseSiteTabStates(r[SITE_TAB_STATE_KEY])));
+    }
     // Pull the Mac's latest (order, visibility, readings) as the popup opens; the
     // storage listeners below update the view when it lands.
     const sync: ExtensionMessage = { kind: 'SYNC_NOW' };
@@ -350,6 +360,9 @@ function UsageApp() {
       }
       if (AUTH_STORAGE_KEYS.some((key) => key in changes)) {
         void getSignedOutProviders().then(setSignedOut);
+      }
+      if (SITE_TAB_STATE_KEY in changes) {
+        setTabWaits(parseSiteTabStates(changes[SITE_TAB_STATE_KEY]?.newValue));
       }
       if ('bridgeState' in changes) {
         const next = changes['bridgeState']?.newValue as BridgeState | undefined;
@@ -472,6 +485,12 @@ function UsageApp() {
       ? new Date(currentWebSnap.capturedAt)
       : null;
 
+  function tabWaitNoteFor(id: ProviderId): string | null {
+    const state = tabWaits[id];
+    const site = state ? siteFor(id) : null;
+    return state && site ? tabWaitNote(state, site.site) : null;
+  }
+
   // ── Render body ────────────────────────────────────────────────
   function renderBody() {
     if (!currentEntry) {
@@ -493,7 +512,7 @@ function UsageApp() {
       const web = (
         <section class="pool-group">
           <div class="pool-group__header">{group.tabTitle}</div>
-          {renderUsageBars(currentWebSnap)}
+          {renderUsageBars(currentWebSnap, tabWaitNoteFor(safeSelected))}
         </section>
       );
       const cli = (
@@ -511,8 +530,9 @@ function UsageApp() {
     }
 
     if (currentEntry.source === 'web' && currentWebSnap) {
-      return renderUsageBars(currentWebSnap);
+      return renderUsageBars(currentWebSnap, tabWaitNoteFor(safeSelected));
     }
+    const tabWait = tabWaits[safeSelected];
 
     // No data from either source.
     const missing = missingAccess[safeSelected] ?? [];
@@ -525,6 +545,7 @@ function UsageApp() {
         provider={safeSelected}
         isNativeSource={currentEntry.source === 'native'}
         signedOut={currentEntry.signedOut}
+        tabWait={tabWait}
         access={access}
         onAllow={() => handleAllow(safeSelected)}
       />

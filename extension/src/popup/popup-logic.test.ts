@@ -13,6 +13,9 @@ import {
   WEB_PROVIDERS,
   SIGN_IN,
   COUNT_LOCALLY,
+  siteFor,
+  tabWaitEmptyCopy,
+  tabWaitNote,
 } from './popup-logic';
 import type { BridgeSnapshot } from '../bridge-types';
 import { PROVIDERS } from '../types';
@@ -399,4 +402,25 @@ test('R1: a host without macAppPresent falls back on the "unknown" version', () 
   );
   // Older host with the file there: a real version, so the warning stays.
   assert.equal(bridgeBannerKind({ ...base, lastMacAppVersion: '2.10.6', macAppRunning: false }, now), 'macNotRunning');
+});
+
+// ── Safari: waiting for the site's tab ──────────────────────────
+
+test('tab-wait copy names the site and provider, and never says "sign in"', () => {
+  assert.equal(
+    tabWaitEmptyCopy('no-tab', 'Claude', 'claude.ai'),
+    'In Safari, Tokenomics reads your Claude usage from an open claude.ai tab. Open claude.ai to see it here.',
+  );
+  assert.equal(
+    tabWaitEmptyCopy('needs-reload', 'Claude', 'claude.ai'),
+    'Reload your claude.ai tab so Tokenomics can read your Claude usage.',
+  );
+  assert.equal(tabWaitNote('no-tab', 'chatgpt.com'), 'Open chatgpt.com to update this reading.');
+  assert.equal(tabWaitNote('needs-reload', 'leonardo.ai'), 'Reload your leonardo.ai tab to update this reading.');
+});
+
+test('every tab-read provider has a site to open', () => {
+  for (const id of ['claude', 'chatgpt', 'midjourney', 'grok', 'perplexity', 'udio', 'leonardo'] as const) {
+    assert.ok(siteFor(id), id);
+  }
 });

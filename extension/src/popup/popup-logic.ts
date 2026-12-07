@@ -91,6 +91,33 @@ export const COUNT_LOCALLY: Partial<Record<ProviderId, { url: string; site: stri
   chatgpt: { url: 'https://chatgpt.com', site: 'chatgpt.com' },
 };
 
+// ── Safari: reading through an open tab ──────────────────────────
+
+/**
+ * Safari reads the cookie sites only through an open tab of the site
+ * (site-transport.ts). When there's none, or Safari won't run scripts in the
+ * one that's open until it reloads, the popup says so plainly instead of
+ * telling a signed-in user to sign in.
+ */
+export type TabWaitState = 'no-tab' | 'needs-reload';
+
+/** The site the user should open for a provider (claude.ai, chatgpt.com, …). */
+export function siteFor(id: ProviderId): { url: string; site: string } | null {
+  return SIGN_IN[id] ?? COUNT_LOCALLY[id] ?? null;
+}
+
+/** Empty-state copy when there's no reading yet. */
+export function tabWaitEmptyCopy(state: TabWaitState, displayName: string, site: string): string {
+  return state === 'no-tab'
+    ? `In Safari, Tokenomics reads your ${displayName} usage from an open ${site} tab. Open ${site} to see it here.`
+    : `Reload your ${site} tab so Tokenomics can read your ${displayName} usage.`;
+}
+
+/** One line under an existing (older) reading. */
+export function tabWaitNote(state: TabWaitState, site: string): string {
+  return state === 'no-tab' ? `Open ${site} to update this reading.` : `Reload your ${site} tab to update this reading.`;
+}
+
 // Gemini is tracked by the Mac app but not yet sending real snapshots (Phase 2 deferred).
 // Including it here means its row will appear once the bridge sends data for it.
 export type SnapshotSource = 'web' | 'native';

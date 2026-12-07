@@ -1,5 +1,5 @@
 import { PROVIDER_META, type ProviderId } from '../../types';
-import { isWebProvider, SIGN_IN, COUNT_LOCALLY } from '../popup-logic';
+import { isWebProvider, SIGN_IN, COUNT_LOCALLY, tabWaitEmptyCopy, type TabWaitState } from '../popup-logic';
 import { joinHosts } from '../../site-access';
 
 /** Safari hasn't granted some of the provider's sites (see site-access.ts). */
@@ -19,12 +19,14 @@ interface Props {
   isNativeSource?: boolean;
   /** The site refused the last read: the user was signed out or the session expired. */
   signedOut?: boolean;
+  /** Safari only: waiting for the site to be opened or its tab reloaded. */
+  tabWait?: TabWaitState;
 }
 
 const COMING_SOON: ReadonlySet<ProviderId> = new Set([]);
 const TRYTOKENOMICS_URL = 'https://trytokenomics.com';
 
-export function EmptyState({ provider, isNativeSource = false, signedOut = false, access, onAllow }: Props) {
+export function EmptyState({ provider, isNativeSource = false, signedOut = false, access, onAllow, tabWait }: Props) {
   const meta = PROVIDER_META[provider];
 
   // Native-only providers (copilot, cursor, gemini) have no web reader — their
@@ -79,6 +81,24 @@ export function EmptyState({ provider, isNativeSource = false, signedOut = false
         <p class="empty-state__copy">
           You’re signed out of {site.site}, or your session expired. Sign in again to see your {meta.displayName} usage here.
         </p>
+        <a
+          class="empty-state__cta"
+          href={site.url}
+          target="_blank"
+          rel="noreferrer noopener"
+        >
+          Open {site.site} →
+        </a>
+      </div>
+    );
+  }
+
+  // After "signed out" (a real answer from the site's own tab), before the
+  // sign-in copy: a Safari user may well be signed in, with no tab open.
+  if (tabWait && site) {
+    return (
+      <div class="empty-state">
+        <p class="empty-state__copy">{tabWaitEmptyCopy(tabWait, meta.displayName, site.site)}</p>
         <a
           class="empty-state__cta"
           href={site.url}
