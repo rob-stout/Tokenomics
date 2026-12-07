@@ -101,10 +101,12 @@ async function pageReaderResult(provider: ProviderId, started: number): Promise<
   if (!page) return { name, status: 'skip', detail: 'no reader', ms: 0 };
   const [tabs, snapshot] = await Promise.all([browser.tabs.query({ url: page.pattern }), page.snapshot()]);
   const reading = snapshot ? `last reading ${age(Date.now() - snapshot.capturedAt)}` : 'no reading yet';
+  // Private windows aren't counted: they are never read from.
+  const counted = tabs.filter((t) => !t.incognito).length;
   return {
     name,
     status: 'ok',
-    detail: `read in its own page; tabs ${tabs.length}; ${reading}`,
+    detail: `read in its own page; tabs ${counted}; ${reading}`,
     ms: Math.round(performance.now() - started),
   };
 }

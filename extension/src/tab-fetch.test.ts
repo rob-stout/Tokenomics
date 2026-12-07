@@ -32,6 +32,15 @@ test('pickSiteTab skips discarded tabs, tabs without an id and other sites', () 
   assert.equal(pickSiteTab([], ORIGIN), null);
 });
 
+test('orderSiteTabs never picks a private-window tab, even the active, loaded one', () => {
+  const tabs = [
+    { id: 1, url: `${ORIGIN}/a`, status: 'complete', active: true, incognito: true, lastAccessed: 9 },
+    { id: 2, url: `${ORIGIN}/b`, status: 'loading', incognito: false, lastAccessed: 1 },
+  ];
+  assert.deepEqual(orderSiteTabs(tabs, ORIGIN), [2]);
+  assert.equal(pickSiteTab([tabs[0]!], ORIGIN), null);
+});
+
 test('answerToResponse rebuilds status, content type and bytes', async () => {
   const body = Buffer.from('{"ok":true}').toString('base64');
   const res = answerToResponse({ status: 200, contentType: 'application/json', bodyBase64: body });

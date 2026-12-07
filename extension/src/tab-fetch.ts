@@ -84,18 +84,21 @@ export interface TabLike {
   status?: string;
   discarded?: boolean;
   lastAccessed?: number;
+  incognito?: boolean;
 }
 
 /**
  * The site's tabs in the order to try them: loaded first, then the active
- * one, then the most recently used. Discarded tabs and other sites are left
- * out.
+ * one, then the most recently used. Discarded tabs, other sites and private
+ * windows are left out: a private session's usage must never be stored or
+ * sent to the Mac.
  */
 export function orderSiteTabs(tabs: readonly TabLike[], origin: string): number[] {
   const usable = tabs.filter(
     (t) =>
       typeof t.id === 'number' &&
       !t.discarded &&
+      t.incognito !== true &&
       (t.url === undefined || t.url.startsWith(`${origin}/`)),
   );
   const score = (t: TabLike) => (t.status === 'complete' ? 2 : 0) + (t.active ? 1 : 0);

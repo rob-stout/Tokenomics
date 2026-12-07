@@ -401,6 +401,9 @@ browser.runtime.onMessage.addListener(
     if (__SAFARI_BUILD__ && msg.kind === 'SITE_OPENED') {
       // Safari reads cookie sites only through their open tab; one just
       // loaded or came back into view. 'activity' respects a rate-limit backoff.
+      // A private window's tab is never read through (tab-fetch.ts), so it
+      // doesn't start a read either.
+      if (sender.tab?.incognito) return { kind: 'ACK' };
       void READ_NOW[msg.provider as ProviderId]?.().catch(() => undefined);
       return { kind: 'ACK' };
     }
