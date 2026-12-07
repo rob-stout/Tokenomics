@@ -24,7 +24,142 @@ Branch `fix/safari-api-host-permissions`. Not pushed or merged. Sibling of
    of a CryptoKey, encrypt. **Confirmed product bug**, not one stuck worker.
    Which call hangs is not known yet (the self-test names it).
 
-## What WebKit's source says (main, fetched 2026-12-06)
+## Confirmed: a CryptoKey put deadlocks Safari's extension service worker (2026-12-06)
+
+Safari 27.2 (WebKit 22625.2.8.11.9), macOS 27.2.1 (26B131). The self-test
+page (build 0da9636) ran live:
+
+- Every `page.crypto.*` check passed in 0–2 ms; page IndexedDB string
+  put/get/delete, `storage.local` and `storage.session` passed.
+- Then the page went blank and the tab title stayed "Tokenomics self-test:
+  running". The whole extension process froze when the CryptoKey checks began
+  (the worker's ran first).
+- `sample` of the frozen extension WebContent process: its **main thread**
+  (`com.apple.main-thread`) is running the service worker's event loop
+  (`WorkerMainRunLoop`) and is parked, 858 of 858 samples, inside
+  `WorkerGlobalScope::serializeAndWrapCryptoKey` on a `BinarySemaphore`.
+  Safari's UI process showed nothing waiting on crypto or the keychain.
+
+So in Safari's extension process the service worker runs on the main thread.
+`WorkerGlobalScope::serializeAndWrapCryptoKey` posts the wrap to the main
+thread and blocks the calling thread until it's done; the calling thread *is*
+the main thread, so the task never runs: a self-deadlock. No JavaScript
+timeout can fire, and the popup and options page (same process) freeze too,
+until the extension is turned off and on. Reading a CryptoKey back
+(`unwrapCryptoKey`) takes the same route.
+
+The earlier "leading hypothesis" below (waiting on the UI process) was close
+but wrong about where it waits: the IPC is never even sent.
+
+Trimmed main-thread stack (offsets and addresses removed; full sample kept
+outside the repo):
+
+```
+858 Thread_40574409   DispatchQueue_1: com.apple.main-thread  (serial)
+  start (dyld) → WebKit::XPCServiceMain → xpc_main → -[NSRunLoop run] → __CFRunLoopRun
+  WTF::RunLoop::performWork(void*)  (JavaScriptCore)
+  WebCore::WorkerMainRunLoop::postTaskForMode(...)::$_0 … call()  (WebCore)
+  WebCore::EventLoop::run(JSC::VM&, std::optional<WTF::ApproximateTime>)
+  WebCore::IDBOpenDBRequest::dispatchEvent(WebCore::Event&)
+  WebCore::IDBRequest::dispatchEvent(WebCore::Event&)
+  WebCore::EventTarget::fireEventListeners(...)
+  WebCore::JSEventListener::handleEvent(...)
+  WebCore::MicrotaskQueue::performMicrotaskCheckpoint(JSC::VM&)
+  JSC::runInternalMicrotask(...)
+  ??? ×5  (JIT code)
+  WebCore::jsIDBObjectStorePrototypeFunction_put(...)
+  WebCore::IDBObjectStore::put(...)
+  WebCore::IDBObjectStore::putOrAdd(...)
+  WebCore::SerializedScriptValue::create(...)
+  WebCore::CloneSerializer::serialize(JSC::JSValue)
+  WebCore::CloneSerializer::dumpDerivedTerminal(...)
+  WebCore::serializeAndWrapCryptoKey(JSC::JSGlobalObject*, WebCore::CryptoKeyData&&)
+  WebCore::WorkerGlobalScope::serializeAndWrapCryptoKey(WebCore::CryptoKeyData&&)
+  WebCore::waitWithSTWParticipation(WTF::BinarySemaphore&, JSC::VM&)
+  WTF::BinarySemaphore::waitUntil(...)
+  WTF::ParkingLot::parkConditionallyImpl(...)
+  _pthread_cond_wait → __psynch_cvwait
+```
+
+**Consequence on the code before this change:** a Safari user who saves an
+API key, or an existing user whose plaintext key `migrateSecrets` encrypts at
+background start, froze the extension for good. That can't ship; see "What
+changed" (items 3–6).
+
+## WebKit bug report draft (ready to file)
+
+**Title:** Safari Web Extension service worker deadlocks the extension
+process on IDBObjectStore.put() of a CryptoKey
+
+**Component:** WebKit Extensions / Service Workers (also Web Crypto,
+IndexedDB)
+
+**Versions:** Safari 27.2 (WebKit 22625.2.8.11.9), macOS 27.2.1 (26B131).
+Mac, Apple silicon.
+
+**Steps to reproduce** (minimal extension; wrap with
+`xcrun safari-web-extension-converter` and run the app):
+
+`manifest.json`
+```json
+{
+  "manifest_version": 3,
+  "name": "CryptoKey IDB repro",
+  "version": "1",
+  "background": { "service_worker": "sw.js" },
+  "action": { "default_popup": "popup.html" }
+}
+```
+
+`sw.js`
+```js
+const open = () => new Promise((resolve, reject) => {
+  const req = indexedDB.open('repro', 1);
+  req.onupgradeneeded = () => req.result.createObjectStore('s');
+  req.onsuccess = () => resolve(req.result);
+  req.onerror = () => reject(req.error);
+});
+setTimeout(() => console.log('timer fired'), 3000);
+(async () => {
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt']);
+  console.log('key generated');
+  const db = await open();
+  db.transaction('s', 'readwrite').objectStore('s').put(key, 'k'); // never returns
+  console.log('put returned');
+})();
+```
+
+`popup.html`: any page, e.g. `<p>hello</p>`.
+
+1. Enable the extension in Safari › Settings › Extensions.
+2. Open the service worker's Web Inspector (Develop menu) or watch Console.
+3. Click the toolbar button.
+
+**Expected:** "key generated", "put returned", "timer fired"; the key is
+stored (as it is from an extension page, and in Chrome's extension service
+worker).
+
+**Actual:** "key generated" only. The worker never logs again, the timer
+never fires, the inspector stops evaluating, and the popup doesn't open.
+The extension stays frozen until it is turned off and on in Safari ›
+Settings. A `sample` of the extension's WebContent process shows its main
+thread running the worker's `WorkerMainRunLoop` and parked in
+`WorkerGlobalScope::serializeAndWrapCryptoKey` →
+`waitWithSTWParticipation(BinarySemaphore&)` (stack below). The wrap task it
+waits for is posted to that same main thread, so it can never run.
+
+**Stack:** (paste the trimmed stack from the section above)
+
+**Notes:** Extension pages (popup, options, a non-persistent background page)
+take `Document::serializeAndWrapCryptoKey` and don't block their own
+thread this way. Not checked: a regular website's service worker, which
+normally has its own thread. Likely related to the worker-wrap path added for
+[bug 183167](https://bugs.webkit.org/show_bug.cgi?id=183167) (276088@main,
+276197@main) combined with extension service workers running on the main
+thread. Workaround: background page (`"background": {"scripts": [...],
+"persistent": false}`), or never store a CryptoKey from the worker.
+
+## What WebKit's source says (main, fetched 2026-12-06; written before the sample)
 
 No public report of `crypto.subtle` never settling in a Safari service worker
 or extension worker turned up (WebKit Bugzilla quick search for CryptoKey /
@@ -94,7 +229,7 @@ and `WebPageProxy.messages.in` (both `Synchronous`),
 `Source/WebCore/crypto/SubtleCrypto.cpp`. Bugzilla REST for 183167 (comments
 and commits). Safari 27.2 may differ from main.
 
-## Background page instead of service worker (decision input, nothing built)
+## Background page instead of service worker (evaluation; now built, see "What changed" 3)
 
 From WebKit source (`UIProcess/Extensions/WebExtension.cpp`,
 `Cocoa/WebExtensionContextCocoa.mm`, `WebExtensionContext.cpp`) and Apple's
@@ -135,7 +270,7 @@ Costs and compatibility:
   behind the Safari branch, test update, doc), then a live pass by Rob.
   Chrome/Edge are untouched (they keep `service_worker`).
 
-**Recommendation:** run the self-test first (one Safari session). The page
+**Recommendation (before the sample; superseded):** run the self-test first (one Safari session). The page
 is an extension page with its own page ID, so its `page.*` lines show what a
 background page would get: if `page.idb.cryptoKey.*` and `page.fetch.*` pass
 where `worker.*` fails or hangs, switch the Safari build to a background page
@@ -186,6 +321,72 @@ implemented. Options for a decision:
      own limit helps, and only if its process isn't also blocked.
 2. `7b7d2d9` **Self-test page** (below).
 
+3. `03bc5eb` **Safari background is a non-persistent page.**
+   `build.mjs`'s Safari manifest transform now writes
+   `"background": { "scripts": ["background.js"], "persistent": false }`
+   (it used to keep `service_worker` and drop `type`). Chrome and Edge are
+   unchanged: `dist/manifest.json` and `dist-store/manifest.json` are
+   byte-identical to 0da9636's. The bundle was already a classic IIFE.
+   Sources for the form:
+   - WebKit `Source/WebKit/UIProcess/Extensions/WebExtension.cpp` (main,
+     fetched 2026-12-06), `populateBackgroundPropertiesIfNeeded`: reads
+     `scripts`, `page`, `service_worker`, `type`, `persistent`,
+     `preferred_environment`; with only `scripts` the environment is
+     `Document`; `persistent` defaults to false for MV3, and `true` under
+     MV3 records "A `manifest_version` greater-than or equal to `3` must be
+     non-persistent." `generatedBackgroundContent` makes
+     `_generated_background_page.html` with one `<script src="…">` per entry
+     (`type="module"` only when `type: "module"`).
+   - Apple, [Optimizing your web extension for Safari](https://developer.apple.com/documentation/safariservices/optimizing-your-web-extension-for-safari):
+     "Your background page must be nonpersistent or you must declare your
+     background script as a service worker if you're using manifest version 3."
+   - MDN browser-compat-data: `background.scripts`, Safari 14.
+
+   **Audit of worker-vs-page differences** (background.ts and everything it
+   bundles):
+   - No `self`, `ServiceWorkerGlobalScope`, `importScripts`, `clients`,
+     `registration`, `skipWaiting` or `waitUntil` anywhere in `src/` outside
+     content scripts and tests.
+   - No `typeof window` / `typeof document` branches in shared code. The only
+     `document` users are page-only modules (`label-mode.ts`, the popup,
+     options and self-test pages), none bundled into the background.
+     `navigator.platform` is popup/options only.
+   - `runtime.onInstalled` / `onStartup`, `alarms` (created and listened to
+     the same way), `storage.session` (Safari 16.4+; the `memoryArea`
+     fallback still only lives in the background, now a page),
+     `permissions.onAdded`, `scripting.registerContentScripts` (idempotent
+     via `getRegisteredContentScripts`, runs on every background load as
+     before), `runtime.onMessage` (no other extension page registers a
+     listener, so nothing else can answer), and `chrome.runtime.sendNativeMessage`
+     in `bridge.ts`: all extension-context APIs that WebKit exposes to pages
+     too (`sendNativeMessage` is `[MainWorldOnly]`, i.e. any extension page).
+   - Timers: WebKit turns off hidden-page timer throttling for the
+     background web view.
+   - webextension-polyfill picks the same native object in a page as in a
+     worker.
+   - Lifetime: unchanged (30 s idle unload, woken by alarms, messages and
+     `permissions.onAdded`).
+   - Bundle format: classic IIFE, as before; `background.js` stays at the
+     resources root, so `project.yml` needs no change.
+   - The self-test's context check (and the new guard) use
+     `src/background-context.ts`.
+4. `b23f9ff` **Guard: no CryptoKey storage in a Safari service worker.**
+   `refuseCryptoKeysWhen` (secrets.ts) wraps the IndexedDB key store in the
+   Safari build. If the background is running as a service worker
+   (`ServiceWorkerGlobalScope` exists and the global scope is one), load and
+   save fail at once with `KeyStoreBlockedError` (a storage error: nothing
+   stored, the options page shows the existing storage-error text), `probe`
+   answers false without touching IndexedDB, and deleting the database still
+   works. The start-up migration therefore deletes and flags a plaintext key
+   (`storage-error`) instead of freezing. Checked on every call, so pages are
+   never affected. Chrome and Edge bundles don't include it (esbuild drops
+   it). 9 unit tests (`key-store-guard.test.ts`).
+5. `ee082ef` **Self-test changes** (diagnostics builds only): order, skip,
+   saved progress, `env.context`, "Run self-test" link. See "Self-test page".
+6. `e58ab6b` **Self-test lines in the Mac's unified log** (diagnostics
+   extension + Debug app builds only). See "Reading the self-test from the
+   unified log".
+
 ## New user-facing strings
 
 - Options page, Save gave no answer within 40 s (new): "Sorry, saving your key
@@ -202,6 +403,19 @@ implemented. Options for a decision:
   needs, here and in the background. Nothing secret is shown.", buttons "Run
   again" / "Copy report", "Copied." / "Couldn’t copy. Select the text and copy
   it instead.", and the report lines.
+
+- Settings page, `--diagnostics` builds only (new), a link at the top:
+  "Run self-test".
+- Self-test page (new or changed, diagnostics only): header line
+  "Tokenomics self-test, <ISO time>, run <runId>";
+  "Previous run stopped after: <last line>" followed by that run's lines;
+  `env.context: ok — page; manifest background: scripts` (or
+  `service_worker; manifest background: service_worker`);
+  `worker.idb.cryptoKey.<generate|put|get|use|delete>: skip — known to freeze a Safari service worker (0 ms)`;
+  `…: skip — the background did not report its context (0 ms)`.
+- No new strings for normal users: a blocked key save reuses "Sorry, your
+  browser couldn’t store your API key securely, so we didn’t save it. Please
+  try again. If this keeps happening, try restarting your browser."
 
 ## Self-test page
 
@@ -224,10 +438,24 @@ then "Tokenomics self-test: done". Lines look like
 `worker.idb.cryptoKey.put: timeout — no answer after 5000 ms (5003 ms)`; a
 dead background shows `worker: no answer — main checks (TimeoutError)`.
 
-Order: page main checks, worker main checks, then
-`started: worker key-store checks…`, worker CryptoKey checks,
-`started: page key-store checks…`, page CryptoKey checks, `finished`. If the
-page freezes, the last "started" line says which context froze; screenshot it.
+Open it from the "Run self-test" link at the top of Tokenomics' settings
+page (diagnostics builds only), or type the address as before.
+
+Order: page main checks, worker main checks (lines are `worker.…` whatever
+the background is), then `started: page key-store checks…` and the page's
+CryptoKey checks, then the background's CryptoKey checks **only if** its
+`env.context` said `page`. If it said `service_worker` (Safari build), each
+of `worker.idb.cryptoKey.generate/put/get/use/delete` prints
+`skip — known to freeze a Safari service worker`; if the background didn't
+answer, `skip — the background did not report its context`. The background
+also refuses on its own (same rule), whatever the page asks. Then `finished`.
+
+Freeze evidence: every line is written to `storage.local`
+(`tokenomicsSelfTestProgress`) before the next check starts, the
+background's lines by the background itself. A run that freezes leaves the
+list behind; after the extension is turned off and on, opening the page shows
+"Previous run stopped after: <last line>" and that run's lines above the new
+run. A run that finishes (or stops with an error) clears it.
 
 Checks (one line per call, so a hang names it): `env.*` (user agent,
 version, context kind and manifest background type), `crypto.digest`,
@@ -243,29 +471,128 @@ cookies; prints only HTTP status, "readable" and signed in yes/no; skipped
 without consent; ElevenLabs shows reachability only), `scripting.registered`
 (ids and worlds).
 
+## Reading the self-test from the unified log
+
+Diagnostics extension builds (`node build.mjs --safari --diagnostics`) send
+every self-test line to the app extension's native handler through the same
+`runtime.sendNativeMessage` call the bridge uses. A **Debug** build of the
+TokenomicsSafari app (run from Xcode) writes each to the unified log with
+`Logger(subsystem: "com.robstout.tokenomics.safari.extension", category: "selftest")`
+at `.notice` (persisted) and `privacy: .public`. Release builds don't compile
+that path: the message reaches the bridge decoder and gets the usual error
+reply, which the extension ignores.
+
+Message shapes (JSON, extension → handler):
+- `{ "kind": "diagnostics", "runId": "page-20261206T101530Z-ab12", "seq": 1, "line": "…" }`
+- `{ "kind": "diagnostics", "runId": "…", "done": true, "total": 42 }`
+
+Reply: `{ "ok": true }`. Lines are secret-free by design and capped at 500
+characters (both sides), one line each. Sends never block or fail the
+self-test (2 s limit, errors dropped); only the line before a step that might
+freeze (`started: …` and each key-store line) is awaited, so it is in the log
+before the freeze.
+
+Run ids:
+- `page-<UTC time>-<4 chars>`: started on the self-test page; the page's own
+  lines. The background's lines for that run use `<runId>-bg-main` and
+  `<runId>-bg-keystore`.
+- `auto-<UTC time>-<4 chars>`: the background's own run, at background start
+  and every 3 minutes (alarm `tokenomics-selftest`). Because Safari's
+  background unloads when idle and is woken every minute by the bridge
+  heartbeat, a run starts only if the last one began at least 150 s ago
+  (time kept in `storage.session`). Same background checks as the page asks
+  for (all of them; none need a page or a user gesture), CryptoKey checks
+  skipped while the background is a service worker, sign-in fetches skipped
+  without consent. Writes nothing to `storage.local`.
+
+Log lines: `selftest <runId> <seq> <line>` and `selftest <runId> done <total>`.
+
+Read the last hour:
+
+```
+/usr/bin/log show --last 1h --info --style compact \
+  --predicate 'subsystem == "com.robstout.tokenomics.safari.extension" AND category == "selftest"'
+```
+
+One run (page lines plus its background lines):
+
+```
+/usr/bin/log show --last 1h --info --style compact \
+  --predicate 'subsystem == "com.robstout.tokenomics.safari.extension" AND category == "selftest" AND composedMessage CONTAINS "page-20261206T101530Z-ab12"'
+```
+
+Live: `/usr/bin/log stream --level info --predicate '<same predicate>'`.
+
+No extra permissions are needed: the extension already has
+`nativeMessaging`, the handler already runs for the bridge, and reading the
+unified log for this subsystem needs no entitlement or admin rights on the
+same Mac (`.notice` is stored by default; `--info` is only to be safe).
+
+Not covered by Swift unit tests: the handler target
+(`TokenomicsSafariExtension`) has no test target (`TokenomicsTests` tests the
+menu-bar app only). The parser was checked with a throwaway `swiftc` build of
+`SelfTestLogMessage.swift` (line, done, bridge request ignored, other kind,
+missing fields, empty run id, 500-char cap), and the handler was type-checked
+in Debug and Release; a Release `swiftc -O` build has no "selftest" string.
+
 ## Live checklist (Safari)
 
-1. Self-test build, open the page, wait for "done" (or a freeze). Copy the
-   report. Key questions: does `worker.idb.cryptoKey.put` time out or freeze
-   while `worker.crypto.generateKey.*` is ok? Does `page.idb.cryptoKey.*`
-   pass? Which `page.fetch.*` / `worker.fetch.*` say "signed in: yes" with
-   the sites signed in?
-2. Normal Safari build: paste a valid ElevenLabs key, Save. Within ~25 s the
-   page must show either "Connected." or the storage-error text, never stay
-   on "Checking key…". `storage.local` must not contain the key in plaintext.
-3. Right after a failed save, open the popup: it must open and show data;
-   Refresh must finish.
-4. Save again in the same worker: it must try again (and fail or succeed),
-   not hang immediately.
-5. Chrome: save, read, remove a key as before (`dist/`); unchanged behaviour.
+Build: `node build.mjs --safari --diagnostics`, `xcodegen generate` (new
+Swift file `TokenomicsSafariExtension/SelfTestLogMessage.swift`), then build
+and run the TokenomicsSafari scheme in **Debug**. Afterwards rebuild with
+`node build.mjs --safari` before anything is packaged.
+
+1. Safari › Settings › Extensions: turn Tokenomics off and on (fresh
+   background). Within a few seconds the unified log (command above) shows an
+   `auto-…` run; its `worker.env.context` line must say
+   `page; manifest background: scripts`.
+2. Open settings: the "Run self-test" link is at the top. Click it. Expected:
+   - `page.env.context: ok — page; …` and `worker.env.context: ok — page;
+     manifest background: scripts`.
+   - `started: page key-store checks…`, then `page.idb.cryptoKey.generate`,
+     `.put`, `.get`, `.use`, `.delete` each `ok`, `page.idb.deleteDatabase: ok`.
+   - `started: worker key-store checks…`, then the same five `worker.…`
+     lines `ok`. This is the background page's route; if it freezes here, the
+     next load shows "Previous run stopped after: started: worker key-store
+     checks…" (or the last `worker.idb.cryptoKey.*` line) and the log shows
+     the same; report it, it means the page route deadlocks too.
+   - `finished`, title "Tokenomics self-test: done". Reload: no "Previous run"
+     block.
+   - `page.fetch.*` / `worker.fetch.*`: note which say "signed in: yes" now
+     that the background is a page (cookies; decides the in-tab reading
+     question).
+3. In the log: the page run's lines under `page-…`, the background's under
+   `page-…-bg-main` / `-bg-keystore`, each closed by `done <total>`.
+4. Normal Safari build (`node build.mjs --safari`, rebuild the app): paste a
+   valid ElevenLabs key, Save → "Connected." within a few seconds, never stuck
+   on "Checking key…". Popup opens and Refresh finishes. Reopen settings: the
+   key shows as saved. Quit and reopen Safari: still saved and read.
+5. Existing user path: with a plaintext key from 1.1.4 in `storage.local`,
+   start the new build: the key is encrypted in place (no freeze, no
+   "removed" notice).
+6. Chrome: load `dist/`; save, read, remove a key as before. Its manifest is
+   unchanged (`service_worker`), and no "Run self-test" link appears.
 
 ## Not verified
 
-- Nothing here ran in a real Safari. The cause above is a hypothesis from
-  WebKit main; Safari 27.2 may differ.
-- Whether a JavaScript timeout can fire at all during the hang (not if the
-  worker thread is blocked in the semaphore).
+- Nothing here ran in a real Safari after the change: the background page,
+  the guard, the self-test changes and the unified-log path are tested only
+  with unit tests and builds. The Xcode app wasn't built here.
+- Whether a CryptoKey put from the background **page** works in Safari 27.2.
+  From source it takes `Document::serializeAndWrapCryptoKey` (synchronous IPC
+  to the UI process, not a wait on its own thread), and the self-test's
+  `page.idb.cryptoKey.*` lines measure the same route, but they didn't get
+  to run in the sampled session.
+- A key stored before (by the worker) may not unwrap in the page (different
+  master-key source); the extension then treats it as "no key" and asks
+  again. In practice no worker save ever completed on Safari 27.2.
+- Safari 17 (macOS 14) runs Safari's older extension stack; Apple's doc
+  allows a non-persistent MV3 background page there, but it isn't tested.
+- That an automatic run finishes before Safari unloads an idle background
+  page (fetch checks take a few seconds; pending work may not count as
+  activity). A cut-off run shows up in the log as a run without `done`.
+- That Safari delivers a `sendNativeMessage` already issued before the
+  process freezes (the sender waits for the reply of the line before a risky
+  step, so the line should be logged first).
 - Whether Safari lets a typed `safari-web-extension://…/diagnostics/…` URL
-  open (it does for the options page's own tab; untested for a page not
-  listed in the manifest).
-- Background-page behaviour for crypto and cookies (inferred from source).
+  open (the new link avoids typing it).
