@@ -6,18 +6,20 @@ const outdir = 'dist-test';
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
 
-const entryPoints = [];
+// `*.safari.test.ts` run with the Safari build's define (the in-tab route,
+// per-provider tab states); every other test with the Chrome/Edge one.
+const chromeTests = [];
+const safariTests = [];
 for await (const file of glob('src/**/*.test.ts')) {
-  entryPoints.push(file);
+  (file.endsWith('.safari.test.ts') ? safariTests : chromeTests).push(file);
 }
 
-if (entryPoints.length === 0) {
+if (chromeTests.length + safariTests.length === 0) {
   console.log('No test files found.');
   process.exit(0);
 }
 
-await esbuild.build({
-  entryPoints,
+const shared = {
   outdir,
   bundle: true,
   platform: 'node',
@@ -30,8 +32,12 @@ await esbuild.build({
   // Each test file becomes a self-contained .mjs sibling layout matching src/.
   outbase: 'src',
   outExtension: { '.js': '.mjs' },
-  // The self-test's build defines (build.mjs), off as in a normal build.
-  define: { __DIAGNOSTICS__: 'false', __BUILD_STAMP__: '""', __SAFARI_BUILD__: 'false' },
-});
+};
+
+// The self-test's build defines (build.mjs), off as in a normal build.
+const defines = (safari) => ({ __DIAGNOSTICS__: 'false', __BUILD_STAMP__: '""', __SAFARI_BUILD__: String(safari) });
+
+if (chromeTests.length > 0) await esbuild.build({ ...shared, entryPoints: chromeTests, define: defines(false) });
+if (safariTests.length > 0) await esbuild.build({ ...shared, entryPoints: safariTests, define: defines(true) });
 
 console.log(`Test bundles → ${outdir}/`);
