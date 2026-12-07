@@ -12,7 +12,7 @@
 import browser from 'webextension-polyfill';
 import { directFetch, type SiteFetch } from './site-fetch';
 import type { TabReadProvider } from './site-requests';
-import { parseSiteTabStates, SITE_TAB_STATE_KEY, type TabReadState } from './site-tab-state';
+import { siteTabStateKey, type TabReadState } from './site-tab-state';
 import { openSiteTab, tabFetch } from './tab-fetch';
 import { setProviderData } from './storage';
 
@@ -40,14 +40,26 @@ export const siteAccessFor: (provider: TabReadProvider) => Promise<SiteAccess> =
   ? safariAccess
   : backgroundAccess;
 
-async function updateSiteTabState(provider: TabReadProvider, state: TabReadState | null): Promise<void> {
-  const current = parseSiteTabStates((await browser.storage.local.get(SITE_TAB_STATE_KEY))[SITE_TAB_STATE_KEY]);
-  if ((current[provider] ?? null) === state) return;
-  const next = { ...current };
-  if (state) next[provider] = state;
-  else delete next[provider];
+// Writes for one provider go out in the order they were asked for, so a
+// slower earlier write can't land after (and undo) a later one.
+const pendingWrites = new Map<TabReadProvider, Promise<void>>();
+
+async function writeSiteTabState(provider: TabReadProvider, state: TabReadState | null): Promise<void> {
+  const key = siteTabStateKey(provider);
   // Consent-gated like every reading: nothing is written before the user agrees.
-  await setProviderData({ [SITE_TAB_STATE_KEY]: next });
+  if (state) await setProviderData({ [key]: state });
+  else await browser.storage.local.remove(key);
+}
+
+/**
+ * One key per provider, written whole (no read-modify-write), so concurrent
+ * polls of different providers can't overwrite each other's state.
+ */
+function updateSiteTabState(provider: TabReadProvider, state: TabReadState | null): Promise<void> {
+  const previous = pendingWrites.get(provider) ?? Promise.resolve();
+  const write = previous.then(() => writeSiteTabState(provider, state));
+  pendingWrites.set(provider, write.catch(() => undefined));
+  return write;
 }
 
 async function noStateOutsideSafari(): Promise<void> {}

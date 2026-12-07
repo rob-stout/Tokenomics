@@ -94,3 +94,18 @@ test('safari: a private tab opening the site starts no read; a normal one does',
   assert.ok(safari.queries > 0);
   assert.ok(mockLocal.data['claudeSnapshot']);
 });
+
+// ── Tab states under concurrent polls ──────────────────────
+
+test('safari: polls running together each record their own "open the site" state', async () => {
+  resetMockBrowser();
+  resetSafari([]);
+  const outcomes = await Promise.all([bg.pollClaude('alarm'), bg.pollGrok('alarm'), bg.pollUdio('alarm'), bg.pollPerplexity('alarm')]);
+  assert.deepEqual(outcomes, ['no-tab', 'no-tab', 'no-tab', 'no-tab']);
+  for (const p of ['claude', 'grok', 'udio', 'perplexity']) assert.equal(mockLocal.data[`siteTabState.${p}`], 'no-tab');
+  // A tab opens: Claude reads and its note goes; the others keep theirs.
+  resetSafari([tab(1, `${CLAUDE}/new`)], claudeSite);
+  assert.equal(await bg.pollClaude('manual'), 'fresh');
+  assert.equal(mockLocal.data['siteTabState.claude'], undefined);
+  assert.equal(mockLocal.data['siteTabState.grok'], 'no-tab');
+});

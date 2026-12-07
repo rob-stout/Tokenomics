@@ -46,7 +46,7 @@ import { hostOf, missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from '../site-
 import { Header } from './components/Header';
 import { NativeFooter } from './components/NativeFooter';
 import { TabWaitNote } from './components/TabWaitNote';
-import { parseSiteTabStates, SITE_TAB_STATE_KEY, type SiteTabStates } from '../site-tab-state';
+import { applySiteTabStateChanges, parseSiteTabStates, SITE_TAB_STATE_KEYS, type SiteTabStates } from '../site-tab-state';
 import { ProviderTabBar } from './components/ProviderTabBar';
 import { SyncFooter } from './components/SyncFooter';
 import { UsageBar } from './components/UsageBar';
@@ -291,7 +291,7 @@ function UsageApp() {
     void loadBridgeState().then(setBridgeState);
     void getSignedOutProviders().then(setSignedOut);
     if (SAFARI_BUILD) {
-      void browser.storage.local.get(SITE_TAB_STATE_KEY).then((r) => setTabWaits(parseSiteTabStates(r[SITE_TAB_STATE_KEY])));
+      void browser.storage.local.get([...SITE_TAB_STATE_KEYS]).then((r) => setTabWaits(parseSiteTabStates(r)));
     }
     // Pull the Mac's latest (order, visibility, readings) as the popup opens; the
     // storage listeners below update the view when it lands.
@@ -361,8 +361,8 @@ function UsageApp() {
       if (AUTH_STORAGE_KEYS.some((key) => key in changes)) {
         void getSignedOutProviders().then(setSignedOut);
       }
-      if (SITE_TAB_STATE_KEY in changes) {
-        setTabWaits(parseSiteTabStates(changes[SITE_TAB_STATE_KEY]?.newValue));
+      if (SITE_TAB_STATE_KEYS.some((key) => key in changes)) {
+        setTabWaits((prev) => applySiteTabStateChanges(prev, changes));
       }
       if ('bridgeState' in changes) {
         const next = changes['bridgeState']?.newValue as BridgeState | undefined;
