@@ -1,6 +1,19 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { describeError, formatLine, formatReport, prefixed, runCheck, SkipCheck, type CheckResult } from './report';
+import {
+  backgroundContextFrom,
+  backgroundKeyStoreSkip,
+  describeContext,
+  describeError,
+  formatLine,
+  formatReport,
+  KEY_STORE_CHECKS,
+  prefixed,
+  runCheck,
+  SkipCheck,
+  skippedKeyStoreChecks,
+  type CheckResult,
+} from './report';
 import { describeSignIn, SIGN_IN_PROBES } from './sign-in-probes';
 import { PROVIDER_ORIGINS } from '../site-access';
 
@@ -77,4 +90,37 @@ test('self-test: sign-in rules read only the shape, and say no to a signed-out a
 test('self-test: every sign-in call goes to a host the extension already has', () => {
   const hosts = new Set(Object.values(PROVIDER_ORIGINS).flat().map((o) => new URL(o.replace('/*', '/')).host));
   for (const probe of SIGN_IN_PROBES) assert.ok(hosts.has(new URL(probe.url).host), probe.url);
+});
+
+// ── Background context and the CryptoKey checks ────────────
+
+function contextLine(detail: string, status: CheckResult['status'] = 'ok'): CheckResult {
+  return { name: 'env.context', status, detail, ms: 0 };
+}
+
+test('self-test: env.context names the background as service_worker or page, and reads back', () => {
+  assert.equal(describeContext('service_worker', 'service_worker'), 'service_worker; manifest background: service_worker');
+  assert.equal(describeContext('page', 'scripts'), 'page; manifest background: scripts');
+  assert.equal(backgroundContextFrom([contextLine(describeContext('page', 'scripts'))]), 'page');
+  assert.equal(backgroundContextFrom([contextLine(describeContext('service_worker', 'service_worker'))]), 'service_worker');
+  // No answer from the background, or a failed check: unknown.
+  assert.equal(backgroundContextFrom([]), null);
+  assert.equal(backgroundContextFrom([contextLine('TypeError: x', 'fail')]), null);
+});
+
+test('self-test: the background CryptoKey checks run only once a Safari background says it is not a worker', () => {
+  assert.equal(backgroundKeyStoreSkip('page', true), null);
+  assert.equal(backgroundKeyStoreSkip('service_worker', true), 'known to freeze a Safari service worker');
+  assert.equal(backgroundKeyStoreSkip(null, true), 'the background did not report its context');
+  // Chrome / Edge workers store CryptoKeys fine.
+  assert.equal(backgroundKeyStoreSkip('service_worker', false), null);
+});
+
+test('self-test: a skipped key store still prints put, get, use and delete as separate lines', () => {
+  const lines = prefixed('worker', skippedKeyStoreChecks()).map(formatLine);
+  assert.deepEqual(KEY_STORE_CHECKS.slice(1), ['idb.cryptoKey.put', 'idb.cryptoKey.get', 'idb.cryptoKey.use', 'idb.cryptoKey.delete']);
+  assert.ok(lines.includes('worker.idb.cryptoKey.put: skip — known to freeze a Safari service worker (0 ms)'));
+  for (const name of ['put', 'get', 'use', 'delete']) {
+    assert.equal(lines.filter((l) => l.startsWith(`worker.idb.cryptoKey.${name}: skip`)).length, 1);
+  }
 });

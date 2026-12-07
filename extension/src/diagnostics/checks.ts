@@ -5,8 +5,9 @@
  *
  * Two phases. "main" covers everything that can only fail. "keystore" puts a
  * CryptoKey into IndexedDB, which in WebKit blocks the calling thread until the
- * browser hands over its key-wrapping key; that is the step suspected of
- * freezing Safari's worker, so it runs last and on its own.
+ * browser hands over its key-wrapping key. In Safari's extension service
+ * worker that put deadlocks the whole extension process (sampled on Safari
+ * 27.2), so it runs last, on its own, and never in a Safari service worker.
  *
  * Nothing here prints a token, cookie, key, account name, email or body.
  */
@@ -14,7 +15,19 @@
 import browser from 'webextension-polyfill';
 import { hasConsent } from '../storage';
 import { PROVIDER_ORIGINS } from '../site-access';
-import { runCheck, SkipCheck, type CheckResult } from './report';
+import { scriptContext } from '../background-context';
+import { SAFARI_BUILD } from '../site-access';
+import { appendProgress } from './progress';
+import {
+  backgroundKeyStoreSkip,
+  describeContext,
+  formatLine,
+  prefixed,
+  runCheck,
+  SkipCheck,
+  skippedKeyStoreChecks,
+  type CheckResult,
+} from './report';
 import { describeSignIn, SIGN_IN_PROBES } from './sign-in-probes';
 
 export type DiagnosticsPhase = 'main' | 'keystore';
@@ -23,30 +36,27 @@ const SCRATCH_DB = 'tokenomics-selftest';
 const SCRATCH_STORE = 'scratch';
 const SCRATCH_STORAGE_KEY = 'tokenomicsSelfTestScratch';
 
-/** Results go out one at a time so the page can show progress (and where a freeze hit). */
-export type OnResult = (result: CheckResult) => void;
+/**
+ * Results go out one at a time so the page can show progress (and where a
+ * freeze hit). Awaited: a caller that saves each line must finish saving it
+ * before the next check, which may freeze the process, starts.
+ */
+export type OnResult = (result: CheckResult) => void | Promise<void>;
 
 // ── Environment ────────────────────────────────────────────
-
-function contextKind(): string {
-  const g = globalThis as { ServiceWorkerGlobalScope?: abstract new () => unknown; document?: unknown };
-  if (typeof g.ServiceWorkerGlobalScope === 'function' && globalThis instanceof g.ServiceWorkerGlobalScope) {
-    return 'service worker';
-  }
-  return typeof g.document === 'object' ? 'page' : 'other worker';
-}
 
 function declaredBackground(): string {
   const bg = (browser.runtime.getManifest() as { background?: Record<string, unknown> }).background ?? {};
   if (typeof bg['service_worker'] === 'string') return 'service_worker';
-  if (Array.isArray(bg['scripts']) || typeof bg['page'] === 'string') return 'page (scripts)';
+  if (Array.isArray(bg['scripts'])) return 'scripts';
+  if (typeof bg['page'] === 'string') return 'page';
   return 'none';
 }
 
 async function environment(onResult: OnResult): Promise<void> {
-  onResult(await runCheck('env.userAgent', async () => navigator.userAgent));
-  onResult(await runCheck('env.version', async () => browser.runtime.getManifest().version));
-  onResult(await runCheck('env.context', async () => `this context is a ${contextKind()}; manifest background is ${declaredBackground()}`));
+  await onResult(await runCheck('env.userAgent', async () => navigator.userAgent));
+  await onResult(await runCheck('env.version', async () => browser.runtime.getManifest().version));
+  await onResult(await runCheck('env.context', async () => describeContext(scriptContext(), declaredBackground())));
 }
 
 // ── crypto.subtle ──────────────────────────────────────────
@@ -61,19 +71,19 @@ async function roundTrip(key: CryptoKey): Promise<void> {
 }
 
 async function cryptoChecks(onResult: OnResult): Promise<void> {
-  onResult(await runCheck('crypto.digest', async () => {
+  await onResult(await runCheck('crypto.digest', async () => {
     const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('self-test'));
     return `${hash.byteLength} bytes`;
   }));
-  onResult(await runCheck('crypto.generateKey.nonExtractable', async () => {
+  await onResult(await runCheck('crypto.generateKey.nonExtractable', async () => {
     const key = await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt']);
     return `extractable=${key.extractable}`;
   }));
-  onResult(await runCheck('crypto.generateKey.extractable', async () => {
+  await onResult(await runCheck('crypto.generateKey.extractable', async () => {
     const key = await crypto.subtle.generateKey(AES, true, ['encrypt', 'decrypt']);
     return `extractable=${key.extractable}`;
   }));
-  onResult(await runCheck('crypto.importKey.raw', async () => {
+  await onResult(await runCheck('crypto.importKey.raw', async () => {
     const key = await crypto.subtle.importKey('raw', crypto.getRandomValues(new Uint8Array(32)), 'AES-GCM', false, ['encrypt']);
     return `type=${key.type}`;
   }));
@@ -81,12 +91,12 @@ async function cryptoChecks(onResult: OnResult): Promise<void> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   let key: CryptoKey | null = null;
   let sealed: ArrayBuffer | null = null;
-  onResult(await runCheck('crypto.encrypt', async () => {
+  await onResult(await runCheck('crypto.encrypt', async () => {
     key = await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt']);
     sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('self-test'));
     return `${(sealed as ArrayBuffer).byteLength} bytes`;
   }));
-  onResult(await runCheck('crypto.decrypt', async () => {
+  await onResult(await runCheck('crypto.decrypt', async () => {
     if (!key || !sealed) throw new SkipCheck('nothing encrypted');
     const opened = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, sealed);
     if (new TextDecoder().decode(opened) !== 'self-test') throw new Error('decrypted text differs');
@@ -135,56 +145,56 @@ function deleteScratch(): Promise<string> {
 }
 
 async function indexedDbChecks(onResult: OnResult): Promise<void> {
-  onResult(await runCheck('idb.open', async () => {
+  await onResult(await runCheck('idb.open', async () => {
     (await openScratch()).close();
     return `opened ${SCRATCH_DB}`;
   }));
-  onResult(await runCheck('idb.string.put', async () => {
+  await onResult(await runCheck('idb.string.put', async () => {
     await scratchTx('readwrite', (s) => s.put('hello', 'text'));
     return 'stored';
   }));
-  onResult(await runCheck('idb.string.get', async () => {
+  await onResult(await runCheck('idb.string.get', async () => {
     const back = await scratchTx('readonly', (s) => s.get('text'));
     if (back !== 'hello') throw new Error('read back a different value');
     return 'matches';
   }));
-  onResult(await runCheck('idb.string.delete', async () => {
+  await onResult(await runCheck('idb.string.delete', async () => {
     await scratchTx('readwrite', (s) => s.delete('text'));
     return 'deleted';
   }));
 }
 
-/** The suspected freeze: storing and reading a CryptoKey from IndexedDB. */
+/** Storing and reading a CryptoKey from IndexedDB (the Safari service-worker freeze). */
 async function keyStoreChecks(onResult: OnResult): Promise<void> {
   let key: CryptoKey | null = null;
   // generateKey is its own check (crypto.generateKey.*), so this line is the put alone.
   let fresh: CryptoKey | null = null;
-  onResult(await runCheck('idb.cryptoKey.generate', async () => {
+  await onResult(await runCheck('idb.cryptoKey.generate', async () => {
     fresh = await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt']);
     return 'non-extractable AES-GCM key made';
   }));
-  onResult(await runCheck('idb.cryptoKey.put', async () => {
+  await onResult(await runCheck('idb.cryptoKey.put', async () => {
     const toStore = fresh;
     if (!toStore) throw new SkipCheck('no key to store');
     await scratchTx('readwrite', (s) => s.put(toStore, 'key'));
     return 'stored';
   }));
-  onResult(await runCheck('idb.cryptoKey.get', async () => {
+  await onResult(await runCheck('idb.cryptoKey.get', async () => {
     const back = await scratchTx<unknown>('readonly', (s) => s.get('key'));
     if (!(back instanceof CryptoKey)) throw new Error(back === undefined ? 'nothing stored' : 'not a CryptoKey');
     key = back;
     return `CryptoKey, extractable=${back.extractable}`;
   }));
-  onResult(await runCheck('idb.cryptoKey.use', async () => {
+  await onResult(await runCheck('idb.cryptoKey.use', async () => {
     if (!key) throw new SkipCheck('no key read back');
     await roundTrip(key);
     return 'read-back key encrypts and decrypts';
   }));
-  onResult(await runCheck('idb.cryptoKey.delete', async () => {
+  await onResult(await runCheck('idb.cryptoKey.delete', async () => {
     await scratchTx('readwrite', (s) => s.delete('key'));
     return 'deleted';
   }));
-  onResult(await runCheck('idb.deleteDatabase', deleteScratch));
+  await onResult(await runCheck('idb.deleteDatabase', deleteScratch));
 }
 
 // ── storage.local / storage.session ────────────────────────
@@ -207,8 +217,8 @@ async function areaRoundTrip(area: AreaLike | undefined): Promise<string> {
 
 async function storageChecks(onResult: OnResult): Promise<void> {
   const storage = browser.storage as unknown as { local: AreaLike; session?: AreaLike };
-  onResult(await runCheck('storage.local', () => areaRoundTrip(storage.local)));
-  onResult(await runCheck('storage.session', () => areaRoundTrip(storage.session)));
+  await onResult(await runCheck('storage.local', () => areaRoundTrip(storage.local)));
+  await onResult(await runCheck('storage.session', () => areaRoundTrip(storage.session)));
 }
 
 // ── Site access ────────────────────────────────────────────
@@ -216,7 +226,7 @@ async function storageChecks(onResult: OnResult): Promise<void> {
 async function permissionChecks(onResult: OnResult): Promise<void> {
   for (const origins of Object.values(PROVIDER_ORIGINS)) {
     for (const origin of origins ?? []) {
-      onResult(await runCheck(`permissions.${origin}`, async () =>
+      await onResult(await runCheck(`permissions.${origin}`, async () =>
         (await browser.permissions.contains({ origins: [origin] })) ? 'granted' : 'not granted',
       ));
     }
@@ -227,13 +237,13 @@ async function permissionChecks(onResult: OnResult): Promise<void> {
 
 async function fetchChecks(onResult: OnResult): Promise<void> {
   if (!(await hasConsent())) {
-    onResult(await runCheck('fetch', async () => {
+    await onResult(await runCheck('fetch', async () => {
       throw new SkipCheck('skipped: you haven’t agreed on the consent screen');
     }));
     return;
   }
   for (const probe of SIGN_IN_PROBES) {
-    onResult(await runCheck(`fetch.${probe.provider}`, async (signal) => {
+    await onResult(await runCheck(`fetch.${probe.provider}`, async (signal) => {
       // A failed CORS check or a blocked request rejects here ("Load failed").
       const res = await fetch(probe.url, { credentials: 'include', headers: probe.headers, signal });
       let body: unknown = null;
@@ -250,7 +260,7 @@ async function fetchChecks(onResult: OnResult): Promise<void> {
 // ── Registered content scripts ─────────────────────────────
 
 async function scriptingChecks(onResult: OnResult): Promise<void> {
-  onResult(await runCheck('scripting.registered', async () => {
+  await onResult(await runCheck('scripting.registered', async () => {
     const scripting = (browser as unknown as { scripting?: { getRegisteredContentScripts(): Promise<{ id: string; world?: string }[]> } }).scripting;
     if (!scripting) throw new SkipCheck('scripting API not available here');
     const scripts = await scripting.getRegisteredContentScripts();
@@ -275,9 +285,28 @@ export async function runDiagnostics(phase: DiagnosticsPhase, onResult: OnResult
   await scriptingChecks(onResult);
 }
 
-/** The background's side: collect everything, answer once. */
+/**
+ * The background's side: collect everything, answer once. Each line is also
+ * saved as it finishes (see progress.ts), so a freeze here still leaves the
+ * last finished check behind for the page to show after a restart.
+ *
+ * Never runs the CryptoKey checks in a Safari service worker, whatever the
+ * page asked: they deadlock it (the page checks first too; this is the guard).
+ */
 export async function collectDiagnostics(phase: DiagnosticsPhase): Promise<CheckResult[]> {
+  if (phase === 'keystore') {
+    const skip = backgroundKeyStoreSkip(scriptContext(), SAFARI_BUILD);
+    if (skip) return skippedKeyStoreChecks(skip);
+  }
   const results: CheckResult[] = [];
-  await runDiagnostics(phase, (r) => results.push(r));
+  await runDiagnostics(phase, async (r) => {
+    results.push(r);
+    await saveLine(formatLine(prefixed('worker', [r])[0] as CheckResult));
+  });
   return results;
+}
+
+/** Saving is evidence only: a failed write must not stop the self-test. */
+async function saveLine(line: string): Promise<void> {
+  await appendProgress(browser.storage.local, line).catch(() => undefined);
 }

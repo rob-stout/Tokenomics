@@ -70,3 +70,46 @@ export function formatReport(results: readonly CheckResult[]): string {
 export function prefixed(prefix: string, results: readonly CheckResult[]): CheckResult[] {
   return results.map((r) => ({ ...r, name: `${prefix}.${r.name}` }));
 }
+
+// ── Background context and the CryptoKey checks ────────────
+
+/** The CryptoKey-in-IndexedDB checks, in run order; one report line each. */
+export const KEY_STORE_CHECKS = [
+  'idb.cryptoKey.generate',
+  'idb.cryptoKey.put',
+  'idb.cryptoKey.get',
+  'idb.cryptoKey.use',
+  'idb.cryptoKey.delete',
+] as const;
+
+export const KEY_STORE_SKIP_REASON = 'known to freeze a Safari service worker';
+
+/** One "skip" line per CryptoKey check, so the report still names each call. */
+export function skippedKeyStoreChecks(reason: string = KEY_STORE_SKIP_REASON): CheckResult[] {
+  return KEY_STORE_CHECKS.map((name) => ({ name, status: 'skip', detail: reason, ms: 0 }));
+}
+
+export type ReportedContext = 'service_worker' | 'page' | 'other';
+
+/** `env.context` detail: the context first, so it can be read back (backgroundContextFrom). */
+export function describeContext(context: ReportedContext, manifestBackground: string): string {
+  return `${context}; manifest background: ${manifestBackground}`;
+}
+
+/** The context an `env.context` line reported, or null if there is none (the background didn't answer). */
+export function backgroundContextFrom(results: readonly CheckResult[]): ReportedContext | null {
+  const line = results.find((r) => r.name === 'env.context' && r.status === 'ok');
+  const context = line?.detail.split(';')[0]?.trim();
+  return context === 'service_worker' || context === 'page' || context === 'other' ? context : null;
+}
+
+/**
+ * Why the background's CryptoKey checks must not run, or null to run them.
+ * In Safari's extension service worker the first put deadlocks the whole
+ * extension, so they run only once the background has said it is not one.
+ */
+export function backgroundKeyStoreSkip(context: ReportedContext | null, safariBuild: boolean): string | null {
+  if (context === null) return 'the background did not report its context';
+  if (context === 'service_worker' && safariBuild) return KEY_STORE_SKIP_REASON;
+  return null;
+}

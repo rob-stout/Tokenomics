@@ -760,6 +760,20 @@ function Options({ onStop }: { onStop: () => void }) {
   );
 }
 
+// True only in `--diagnostics` builds (build.mjs), so esbuild drops the link
+// (and its text) from every normal and store bundle.
+declare const __DIAGNOSTICS__: boolean;
+
+/** Testing only: a way into the self-test page without typing its address. */
+function SelfTestLink() {
+  if (!__DIAGNOSTICS__) return null;
+  return (
+    <p class="options-page" style={{ paddingBottom: 0 }}>
+      <a href="../diagnostics/diagnostics.html">Run self-test</a>
+    </p>
+  );
+}
+
 /** Shows the consent screen until the user agrees, then the settings page. */
 function OptionsRoot() {
   // null while the stored answer loads — render nothing rather than flash.
@@ -784,12 +798,20 @@ function OptionsRoot() {
   if (consented === null) return null;
   if (!consented) {
     return (
-      <div class="options-page">
-        <ConsentScreen onAgree={() => void handleAgree()} />
-      </div>
+      <>
+        <SelfTestLink />
+        <div class="options-page">
+          <ConsentScreen onAgree={() => void handleAgree()} />
+        </div>
+      </>
     );
   }
-  return <Options onStop={() => void handleStop()} />;
+  return (
+    <>
+      <SelfTestLink />
+      <Options onStop={() => void handleStop()} />
+    </>
+  );
 }
 
 // ── Entry ────────────────────────────────────────────
