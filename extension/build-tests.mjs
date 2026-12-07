@@ -30,6 +30,8 @@ await esbuild.build({
   // Each test file becomes a self-contained .mjs sibling layout matching src/.
   outbase: 'src',
   outExtension: { '.js': '.mjs' },
+  // The self-test's build defines (build.mjs), off as in a normal build.
+  define: { __DIAGNOSTICS__: 'false', __BUILD_STAMP__: '""' },
 });
 
 console.log(`Test bundles → ${outdir}/`);

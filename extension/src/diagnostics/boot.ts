@@ -13,6 +13,8 @@
 import { nativeLog, newRunId, sendToNativeHandler, type NativeLog } from './native-log';
 import { describeError } from './report';
 
+// Build defines (build.mjs; build-tests.mjs sets them for node tests). Used
+// directly, not through typeof, so esbuild drops this code from other builds.
 declare const __DIAGNOSTICS__: boolean;
 declare const __BUILD_STAMP__: string;
 
