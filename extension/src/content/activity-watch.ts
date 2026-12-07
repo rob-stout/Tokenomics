@@ -6,6 +6,12 @@
 import browser from 'webextension-polyfill';
 import { hasConsent } from '../storage';
 import { watchActivity } from './after-activity';
+import { listenForTabProbes } from '../diagnostics/tab-probe-listener';
+
+// Self-test builds only (build.mjs): lets the background ask this tab to make
+// the site's sign-in request, to measure in-tab reading. Dropped elsewhere.
+declare const __DIAGNOSTICS__: boolean;
+if (__DIAGNOSTICS__) listenForTabProbes(browser.runtime);
 
 // Endpoints seen live (2026-11-30) or the sites' well-known send/generate calls.
 const RULES: ReadonlyArray<{ host: RegExp; provider: string; send: RegExp }> = [

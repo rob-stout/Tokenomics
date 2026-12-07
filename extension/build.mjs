@@ -32,6 +32,18 @@ if (diagnostics && store) {
 }
 const outdir = safari ? 'dist-safari' : store ? 'dist-store' : 'dist';
 
+// Self-test builds stamp their lines with the commit and build time, so a run
+// from a fresh build can be told from one by an older copy still loaded.
+function buildStamp() {
+  let hash = 'nogit';
+  try {
+    hash = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
+  } catch {
+    // Not a git checkout: the time alone still tells builds apart.
+  }
+  return `${hash} ${new Date().toISOString()}`;
+}
+
 await rm(outdir, { recursive: true, force: true });
 await mkdir(outdir, { recursive: true });
 
@@ -59,6 +71,8 @@ const shared = {
     __SAFARI_BUILD__: String(safari),
     // False everywhere but --diagnostics, so the self-test code is dropped.
     __DIAGNOSTICS__: String(diagnostics),
+    // Empty outside --diagnostics; only the self-test reads it.
+    __BUILD_STAMP__: JSON.stringify(diagnostics ? buildStamp() : ''),
   },
 };
 

@@ -31,6 +31,7 @@ import {
   type CheckResult,
 } from './report';
 import { describeSignIn, SIGN_IN_PROBES } from './sign-in-probes';
+import { tabProbeChecks } from './tab-probes';
 
 export type DiagnosticsPhase = 'main' | 'keystore';
 
@@ -55,7 +56,37 @@ function declaredBackground(): string {
   return 'none';
 }
 
+// Set by build.mjs: "<short commit> <ISO build time>" in --diagnostics builds.
+declare const __BUILD_STAMP__: string;
+
+const INSTALL_ID_KEY = 'tokenomicsSelfTestInstallId';
+/**
+ * One per loaded copy of this script, so two runs from one background start
+ * share it. Made on first use, not at load, so other builds drop it.
+ */
+let instanceId: string | null = null;
+function instance(): string {
+  instanceId ??= `${Math.random().toString(36).slice(2, 8)} since ${new Date().toISOString()}`;
+  return instanceId;
+}
+
+/**
+ * A random id saved once per browser profile (each Safari profile runs its own
+ * copy of the extension with its own storage), so runs can be told apart by
+ * profile without anything that names the user.
+ */
+async function installId(): Promise<string> {
+  const stored = (await browser.storage.local.get(INSTALL_ID_KEY))[INSTALL_ID_KEY];
+  if (typeof stored === 'string') return stored;
+  const fresh = Math.random().toString(36).slice(2, 8);
+  await browser.storage.local.set({ [INSTALL_ID_KEY]: fresh });
+  return `${fresh} (new)`;
+}
+
 async function environment(onResult: OnResult): Promise<void> {
+  await onResult(await runCheck('env.build', async () => __BUILD_STAMP__ || 'no stamp'));
+  await onResult(await runCheck('env.install', installId));
+  await onResult(await runCheck('env.instance', async () => instance()));
   await onResult(await runCheck('env.userAgent', async () => navigator.userAgent));
   await onResult(await runCheck('env.version', async () => browser.runtime.getManifest().version));
   await onResult(await runCheck('env.context', async () => describeContext(scriptContext(), declaredBackground())));
@@ -337,7 +368,17 @@ async function runBackgroundPhase(
     // The next key-store step may freeze the process: this line goes out first.
     if (phase === 'keystore') await sent;
   };
-  if (phase === 'main') return collect(phase, report);
+  if (phase === 'main') {
+    const results = await collect(phase, report);
+    // Background only: these ask a site's open tab to read it (see tab-probes.ts).
+    if (await hasConsent()) {
+      await tabProbeChecks(async (r) => {
+        results.push(r);
+        await report(r);
+      });
+    }
+    return results;
+  }
 
   const skip = await claimKeyStoreChecks(log.runId, auto);
   if (skip) {
