@@ -612,3 +612,19 @@ and run the TokenomicsSafari scheme in **Debug**. Afterwards rebuild with
   step, so the line should be logged first).
 - Whether Safari lets a typed `safari-web-extension://…/diagnostics/…` URL
   open (the new link avoids typing it).
+
+## Update 2026-12-06 (late): self-test transport and lines
+
+- Native log lines are sent one at a time, in order (a burst of parallel
+  `sendNativeMessage` calls lost 22 lines of one run). A stuck send still
+  gives up after 2 s and the queue moves on.
+- Every background start sends `boot <build stamp>` first (run id
+  `boot-…`); uncaught errors and unhandled rejections send
+  `selftest crashed: <where>: <error>`; a section that throws prints a
+  `fail — selftest crashed: …` line and the run goes on; a gated start-up run
+  says `auto: not due (last run N s ago)`.
+- Automatic run ids end with the profile's install id.
+- `env.build`, `env.install`, `env.instance` lines; the background's run ends
+  with `read.<provider>` lines (see `safari-api-host-permissions.md`). The
+  self-test now writes `tokenomicsSelfTestInstallId` to `storage.local` as
+  well as the key-store attempt marker.

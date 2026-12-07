@@ -310,3 +310,149 @@ self-test lines, then the live check and doc update.
   errors and unhandled rejections), plus `auto: not due (…)` when the
   start-up run is gated, so a silent run can no longer be mistaken for a
   crash.
+
+## In-tab reading: measured, designed, built (2026-12-06, late)
+
+### Step A, measured live (Safari 27.2, build 7f632b9, 22:57 and 23:00)
+
+Georgia Tech profile (install id `oxummx`, 13 tabs), all sites granted, the
+owner signed in on every service:
+
+- `tabs.query({ url })` works with only the host grants (no `tabs`
+  permission), and shows the URL: `tab.query.<p>: 1 open, 1 with url visible`
+  for claude, chatgpt, midjourney, grok, perplexity.
+- Tabs loaded **before** the extension was turned on: content scripts don't
+  answer (`tab.cs.<p>: no answer`), and `scripting.executeScript` fails with
+  `Error: Invalid call to scripting.executeScript(). Could not execute script
+  on this tab.` in both worlds. After a reload both work.
+- After reloading: `tab.cs.claude: HTTP 200, readable, signed in: yes`,
+  `tab.exec.isolated.claude: HTTP 200, readable, signed in: yes`;
+  `tab.cs.leonardo`, `tab.exec.isolated.leonardo`, `tab.exec.main.leonardo`:
+  signed in yes. `executeScript` returns the function's (async) result.
+- The background page's own `fetch.*` stayed `signed in: no` for every
+  cookie provider (cookies are never sent from the background).
+- Lines 45–66 of that run were lost on the way to the unified log (many
+  native messages in flight at once); the other providers' tab lines are in
+  that gap, so ChatGPT, Midjourney, Grok, Perplexity and Udio were not
+  measured on the in-tab route.
+- Three profiles run three backgrounds (install ids `oxummx`, `74jjk8`,
+  `91km5l`): the "double runs" were two profiles, not a bug.
+
+### Design (built)
+
+Readers take a `SiteFetch` (`site-fetch.ts`); only the transport differs.
+
+- **Chrome and Edge:** `siteAccessFor` is chosen at build time and always
+  hands back the background's own `fetch`. The in-tab code is not in their
+  bundles (checked by grep), and their manifests are byte-identical to
+  5d4ce5c's.
+- **Safari:** `site-transport.ts` → `tab-fetch.ts`. `openSiteTab` finds the
+  site's tabs (`tabs.query` with the host grant), orders them (loaded, then
+  active, then most recently used), and checks up to three with a tiny
+  `executeScript` (`location.origin === <site>`) in the isolated world. The
+  first that answers is used; if none can run scripts the state is
+  `needs-reload`, if none are open `no-tab`. Each reader request is checked
+  against the allowlist (`site-requests.ts`) and then run in that tab by a
+  self-contained function (`requestInTab`), which hands back status, content
+  type and a base64 body; the background rebuilds a `Response`, so readers
+  parse it unchanged (binary-safe for Grok's gRPC-web).
+- **Why executeScript and not a content-script listener:** both carried the
+  sign-in in the measurement. executeScript needs no listener waiting in the
+  page, so nothing on the page or in another extension can ask for a
+  request; and it fails in exactly the same tabs (loaded before the
+  extension), so it adds no gap.
+- **No usable tab:** the reader doesn't run. The last reading stays, the
+  provider is never marked signed out, and `siteTabState` in
+  `storage.local` (consent-gated, cleared with everything else on "delete my
+  data") records `no-tab` or `needs-reload` for the popup. A read through a
+  tab (fresh or a real "signed out" from the site) clears it.
+- **When Safari reads:** a content script (`site-opened.ts`, in
+  `activity-watch` and `leonardo-watch`, Safari build only) sends
+  `SITE_OPENED` with only the provider id when the site's page finishes
+  loading and when its tab comes back into view (at most once a minute per
+  tab); the existing activity triggers; the periodic alarms (they read only
+  if a tab is usable); manual Refresh; a new site grant. A rate-limit backoff
+  is respected except on Refresh, as before.
+- **Leonardo:** the session (`/api/auth/get-session`) is read through the
+  tab like the others; the balance is still read from the background with
+  that token (api.leonardo.ai, Bearer). A token captured earlier still reads
+  with no tab open. The separate content-script fetch from `ddaa317` is
+  removed (one route).
+- **ChatGPT:** exact reading and plan detection go through the tab; with no
+  tab the stored reading (exact or estimate) is kept as is.
+- **Precedence in the popup:** "Allow in Safari" (site not granted) >
+  signed out > waiting for the tab > the usual sign-in copy.
+
+### Threat model (also in `tab-fetch.ts` and `site-requests.ts`)
+
+- Only the extension's background starts an in-tab request, from a reader
+  it was already going to run; every reader checks consent first. There is
+  no listener in the page.
+- Only allowlisted requests: same origin as the tab, fixed method and path
+  (Claude's org id must be a UUID), no query string, fragment or URL
+  credentials, only the listed header names, bodies only on the listed
+  POSTs. Checked in the background before anything is injected; the
+  injected function also refuses if the tab has navigated to another origin.
+  It never takes a URL or headers from the page.
+- Isolated world: the page's scripts can't patch the `fetch` it uses or read
+  what it returns.
+- What comes back is the site's answer for the signed-in user, which Chrome
+  reads from the background anyway. Nothing is logged.
+
+### New user-facing strings (popup, Safari build only)
+
+- Empty state, no tab open: "In Safari, Tokenomics reads your {Provider}
+  usage from an open {site} tab. Open {site} to see it here." with the
+  existing button "Open {site} →".
+- Empty state, tab needs a reload: "Reload your {site} tab so Tokenomics can
+  read your {Provider} usage." with "Open {site} →".
+- Under an older reading, no tab: "Open {site} to update this reading."
+- Under an older reading, tab needs a reload: "Reload your {site} tab to
+  update this reading."
+
+`{site}` is claude.ai, chatgpt.com, midjourney.com, grok.com, perplexity.ai,
+udio.com or leonardo.ai.
+
+### Self-test (diagnostics builds)
+
+- `boot <build stamp>` at every background start, crash lines, and native
+  log lines now sent one at a time in order (no more lost lines).
+- Automatic runs carry the profile's install id at the end of the run id
+  (`auto-<time>-<4 chars>-<install id>`), so every line and `done` name it.
+- The measurement-only `tab.*` probes are replaced by one `read.<provider>`
+  line per web provider, running the real poll (as the alarm does):
+  `fresh reading`, `no tab open`, `tab needs reload`, `not granted (<hosts>)`,
+  `signed out`, `skipped: rate-limited, backing off`, `no session or token
+  yet (…)`, `no exact reading; local estimate kept`, or
+  `failed (<HTTP status>) <error name: message>`, followed by
+  `tabs N, used #i, refused #j: <error>; GET <path> <status>, …` (paths with
+  ids replaced by `{id}`). Gemini and Suno (read in their own page) report
+  their tab count and the age of the last reading.
+
+### Live checklist (Safari, diagnostics build, Georgia Tech profile)
+
+1. After the owner re-enables the extension, reload the service tabs.
+2. Log: `boot 2…` line, then an `auto-…-oxummx` run with `read.claude`,
+   `read.leonardo` (and every other signed-in provider) `fresh reading`,
+   `read.geminiConsumer` / `read.elevenlabs` still reading,
+   `worker.idb.cryptoKey.*` ok, and a `done` total that matches the line count.
+3. Close the Claude tab, wait for a run: `read.claude: ok — no tab open —
+   tabs 0`; the popup's Claude tab keeps the reading with "Open claude.ai to
+   update this reading."
+4. Open claude.ai again: a reading within seconds of the page loading, and
+   the note goes away.
+5. A tab left from before the extension was turned on: `tab needs reload`,
+   popup says "Reload your … tab …"; reloading it reads.
+6. Chrome: load `dist/`, every reader reads from the background as before.
+
+### Still unverified
+
+- Every live result for the in-tab route except Claude and Leonardo's
+  sign-in probes (Step A above): the end-to-end `read.*` lines haven't run yet.
+- Whether a background tab that has never been shown (Safari may not have
+  loaded it) can run the script.
+- Grok's binary request body and response through `executeScript` (unit-tested
+  only).
+- Safari 17 on macOS 14 (older extension stack): `tabs.query` URL
+  visibility, `scripting.executeScript` results and isolated-world cookies
+  there are untested.
