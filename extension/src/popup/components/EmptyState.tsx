@@ -1,5 +1,5 @@
 import { PROVIDER_META, type ProviderId } from '../../types';
-import { isWebProvider, SIGN_IN, COUNT_LOCALLY, tabWaitEmptyCopy, type TabWaitState } from '../popup-logic';
+import { isWebProvider, SIGN_IN, COUNT_LOCALLY, tabWaitCta, tabWaitEmptyCopy, type TabWaitState } from '../popup-logic';
 import { joinHosts } from '../../site-access';
 
 /** Safari hasn't granted some of the provider's sites (see site-access.ts). */
@@ -21,12 +21,14 @@ interface Props {
   signedOut?: boolean;
   /** Safari only: waiting for the site to be opened or its tab reloaded. */
   tabWait?: TabWaitState;
+  /** Reloads the site's tab and brings it forward (needs-reload). Runs from the click. */
+  onReloadTab?: () => void;
 }
 
 const COMING_SOON: ReadonlySet<ProviderId> = new Set([]);
 const TRYTOKENOMICS_URL = 'https://trytokenomics.com';
 
-export function EmptyState({ provider, isNativeSource = false, signedOut = false, access, onAllow, tabWait }: Props) {
+export function EmptyState({ provider, isNativeSource = false, signedOut = false, access, onAllow, tabWait, onReloadTab }: Props) {
   const meta = PROVIDER_META[provider];
 
   // Native-only providers (copilot, cursor, gemini) have no web reader — their
@@ -99,14 +101,20 @@ export function EmptyState({ provider, isNativeSource = false, signedOut = false
     return (
       <div class="empty-state">
         <p class="empty-state__copy">{tabWaitEmptyCopy(tabWait, meta.displayName, site.site)}</p>
-        <a
-          class="empty-state__cta"
-          href={site.url}
-          target="_blank"
-          rel="noreferrer noopener"
-        >
-          Open {site.site} →
-        </a>
+        {tabWait === 'needs-reload' && onReloadTab ? (
+          <button type="button" class="empty-state__cta" onClick={onReloadTab}>
+            {tabWaitCta(tabWait, site.site)}
+          </button>
+        ) : (
+          <a
+            class="empty-state__cta"
+            href={site.url}
+            target="_blank"
+            rel="noreferrer noopener"
+          >
+            {tabWaitCta('no-tab', site.site)}
+          </a>
+        )}
       </div>
     );
   }

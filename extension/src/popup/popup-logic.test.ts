@@ -14,6 +14,7 @@ import {
   SIGN_IN,
   COUNT_LOCALLY,
   siteFor,
+  tabWaitCta,
   tabWaitEmptyCopy,
   tabWaitNote,
 } from './popup-logic';
@@ -423,4 +424,9 @@ test('every tab-read provider has a site to open', () => {
   for (const id of ['claude', 'chatgpt', 'midjourney', 'grok', 'perplexity', 'udio', 'leonardo'] as const) {
     assert.ok(siteFor(id), id);
   }
+});
+
+test('tab-wait button: opens the site with no tab, reloads the tab that needs it', () => {
+  assert.equal(tabWaitCta('no-tab', 'claude.ai'), 'Open claude.ai →');
+  assert.equal(tabWaitCta('needs-reload', 'claude.ai'), 'Reload claude.ai tab');
 });

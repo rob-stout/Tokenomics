@@ -113,6 +113,14 @@ export function tabWaitEmptyCopy(state: TabWaitState, displayName: string, site:
     : `Reload your ${site} tab so Tokenomics can read your ${displayName} usage.`;
 }
 
+/**
+ * The empty state's button. With no tab it opens the site; with a tab that
+ * needs a reload it reloads that tab and brings it forward (popup.tsx).
+ */
+export function tabWaitCta(state: TabWaitState, site: string): string {
+  return state === 'no-tab' ? `Open ${site} →` : `Reload ${site} tab`;
+}
+
 /** One line under an existing (older) reading. */
 export function tabWaitNote(state: TabWaitState, site: string): string {
   return state === 'no-tab' ? `Open ${site} to update this reading.` : `Reload your ${site} tab to update this reading.`;

@@ -47,6 +47,8 @@ import { hostOf, missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from '../site-
 import { Header } from './components/Header';
 import { NativeFooter } from './components/NativeFooter';
 import { TabWaitNote } from './components/TabWaitNote';
+import { isTabReadProvider, SITE_REQUESTS } from '../site-requests';
+import { pickSiteTab } from '../tab-fetch';
 import { applySiteTabStateChanges, parseSiteTabStates, SITE_TAB_STATE_KEYS, type SiteTabStates } from '../site-tab-state';
 import { ProviderTabBar } from './components/ProviderTabBar';
 import { SyncFooter } from './components/SyncFooter';
@@ -70,6 +72,10 @@ import {
  * (tab-fetch.ts), so this only ends a refresh that is stuck.
  */
 const REFRESH_LIMIT_MS = 60_000;
+
+// Set by build.mjs. Used directly so esbuild drops Safari-only tab code
+// (reloadSiteTab) from the Chrome and Edge popup.
+declare const __SAFARI_BUILD__: boolean;
 
 // ── Theme ─────────────────────────────────────────────────────────
 
@@ -555,6 +561,7 @@ function UsageApp() {
         isNativeSource={currentEntry.source === 'native'}
         signedOut={currentEntry.signedOut}
         tabWait={tabWait}
+        onReloadTab={__SAFARI_BUILD__ ? () => void reloadSiteTab(safeSelected) : undefined}
         access={access}
         onAllow={() => handleAllow(safeSelected)}
       />
@@ -590,6 +597,26 @@ function UsageApp() {
       />
     </div>
   );
+}
+
+/**
+ * Safari, "needs reload": reloads the tab the background would read through
+ * and brings it forward; its load then starts a read (site-opened.ts). If that
+ * tab has gone meanwhile, opens the site instead.
+ */
+async function reloadSiteTab(provider: ProviderId): Promise<void> {
+  const site = siteFor(provider);
+  if (!site) return;
+  if (isTabReadProvider(provider)) {
+    const { origin, tabPattern } = SITE_REQUESTS[provider];
+    const tabId = pickSiteTab(await browser.tabs.query({ url: tabPattern }), origin);
+    if (tabId !== null) {
+      await browser.tabs.reload(tabId);
+      await browser.tabs.update(tabId, { active: true });
+      return;
+    }
+  }
+  await browser.tabs.create({ url: site.url });
 }
 
 /** Each provider's sites Safari hasn't allowed yet (providers with none left out). */
