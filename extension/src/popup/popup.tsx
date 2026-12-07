@@ -41,7 +41,8 @@ function displayNameOf(id: string): string {
 }
 import { BridgeBanner } from './components/BridgeBanner';
 import { ConsentScreen } from './components/ConsentScreen';
-import { EmptyState } from './components/EmptyState';
+import { EmptyState, type SiteAccessNeed } from './components/EmptyState';
+import { hostOf, missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from '../site-access';
 import { Header } from './components/Header';
 import { NativeFooter } from './components/NativeFooter';
 import { ProviderTabBar } from './components/ProviderTabBar';
@@ -197,6 +198,44 @@ function UsageApp() {
     browser.storage.onChanged.addListener(handler);
     return () => browser.storage.onChanged.removeListener(handler);
   }, []);
+  // ── Safari site access (empty outside the Safari build) ────────
+  const [missingAccess, setMissingAccess] = useState<Partial<Record<ProviderId, string[]>>>({});
+  const [blockedAccess, setBlockedAccess] = useState<ReadonlySet<ProviderId>>(new Set());
+  useEffect(() => {
+    if (!SAFARI_BUILD) return;
+    const load = () => void loadMissingAccess().then(setMissingAccess);
+    load();
+    // Also covers grants made in Safari's own prompt or settings while the popup is open.
+    browser.permissions.onAdded.addListener(load);
+    browser.permissions.onRemoved.addListener(load);
+    return () => {
+      browser.permissions.onAdded.removeListener(load);
+      browser.permissions.onRemoved.removeListener(load);
+    };
+  }, []);
+
+  // Called straight from the click: Safari only shows its prompt during a user
+  // gesture, so nothing may be awaited before `request`.
+  const handleAllow = (provider: ProviderId) => {
+    const origins = missingAccess[provider] ?? [];
+    if (origins.length === 0) return;
+    void browser.permissions
+      .request({ origins })
+      .catch(() => false)
+      .then(async () => {
+        // Re-check instead of trusting the answer: Safari resolves `true` without
+        // asking for a site the user already set to Deny.
+        const stillMissing = await missingOrigins(provider, browser.permissions);
+        setMissingAccess((prev) => ({ ...prev, [provider]: stillMissing }));
+        setBlockedAccess((prev) => {
+          const next = new Set(prev);
+          if (stillMissing.length > 0) next.add(provider);
+          else next.delete(provider);
+          return next;
+        });
+      });
+  };
+
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
   useEffect(() => {
@@ -476,11 +515,18 @@ function UsageApp() {
     }
 
     // No data from either source.
+    const missing = missingAccess[safeSelected] ?? [];
+    const access: SiteAccessNeed | undefined =
+      missing.length > 0
+        ? { state: blockedAccess.has(safeSelected) ? 'blocked' : 'needed', hosts: missing.map(hostOf) }
+        : undefined;
     return (
       <EmptyState
         provider={safeSelected}
         isNativeSource={currentEntry.source === 'native'}
         signedOut={currentEntry.signedOut}
+        access={access}
+        onAllow={() => handleAllow(safeSelected)}
       />
     );
   }
@@ -514,6 +560,17 @@ function UsageApp() {
       />
     </div>
   );
+}
+
+/** Each provider's sites Safari hasn't allowed yet (providers with none left out). */
+async function loadMissingAccess(): Promise<Partial<Record<ProviderId, string[]>>> {
+  const providers = Object.keys(PROVIDER_ORIGINS) as ProviderId[];
+  const missing = await Promise.all(providers.map((p) => missingOrigins(p, browser.permissions)));
+  const result: Partial<Record<ProviderId, string[]>> = {};
+  providers.forEach((p, i) => {
+    if ((missing[i] ?? []).length > 0) result[p] = missing[i];
+  });
+  return result;
 }
 
 applyTheme();

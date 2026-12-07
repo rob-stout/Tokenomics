@@ -44,7 +44,12 @@ const shared = {
   // `pure` calls are only removed during syntax minification; this keeps
   // names and whitespace intact so the store build stays readable.
   minifySyntax: !watch,
-  define: { __TEXT_LABELS_ONLY__: String(textLabels), __SAFARI_MAIN_WORLD_SCRIPTS__: 'null' },
+  define: {
+    __TEXT_LABELS_ONLY__: String(textLabels),
+    __SAFARI_MAIN_WORLD_SCRIPTS__: 'null',
+    // Every bundle (popup, options, background) can tell it's the Safari build.
+    __SAFARI_BUILD__: String(safari),
+  },
 };
 
 // Safari honours manifest `world: "MAIN"` only from Safari 18, but the app

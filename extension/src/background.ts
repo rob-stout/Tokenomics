@@ -107,6 +107,7 @@ import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
+import { providersForOrigins } from './site-access';
 
 const CLAUDE_ALARM = 'claude-poll';
 const MIDJOURNEY_ALARM = 'midjourney-poll';
@@ -195,6 +196,34 @@ browser.runtime.onInstalled.addListener(async () => {
   }
   startAllReaders();
 });
+
+/**
+ * Read one provider now, respecting a rate-limit backoff. Used when a site's
+ * activity or a new site grant means there is something fresh to read.
+ * Gemini and Suno are read from their own pages, so they have no entry.
+ */
+const READ_NOW: Partial<Record<ProviderId, () => Promise<unknown>>> = {
+  chatgpt: () => recomputeChatGPTSnapshot(),
+  claude: () => pollClaude('activity'),
+  grok: () => pollGrok('activity'),
+  perplexity: () => pollPerplexity('activity'),
+  midjourney: () => pollMidjourney('activity'),
+  udio: () => pollUdio('activity'),
+  leonardo: () => pollLeonardo('activity'),
+  elevenlabs: () => pollElevenLabs('activity'),
+};
+
+// Safari grants sites one at a time (see site-access.ts). When the user allows
+// one, from the popup's button or from Safari's own prompt, read the providers
+// that use it right away instead of waiting for the next timer.
+if (SAFARI_BUILD) {
+  browser.permissions.onAdded.addListener(async (added) => {
+    if (!(await hasConsent())) return;
+    for (const provider of providersForOrigins(added.origins ?? [])) {
+      void READ_NOW[provider]?.().catch(() => undefined);
+    }
+  });
+}
 
 browser.runtime.onStartup.addListener(async () => {
   await scheduleAlarms();
@@ -323,15 +352,7 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'SITE_ACTIVITY') {
       // The content script already waited (5 s / 30 s / 90 s after the send), so
       // refresh now — unless the site is rate-limiting us ('activity' respects backoff).
-      const refresh: Record<string, () => Promise<unknown>> = {
-        chatgpt: () => recomputeChatGPTSnapshot(),
-        claude: () => pollClaude('activity'),
-        grok: () => pollGrok('activity'),
-        perplexity: () => pollPerplexity('activity'),
-        midjourney: () => pollMidjourney('activity'),
-        udio: () => pollUdio('activity'),
-      };
-      void refresh[msg.provider]?.().catch(() => undefined);
+      void READ_NOW[msg.provider as ProviderId]?.().catch(() => undefined);
       return { kind: 'ACK' };
     }
 

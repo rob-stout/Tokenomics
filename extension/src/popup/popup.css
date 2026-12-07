@@ -380,6 +380,12 @@ body {
   background: var(--widget-hover);
 }
 
+/* The "Allow in Safari" CTA is a <button>, not a link. */
+button.empty-state__cta {
+  font-family: inherit;
+  cursor: pointer;
+}
+
 /* ── NativeFooter ────────────────────────────────────── */
 
 .native-footer {

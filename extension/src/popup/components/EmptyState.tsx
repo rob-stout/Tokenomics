@@ -1,8 +1,20 @@
 import { PROVIDER_META, type ProviderId } from '../../types';
 import { isWebProvider, SIGN_IN, COUNT_LOCALLY } from '../popup-logic';
+import { joinHosts } from '../../site-access';
+
+/** Safari hasn't granted some of the provider's sites (see site-access.ts). */
+export interface SiteAccessNeed {
+  /** `blocked`: we asked, and Safari still says no (the user denied it before). */
+  state: 'needed' | 'blocked';
+  hosts: string[];
+}
 
 interface Props {
   provider: ProviderId;
+  /** Set only in the Safari build, when the provider's sites aren't all allowed. */
+  access?: SiteAccessNeed;
+  /** Asks Safari for the missing sites. Must run straight from the click (user gesture). */
+  onAllow?: () => void;
   /** When true, this provider's data comes from the Mac app — show the Mac install CTA. */
   isNativeSource?: boolean;
   /** The site refused the last read: the user was signed out or the session expired. */
@@ -12,7 +24,7 @@ interface Props {
 const COMING_SOON: ReadonlySet<ProviderId> = new Set([]);
 const TRYTOKENOMICS_URL = 'https://trytokenomics.com';
 
-export function EmptyState({ provider, isNativeSource = false, signedOut = false }: Props) {
+export function EmptyState({ provider, isNativeSource = false, signedOut = false, access, onAllow }: Props) {
   const meta = PROVIDER_META[provider];
 
   // Native-only providers (copilot, cursor, gemini) have no web reader — their
@@ -31,6 +43,30 @@ export function EmptyState({ provider, isNativeSource = false, signedOut = false
         >
           Get the Mac app →
         </a>
+      </div>
+    );
+  }
+
+  // Before the sign-in copy: a signed-in user whose sites Safari hasn't allowed
+  // must not be told to sign in.
+  if (access?.state === 'blocked') {
+    return (
+      <div class="empty-state">
+        <p class="empty-state__copy">
+          Safari is blocking Tokenomics on {joinHosts(access.hosts)}. To fix it, open Safari › Settings › Websites, choose Tokenomics, and set {access.hosts.length > 1 ? 'them' : 'it'} to Allow.
+        </p>
+      </div>
+    );
+  }
+  if (access?.state === 'needed') {
+    return (
+      <div class="empty-state">
+        <p class="empty-state__copy">
+          Safari needs your OK before Tokenomics can read your {meta.displayName} usage.
+        </p>
+        <button type="button" class="empty-state__cta" onClick={onAllow}>
+          Allow in Safari
+        </button>
       </div>
     );
   }
@@ -116,3 +152,4 @@ export function EmptyState({ provider, isNativeSource = false, signedOut = false
     </div>
   );
 }
+
