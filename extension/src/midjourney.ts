@@ -24,6 +24,8 @@
 import { isRecord, ShapeError } from './shape-error';
 import { nextMonthlyReset, type ProviderUsageSnapshot, type WindowUsage } from './snapshot';
 
+import { directFetch, type SiteFetch } from './site-fetch';
+
 const API_URL = 'https://www.midjourney.com/api/user-account';
 
 /** 60,000 credits = 1 Fast minute. Stable across all paid tiers. */
@@ -87,8 +89,8 @@ interface UserAccountResponse {
   };
 }
 
-export async function fetchMidjourneyUsage(): Promise<ProviderUsageSnapshot> {
-  const res = await fetch(API_URL, {
+export async function fetchMidjourneyUsage(siteFetch: SiteFetch = directFetch): Promise<ProviderUsageSnapshot> {
+  const res = await siteFetch(API_URL, {
     credentials: 'include',
     headers: { 'X-CSRF-Protection': '1' },
   });

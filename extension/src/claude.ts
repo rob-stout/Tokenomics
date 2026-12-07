@@ -3,6 +3,7 @@ import { clearCachedOrg, getCachedOrg, setCachedOrg } from './storage';
 import type { CachedClaudeOrg } from './storage';
 import { mapToSnapshot, pickChatOrg, pickNonApiOrg, planFromOrg } from './claude-map';
 import type { UsageResponse } from './claude-map';
+import { directFetch, type SiteFetch } from './site-fetch';
 
 const API_BASE = 'https://claude.ai/api';
 
@@ -22,11 +23,11 @@ export class RateLimitError extends Error {
 
 // ── Public API ──────────────────────────────────────────────
 
-export async function fetchClaudeUsage(): Promise<ProviderUsageSnapshot> {
-  const org = await getOrg();
+export async function fetchClaudeUsage(siteFetch: SiteFetch = directFetch): Promise<ProviderUsageSnapshot> {
+  const org = await getOrg(siteFetch);
   let usage: UsageResponse;
   try {
-    usage = await fetchUsage(org.id);
+    usage = await fetchUsage(siteFetch, org.id);
   } catch (err) {
     // A cached org that now 403s may have been the wrong one; re-pick next poll.
     if (err instanceof AuthError) await clearCachedOrg();
@@ -35,11 +36,11 @@ export async function fetchClaudeUsage(): Promise<ProviderUsageSnapshot> {
   return mapToSnapshot(usage, org.plan);
 }
 
-async function getOrg(): Promise<CachedClaudeOrg> {
+async function getOrg(siteFetch: SiteFetch): Promise<CachedClaudeOrg> {
   const cached = await getCachedOrg();
   if (cached) return cached;
 
-  const res = await fetch(`${API_BASE}/organizations`, { credentials: 'include' });
+  const res = await siteFetch(`${API_BASE}/organizations`, { credentials: 'include' });
   throwOnAuthOrRateLimit(res);
   if (!res.ok) throw new Error(`organizations fetch failed: ${res.status}`);
 
@@ -53,8 +54,8 @@ async function getOrg(): Promise<CachedClaudeOrg> {
   return org;
 }
 
-async function fetchUsage(orgId: string): Promise<UsageResponse> {
-  const res = await fetch(`${API_BASE}/organizations/${orgId}/usage`, {
+async function fetchUsage(siteFetch: SiteFetch, orgId: string): Promise<UsageResponse> {
+  const res = await siteFetch(`${API_BASE}/organizations/${orgId}/usage`, {
     credentials: 'include',
   });
   throwOnAuthOrRateLimit(res);

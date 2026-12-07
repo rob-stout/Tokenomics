@@ -39,6 +39,8 @@
 
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 
+import { directFetch, type SiteFetch } from './site-fetch';
+
 const USAGE_URL = 'https://www.udio.com/api/users/current/api-usage';
 const SUBSCRIPTIONS_URL = 'https://www.udio.com/api/subscriptions';
 const DAY_MS = 86_400_000;
@@ -79,8 +81,8 @@ export interface UdioSubscription {
 
 // ── Fetch layer ──────────────────────────────────────────────
 
-async function getJson(url: string): Promise<unknown> {
-  const res = await fetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
+async function getJson(siteFetch: SiteFetch, url: string): Promise<unknown> {
+  const res = await siteFetch(url, { credentials: 'include', headers: { accept: 'application/json' } });
   if (res.status === 401 || res.status === 403) throw new AuthError(res.status);
   if (res.status === 429) throw new RateLimitError();
   if (!res.ok) throw new Error(`udio fetch failed: ${res.status} ${url}`);
@@ -111,10 +113,11 @@ export function learnPool(usage: UdioUsage, prev: MonthlyPool | null): MonthlyPo
 
 export async function fetchUdioUsage(
   prevPool: MonthlyPool | null = null,
+  siteFetch: SiteFetch = directFetch,
 ): Promise<{ snapshot: ProviderUsageSnapshot; pool: MonthlyPool | null }> {
   const [usageBody, subscription] = await Promise.all([
-    getJson(USAGE_URL),
-    getJson(SUBSCRIPTIONS_URL).catch((err: unknown) => {
+    getJson(siteFetch, USAGE_URL),
+    getJson(siteFetch, SUBSCRIPTIONS_URL).catch((err: unknown) => {
       if (err instanceof AuthError || err instanceof RateLimitError) throw err;
       return null;
     }),

@@ -56,6 +56,7 @@
 import { isRecord, ShapeError } from './shape-error';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 import type { RenewalPoll } from './renewal';
+import { directFetch, type SiteFetch } from './site-fetch';
 
 const GRAPHQL_URL = 'https://api.leonardo.ai/v1/graphql';
 const DAY_SEC = 86400;
@@ -274,9 +275,11 @@ export function mapMeToSnapshot(
  * access token plus the cognitoSub our query needs. Null when signed out or on
  * any failure, so the caller can fall back to captured credentials.
  */
-export async function fetchLeonardoSessionCredentials(): Promise<{ idToken: string; userSub: string } | null> {
+export async function fetchLeonardoSessionCredentials(
+  siteFetch: SiteFetch = directFetch,
+): Promise<{ idToken: string; userSub: string } | null> {
   try {
-    const res = await fetch('https://app.leonardo.ai/api/auth/get-session', { credentials: 'include' });
+    const res = await siteFetch('https://app.leonardo.ai/api/auth/get-session', { credentials: 'include' });
     if (!res.ok) return null;
     const data = (await res.json()) as { session?: { accessToken?: string; cognitoSub?: string } } | null;
     const idToken = data?.session?.accessToken;
