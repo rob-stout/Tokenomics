@@ -32,7 +32,7 @@ import {
   type CheckResult,
 } from './report';
 import { describeSignIn, SIGN_IN_PROBES } from './sign-in-probes';
-import { tabProbeChecks } from './tab-probes';
+import { readChecks } from './read-checks';
 
 export type DiagnosticsPhase = 'main' | 'keystore';
 
@@ -350,7 +350,10 @@ export async function collectDiagnostics(phase: DiagnosticsPhase, runId: string)
  * native log only: storage.local only gets the key-store attempt marker.
  */
 export async function runAutoSelfTest(): Promise<void> {
-  const log = nativeLog(newRunId('auto'), sendToNativeHandler);
+  // The profile's install id rides in the run id, so every line and the
+  // closing `done` say which Safari profile ran it.
+  const install = (await installId().catch(() => 'noinstall')).replace(/\s.*$/, '');
+  const log = nativeLog(`${newRunId('auto')}-${install}`, sendToNativeHandler);
   await runBackgroundPhase('main', log);
   await runBackgroundPhase('keystore', log, { auto: true });
   await log.done();
@@ -383,12 +386,12 @@ async function runBackgroundPhase(
   };
   if (phase === 'main') {
     const results = await collect(phase, report);
-    // Background only: these ask a site's open tab to read it (see tab-probes.ts).
-    const onTabResult = async (r: CheckResult) => {
+    // Background only: each provider read end to end (see read-checks.ts).
+    const onReadResult = async (r: CheckResult) => {
       results.push(r);
       await report(r);
     };
-    if (await hasConsent()) await section('tab', onTabResult, tabProbeChecks);
+    if (await hasConsent()) await section('read', onReadResult, readChecks);
     return results;
   }
 
