@@ -17,6 +17,7 @@ import { hasConsent } from '../storage';
 import { PROVIDER_ORIGINS } from '../site-access';
 import { scriptContext } from '../background-context';
 import { SAFARI_BUILD } from '../site-access';
+import { nativeLog, newRunId, sendToNativeHandler, type NativeLog } from './native-log';
 import { appendProgress } from './progress';
 import {
   backgroundKeyStoreSkip,
@@ -286,22 +287,62 @@ export async function runDiagnostics(phase: DiagnosticsPhase, onResult: OnResult
 }
 
 /**
- * The background's side: collect everything, answer once. Each line is also
- * saved as it finishes (see progress.ts), so a freeze here still leaves the
- * last finished check behind for the page to show after a restart.
- *
+ * The background's side of a page-started run: collect everything, answer
+ * once. Each line is also saved as it finishes (see progress.ts), so a freeze
+ * here still leaves the last finished check behind for the page to show after
+ * a restart, and sent to the native log under `<runId>-bg-<phase>`.
+ */
+export async function collectDiagnostics(phase: DiagnosticsPhase, runId: string): Promise<CheckResult[]> {
+  const log = nativeLog(`${runId}-bg-${phase}`, sendToNativeHandler);
+  const results = await runBackgroundPhase(phase, log, saveLine);
+  await log.done();
+  return results;
+}
+
+/**
+ * The background's own run (`--diagnostics` builds, at start-up and on an
+ * alarm; see auto-run.ts). Same checks as the page asks for, lines to the
+ * native log only: storage.local is left to page-started runs.
+ */
+export async function runAutoSelfTest(): Promise<void> {
+  const log = nativeLog(newRunId('auto'), sendToNativeHandler);
+  await runBackgroundPhase('main', log);
+  if (!backgroundKeyStoreSkip(scriptContext(), SAFARI_BUILD)) {
+    await log.line('started: worker key-store checks (CryptoKey in IndexedDB)');
+  }
+  await runBackgroundPhase('keystore', log);
+  await log.done();
+}
+
+/**
+ * One phase in the background, each line to `log` (and `save` if given).
  * Never runs the CryptoKey checks in a Safari service worker, whatever the
  * page asked: they deadlock it (the page checks first too; this is the guard).
  */
-export async function collectDiagnostics(phase: DiagnosticsPhase): Promise<CheckResult[]> {
+async function runBackgroundPhase(
+  phase: DiagnosticsPhase,
+  log: NativeLog,
+  save?: (line: string) => Promise<void>,
+): Promise<CheckResult[]> {
+  const report = async (r: CheckResult) => {
+    const line = formatLine(prefixed('worker', [r])[0] as CheckResult);
+    await save?.(line);
+    const sent = log.line(line);
+    // The next key-store step may freeze the process: this line goes out first.
+    if (phase === 'keystore') await sent;
+  };
   if (phase === 'keystore') {
     const skip = backgroundKeyStoreSkip(scriptContext(), SAFARI_BUILD);
-    if (skip) return skippedKeyStoreChecks(skip);
+    if (skip) {
+      const skipped = skippedKeyStoreChecks(skip);
+      for (const r of skipped) await report(r);
+      return skipped;
+    }
   }
   const results: CheckResult[] = [];
   await runDiagnostics(phase, async (r) => {
     results.push(r);
-    await saveLine(formatLine(prefixed('worker', [r])[0] as CheckResult));
+    await report(r);
   });
   return results;
 }

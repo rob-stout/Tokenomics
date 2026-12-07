@@ -36,7 +36,7 @@ export type ExtensionMessage =
   /** Whitelisted billing numbers fetched inside the suno.com page (no token). */
   | { kind: 'SUNO_BILLING'; billing: SunoBilling }
   /** Self-test page (`--diagnostics` builds only): run the checks in the background. */
-  | { kind: 'DIAGNOSTICS_RUN'; phase: 'main' | 'keystore' };
+  | { kind: 'DIAGNOSTICS_RUN'; phase: 'main' | 'keystore'; runId: string };
 
 export type ExtensionResponse =
   /** `failed`: providers whose read failed (error, unexpected answer, rate limit). */

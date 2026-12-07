@@ -16,6 +16,7 @@ import type { ExtensionMessage, ExtensionResponse } from '../messages';
 import { withTimeout } from '../timeout';
 import { SAFARI_BUILD } from '../site-access';
 import { runDiagnostics, type DiagnosticsPhase } from './checks';
+import { nativeLog, newRunId, sendToNativeHandler, type NativeLog } from './native-log';
 import { appendProgress, clearProgress, previousRunReport, startProgress } from './progress';
 import {
   backgroundContextFrom,
@@ -39,10 +40,19 @@ function show(line: string): void {
   report.textContent += `${line}\n`;
 }
 
-/** Shows a line and saves it before returning, so a freeze after it can't lose it. */
-async function print(line: string): Promise<void> {
+// This run's channel to the Mac's unified log (Safari only; see native-log.ts).
+let native: NativeLog = nativeLog(newRunId('page'), sendToNativeHandler);
+
+/**
+ * Shows a line and saves it before returning, so a freeze after it can't lose
+ * it. Also sent to the native log; waited for only before a step that may
+ * freeze (`beforeRiskyStep`), otherwise fire-and-forget.
+ */
+async function print(line: string, beforeRiskyStep = false): Promise<void> {
   show(line);
   await appendProgress(browser.storage.local, line).catch(() => undefined);
+  const sent = native.line(line);
+  if (beforeRiskyStep) await sent;
 }
 
 /** Lets the browser paint before a step that might block the thread. */
@@ -51,15 +61,17 @@ function paint(): Promise<void> {
 }
 
 async function runPage(phase: DiagnosticsPhase): Promise<void> {
-  await runDiagnostics(phase, (result: CheckResult) => print(formatLine(prefixed('page', [result])[0] as CheckResult)));
+  await runDiagnostics(phase, (result: CheckResult) =>
+    print(formatLine(prefixed('page', [result])[0] as CheckResult), phase === 'keystore'),
+  );
 }
 
 /**
- * The background's results. It saves its own lines as they finish (checks.ts),
- * so they are only shown here, not saved again. Null if it didn't answer.
+ * The background's results. It saves and sends its own lines as they finish
+ * (checks.ts), so they are only shown here. Null if it didn't answer.
  */
 async function runWorker(phase: DiagnosticsPhase): Promise<CheckResult[] | null> {
-  const message: ExtensionMessage = { kind: 'DIAGNOSTICS_RUN', phase };
+  const message: ExtensionMessage = { kind: 'DIAGNOSTICS_RUN', phase, runId: native.runId };
   let res: ExtensionResponse | undefined;
   try {
     res = await withTimeout(`worker ${phase}`, WORKER_WAIT_MS[phase], () =>
@@ -83,7 +95,7 @@ async function runWorkerKeyStore(workerMain: CheckResult[] | null): Promise<void
     for (const line of prefixed('worker', skippedKeyStoreChecks(skip))) await print(formatLine(line));
     return;
   }
-  await print('started: worker key-store checks (CryptoKey in IndexedDB)');
+  await print('started: worker key-store checks (CryptoKey in IndexedDB)', true);
   await paint();
   await runWorker('keystore');
 }
@@ -96,14 +108,16 @@ async function showPreviousRun(): Promise<void> {
 async function runAll(): Promise<void> {
   document.title = 'Tokenomics self-test: running';
   runButton.disabled = true;
-  const header = `Tokenomics self-test, ${new Date().toISOString()}`;
+  native = nativeLog(newRunId('page'), sendToNativeHandler);
+  const header = `Tokenomics self-test, ${new Date().toISOString()}, run ${native.runId}`;
   show(header);
   await startProgress(browser.storage.local, header).catch(() => undefined);
+  void native.line(header);
 
   try {
     await runPage('main');
     const workerMain = await runWorker('main');
-    await print('started: page key-store checks (CryptoKey in IndexedDB)');
+    await print('started: page key-store checks (CryptoKey in IndexedDB)', true);
     await paint();
     await runPage('keystore');
     await runWorkerKeyStore(workerMain);
@@ -113,6 +127,7 @@ async function runAll(): Promise<void> {
   } finally {
     // Reaching here means nothing froze and the whole report is on screen.
     await clearProgress(browser.storage.local).catch(() => undefined);
+    void native.done();
     runButton.disabled = false;
     document.title = 'Tokenomics self-test: done';
   }

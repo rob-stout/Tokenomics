@@ -25,6 +25,7 @@ const LEONARDO_DAILY_TOKENS = 150;
 import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import { collectDiagnostics } from './diagnostics/checks';
+import { maybeRunAutoSelfTest, scheduleAutoSelfTest, SELF_TEST_ALARM } from './diagnostics/auto-run';
 import type { ProviderUsageSnapshot } from './snapshot';
 import { sendBridgeBatch, scheduleBridgeSend, registerRefreshWebProvidersHandler, sendRevokeNotice } from './bridge';
 import {
@@ -279,6 +280,17 @@ browser.storage.onChanged.addListener((changes, area) => {
 // code from every other bundle.
 declare const __DIAGNOSTICS__: boolean;
 
+// Self-test builds also run the background's checks on their own (at start-up
+// and every 3 minutes) and send the lines to the Mac's unified log. Separate
+// listener: it must run without consent, which the main alarm handler gates.
+if (__DIAGNOSTICS__) {
+  void scheduleAutoSelfTest().catch((err) => console.warn('[tokenomics] could not schedule the self-test', err));
+  void maybeRunAutoSelfTest();
+  browser.alarms.onAlarm.addListener((alarm) => {
+    if (alarm.name === SELF_TEST_ALARM) void maybeRunAutoSelfTest();
+  });
+}
+
 browser.runtime.onMessage.addListener(
   async (message: unknown, sender: browser.Runtime.MessageSender): Promise<ExtensionResponse | undefined> => {
     const msg = message as ExtensionMessage | undefined;
@@ -288,7 +300,7 @@ browser.runtime.onMessage.addListener(
     // the sign-in calls without it. Only our own pages may ask.
     if (__DIAGNOSTICS__ && msg.kind === 'DIAGNOSTICS_RUN') {
       if (!sender.url?.startsWith(browser.runtime.getURL(''))) return undefined;
-      return { kind: 'DIAGNOSTICS_RESULT', results: await collectDiagnostics(msg.phase) };
+      return { kind: 'DIAGNOSTICS_RESULT', results: await collectDiagnostics(msg.phase, msg.runId) };
     }
 
     if (msg.kind === 'REVOKE_CONSENT') {
