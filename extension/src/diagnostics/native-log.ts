@@ -42,8 +42,11 @@ export function capLine(line: string): string {
   return oneLine.length > NATIVE_LINE_MAX ? `${oneLine.slice(0, NATIVE_LINE_MAX - 1)}…` : oneLine;
 }
 
-/** `page-…` for a run started on the self-test page, `auto-…` for the background's own. */
-export function newRunId(kind: 'page' | 'auto', now: Date = new Date()): string {
+/**
+ * `page-…` for a run started on the self-test page, `auto-…` for the
+ * background's own, `boot-…` for the background's start-up and crash lines.
+ */
+export function newRunId(kind: 'page' | 'auto' | 'boot', now: Date = new Date()): string {
   const stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
   return `${kind}-${stamp}-${Math.random().toString(36).slice(2, 6)}`;
 }

@@ -1,3 +1,6 @@
+// Must stay the first import: in --diagnostics builds it reports this start
+// before any other module runs (see diagnostics/boot.ts).
+import { reportCrash } from './diagnostics/boot';
 import browser from 'webextension-polyfill';
 import {
   AuthError as ChatGPTAuthError,
@@ -284,7 +287,10 @@ declare const __DIAGNOSTICS__: boolean;
 // and every 3 minutes) and send the lines to the Mac's unified log. Separate
 // listener: it must run without consent, which the main alarm handler gates.
 if (__DIAGNOSTICS__) {
-  void scheduleAutoSelfTest().catch((err) => console.warn('[tokenomics] could not schedule the self-test', err));
+  void scheduleAutoSelfTest().catch((err) => {
+    console.warn('[tokenomics] could not schedule the self-test', err);
+    reportCrash('scheduling the alarm', err);
+  });
   void maybeRunAutoSelfTest();
   browser.alarms.onAlarm.addListener((alarm) => {
     if (alarm.name === SELF_TEST_ALARM) void maybeRunAutoSelfTest();

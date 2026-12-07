@@ -28,6 +28,7 @@ import {
   runCheck,
   SkipCheck,
   skippedKeyStoreChecks,
+  describeError,
   type CheckResult,
 } from './report';
 import { describeSignIn, SIGN_IN_PROBES } from './sign-in-probes';
@@ -304,18 +305,30 @@ async function scriptingChecks(onResult: OnResult): Promise<void> {
 
 // ── Entry point ────────────────────────────────────────────
 
+/**
+ * Runs one section; a section that throws (instead of reporting a failed
+ * check) becomes a `<section>: fail — crashed: …` line, and the run goes on.
+ */
+async function section(name: string, onResult: OnResult, run: (onResult: OnResult) => Promise<void>): Promise<void> {
+  try {
+    await run(onResult);
+  } catch (err) {
+    await onResult({ name, status: 'fail', detail: `selftest crashed: ${describeError(err)}`, ms: 0 });
+  }
+}
+
 export async function runDiagnostics(phase: DiagnosticsPhase, onResult: OnResult): Promise<void> {
   if (phase === 'keystore') {
-    await keyStoreChecks(onResult);
+    await section('idb.cryptoKey', onResult, keyStoreChecks);
     return;
   }
-  await environment(onResult);
-  await cryptoChecks(onResult);
-  await indexedDbChecks(onResult);
-  await storageChecks(onResult);
-  await permissionChecks(onResult);
-  await fetchChecks(onResult);
-  await scriptingChecks(onResult);
+  await section('env', onResult, environment);
+  await section('crypto', onResult, cryptoChecks);
+  await section('idb', onResult, indexedDbChecks);
+  await section('storage', onResult, storageChecks);
+  await section('permissions', onResult, permissionChecks);
+  await section('fetch', onResult, fetchChecks);
+  await section('scripting', onResult, scriptingChecks);
 }
 
 /**
@@ -371,12 +384,11 @@ async function runBackgroundPhase(
   if (phase === 'main') {
     const results = await collect(phase, report);
     // Background only: these ask a site's open tab to read it (see tab-probes.ts).
-    if (await hasConsent()) {
-      await tabProbeChecks(async (r) => {
-        results.push(r);
-        await report(r);
-      });
-    }
+    const onTabResult = async (r: CheckResult) => {
+      results.push(r);
+      await report(r);
+    };
+    if (await hasConsent()) await section('tab', onTabResult, tabProbeChecks);
     return results;
   }
 

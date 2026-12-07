@@ -12,6 +12,7 @@
 
 import browser from 'webextension-polyfill';
 import { runAutoSelfTest } from './checks';
+import { bootLine, reportCrash } from './boot';
 
 export const SELF_TEST_ALARM = 'tokenomics-selftest';
 export const SELF_TEST_PERIOD_MIN = 3;
@@ -44,11 +45,15 @@ export async function maybeRunAutoSelfTest(now: number = Date.now()): Promise<vo
   try {
     const session = sessionArea();
     const last = session ? (await session.get(LAST_RUN_KEY))[LAST_RUN_KEY] : undefined;
-    if (!autoRunDue(last, now)) return;
+    if (!autoRunDue(last, now)) {
+      bootLine(`auto: not due (last run ${typeof last === 'number' ? Math.round((now - last) / 1000) : '?'} s ago)`);
+      return;
+    }
     await session?.set({ [LAST_RUN_KEY]: now });
     await runAutoSelfTest();
   } catch (err) {
     console.warn('[tokenomics] automatic self-test failed', err);
+    reportCrash('automatic run', err);
   } finally {
     running = false;
   }
