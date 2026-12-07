@@ -308,3 +308,25 @@ test('safari: Leonardo with its tab open but no session clears the "open leonard
   assert.equal(await bg.pollLeonardo('alarm'), 'no-credentials');
   assert.equal(mockLocal.data['siteTabState.leonardo'], undefined);
 });
+
+// ── Hardening ──────────────────────────────────────────────
+
+test('safari: a provider id from a message never reaches Object.prototype', async () => {
+  resetMockBrowser();
+  resetSafari([]);
+  for (const provider of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.deepEqual(await send({ kind: 'SITE_OPENED', provider }, { tab: { id: 1 } }), { kind: 'ACK' });
+    assert.deepEqual(await send({ kind: 'SITE_ACTIVITY', provider }, { tab: { id: 1 } }), { kind: 'ACK' });
+  }
+  await settle();
+  assert.equal(safari.queries, 0);
+});
+
+test('safari: a cached Claude org id that is not a UUID is dropped and fetched again', async () => {
+  resetMockBrowser();
+  mockLocal.data['claudeOrgId'] = { value: 'org-123', plan: 'Max', expiresAt: Date.now() + 60_000 };
+  resetSafari([tab(1, `${CLAUDE}/new`)], claudeSite);
+  assert.equal(await bg.pollClaude('alarm'), 'fresh');
+  assert.equal((mockLocal.data['claudeOrgId'] as { value: string }).value, ORG);
+  assert.ok(safari.requests.includes(`${CLAUDE}/api/organizations`));
+});

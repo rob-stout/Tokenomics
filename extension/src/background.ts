@@ -224,6 +224,16 @@ const READ_NOW: Partial<Record<ProviderId, () => Promise<unknown>>> = {
   elevenlabs: () => pollElevenLabs('activity'),
 };
 
+/**
+ * Starts READ_NOW's read for `provider` if it has one. Own properties only:
+ * the id comes from a message, and "constructor" or "toString" must not
+ * reach Object.prototype.
+ */
+function readNow(provider: string): void {
+  if (!Object.prototype.hasOwnProperty.call(READ_NOW, provider)) return;
+  void READ_NOW[provider as ProviderId]?.().catch(() => undefined);
+}
+
 // Safari grants sites one at a time (see site-access.ts). When the user allows
 // one, from the popup's button or from Safari's own prompt, read the providers
 // that use it right away instead of waiting for the next timer.
@@ -231,7 +241,7 @@ if (SAFARI_BUILD) {
   browser.permissions.onAdded.addListener(async (added) => {
     if (!(await hasConsent())) return;
     for (const provider of providersForOrigins(added.origins ?? [])) {
-      void READ_NOW[provider]?.().catch(() => undefined);
+      readNow(provider);
     }
   });
 }
@@ -404,14 +414,14 @@ browser.runtime.onMessage.addListener(
       // A private window's tab is never read through (tab-fetch.ts), so it
       // doesn't start a read either.
       if (sender.tab?.incognito) return { kind: 'ACK' };
-      void READ_NOW[msg.provider as ProviderId]?.().catch(() => undefined);
+      readNow(msg.provider);
       return { kind: 'ACK' };
     }
 
     if (msg.kind === 'SITE_ACTIVITY') {
       // The content script already waited (5 s / 30 s / 90 s after the send), so
       // refresh now — unless the site is rate-limiting us ('activity' respects backoff).
-      void READ_NOW[msg.provider as ProviderId]?.().catch(() => undefined);
+      readNow(msg.provider);
       return { kind: 'ACK' };
     }
 

@@ -36,9 +36,15 @@ export async function fetchClaudeUsage(siteFetch: SiteFetch = directFetch): Prom
   return mapToSnapshot(usage, org.plan);
 }
 
+// The usage path takes the org id; Safari's in-tab allowlist (site-requests.ts)
+// only lets a UUID through.
+const ORG_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function getOrg(siteFetch: SiteFetch): Promise<CachedClaudeOrg> {
   const cached = await getCachedOrg();
-  if (cached) return cached;
+  if (cached && ORG_ID.test(cached.id)) return cached;
+  // Not a UUID: it would be refused on every poll, so fetch the org again.
+  if (cached) await clearCachedOrg();
 
   const res = await siteFetch(`${API_BASE}/organizations`, { credentials: 'include' });
   throwOnAuthOrRateLimit(res);
