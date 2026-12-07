@@ -6,9 +6,8 @@ import { execFileSync } from 'node:child_process';
 const watch = process.argv.includes('--watch');
 // Safari Web Extensions ship as a native-app resource bundle rather than a
 // Chrome Web Store upload. The Safari build drops the Chrome-only `key` field
-// and ships a classic (non-module) background script — Safari supports
-// `type: module` from 16.4, but the classic script works on every Safari the
-// app can be installed with (see the manifest transform below). Everything else — the
+// and runs the background as a non-persistent page with a classic
+// (non-module) script instead of a service worker (see safariBackground). Everything else — the
 // bundling of content scripts, popup, and options — is identical, so this
 // mode reuses the exact same esbuild steps with one output dir and one extra
 // background-script context.
@@ -65,7 +64,7 @@ const shared = {
 
 // Safari honours manifest `world: "MAIN"` only from Safari 18, but the app
 // runs on macOS 14 (Safari 17). So the Safari build takes those entries out of
-// the manifest and its service worker registers them with
+// the manifest and its background registers them with
 // scripting.registerContentScripts (MAIN world since Safari 16.4) on every
 // Safari version, never both routes (src/main-world-scripts.ts).
 const safariMainWorldScripts = safari
@@ -73,8 +72,8 @@ const safariMainWorldScripts = safari
   : [];
 
 // SW + popup ship as ES modules (the SW manifest declares `type: module`).
-// On Safari, background.js is bundled separately below (classic script) —
-// omitted here so it isn't double-built.
+// On Safari, background.js is bundled separately below (classic script for
+// the background page) — omitted here so it isn't double-built.
 const moduleCtx = await esbuild.context({
   ...shared,
   entryPoints: {
@@ -86,10 +85,10 @@ const moduleCtx = await esbuild.context({
   format: 'esm',
 });
 
-// Safari supports `background.service_worker.type: "module"` only from 16.4,
-// so the Safari build bundles the same background.ts entry point as a classic
-// IIFE instead (works on every version), matching how
-// content scripts are already built below. No source changes needed:
+// Safari's background is a page that loads background.js with a classic
+// <script> (see safariBackground), so the Safari build bundles the same
+// background.ts entry point as a classic IIFE, matching how content scripts
+// are already built below. No source changes needed:
 // esbuild's `format` option only controls the output wrapper, not what
 // import syntax the input may use.
 const backgroundCtx = safari
@@ -123,10 +122,30 @@ await Promise.all([
   ...(backgroundCtx ? [backgroundCtx.rebuild()] : []),
 ]);
 
+/**
+ * Safari runs the background as a non-persistent page, not a service worker.
+ * In Safari's extension process the service worker runs on the main thread,
+ * and putting a CryptoKey into IndexedDB there deadlocks the whole extension
+ * (sampled on Safari 27.2; see docs/bug-audit/safari-crypto-timeouts.md). A
+ * page takes a different key-wrapping route, and it also gets live CORS grants
+ * and Safari's relaxed third-party cookie handling, which a worker doesn't.
+ *
+ * WebKit (WebExtension::populateBackgroundPropertiesIfNeeded) accepts
+ * `background.scripts` under manifest_version 3 and generates a page with a
+ * classic <script> per entry (no `type: "module"`, so background.js stays the
+ * IIFE bundled above). `persistent` must be false in MV3 (true is an error);
+ * it is written out to say so. Apple: "Your background page must be
+ * nonpersistent or you must declare your background script as a service
+ * worker if you're using manifest version 3."
+ */
+function safariBackground() {
+  return { scripts: ['background.js'], persistent: false };
+}
+
 if (safari) {
   // Safari-only manifest transform: drop the Chrome-only `key` (extension-ID
-  // pinning) and `background.type` (background.js above is bundled as a
-  // classic script instead). Everything else in the manifest is identical.
+  // pinning) and swap the service worker for a background page (above).
+  // Everything else in the manifest is identical.
   // `options_ui.open_in_tab` is ignored (Safari always opens options in a tab).
   // The `world: "MAIN"` entries move to runtime registration (see above),
   // which needs the `scripting` permission on Safari only.
@@ -134,7 +153,7 @@ if (safari) {
   // own colour.
   const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'));
   delete manifest.key;
-  delete manifest.background.type;
+  manifest.background = safariBackground();
   manifest.content_scripts = manifest.content_scripts.filter((cs) => cs.world !== 'MAIN');
   manifest.permissions.push('scripting');
   await writeFile(`${outdir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
