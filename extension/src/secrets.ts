@@ -339,16 +339,63 @@ export function keyStoreFailure(err: unknown, safariBuild: boolean): KeyStoreFai
 }
 
 /**
+ * How many background starts may try to encrypt a plaintext key whose
+ * encryption timed out, before it is deleted like any other failure.
+ */
+export const MIGRATION_MAX_ATTEMPTS = 3;
+
+/** Non-secret count of timed-out migration attempts for one API key. */
+export function migrationAttemptsKey(apiKeyStorageKey: string): string {
+  return `${apiKeyStorageKey}MigrationAttempts`;
+}
+
+/**
+ * A step that ran out of time (a slow start, a busy disk) may well work on
+ * the next start. Anything else (DataCloneError, the Safari service-worker
+ * guard, a storage error) is treated as final.
+ */
+function isTransientFailure(err: unknown): boolean {
+  return (err as { name?: unknown } | null | undefined)?.name === 'TimeoutError';
+}
+
+function attemptsSoFar(raw: unknown): number {
+  return typeof raw === 'number' && Number.isInteger(raw) && raw > 0 ? raw : 0;
+}
+
+type MigrationOutcome =
+  | { kind: 'encrypted'; secret: EncryptedSecret }
+  | { kind: 'retry'; attempts: number }
+  | { kind: 'remove'; failure: KeyStoreFailure };
+
+/** Encrypts one plaintext key, or decides whether to try again later or delete it. */
+async function migrateOne(raw: string, attemptsRaw: unknown, store: KeyStore, safariBuild: boolean): Promise<MigrationOutcome> {
+  try {
+    return { kind: 'encrypted', secret: await encryptSecret(raw, store) };
+  } catch (err) {
+    const attempts = attemptsSoFar(attemptsRaw) + 1;
+    if (isTransientFailure(err) && attempts < MIGRATION_MAX_ATTEMPTS) {
+      console.warn('[tokenomics] could not encrypt a stored API key in time; trying again at the next start', err);
+      return { kind: 'retry', attempts };
+    }
+    console.warn('[tokenomics] could not encrypt a stored API key; deleting it', err);
+    return { kind: 'remove', failure: keyStoreFailure(err, safariBuild) };
+  }
+}
+
+/**
  * One-time move for installs that stored secrets in plaintext (before 1.1.5).
  * Captured tokens are deleted from disk (they expire within the hour; the next
  * site visit captures a fresh one into session storage). Plaintext API keys are
  * encrypted in place. Safe to run on every start and to interrupt: each key is
  * replaced by its ciphertext in a single write.
  *
- * If a key can't be encrypted (Safari 17's worker can't store a CryptoKey,
- * WebKit bug 183167), it is deleted rather than left in plaintext, which the
- * consent text promises never to do; the flag records why (see keyStoreFailure)
- * so the options page can tell the user what to do.
+ * If encrypting a key times out, it stays as it is (still usable) and the next
+ * background start tries again, at most MIGRATION_MAX_ATTEMPTS starts in all.
+ * After that, or on any other failure (Safari 17's worker can't store a
+ * CryptoKey, WebKit bug 183167; the Safari service-worker guard), it is
+ * deleted rather than kept in plaintext for good (the consent text says a
+ * pasted key is saved encrypted); the flag records why (see keyStoreFailure) so the
+ * options page can tell the user what to do.
  *
  * Encrypting takes a while (the first time it creates the key), and the user
  * may revoke, remove or replace the key meanwhile, so each write first checks
@@ -360,7 +407,8 @@ export async function migrateStoredSecrets(
   keys: { capturedTokens: string[]; apiKeys: string[]; consentKey: string },
   safariBuild = false,
 ): Promise<void> {
-  const found = await local.get([...keys.capturedTokens, ...keys.apiKeys, keys.consentKey]);
+  const attemptKeys = keys.apiKeys.map(migrationAttemptsKey);
+  const found = await local.get([...keys.capturedTokens, ...keys.apiKeys, ...attemptKeys, keys.consentKey]);
   const staleTokens = keys.capturedTokens.filter((k) => k in found);
   if (staleTokens.length > 0) await local.remove(staleTokens);
   if (found[keys.consentKey] === undefined) {
@@ -372,19 +420,17 @@ export async function migrateStoredSecrets(
   }
   for (const k of keys.apiKeys) {
     const raw = found[k];
-    if (typeof raw !== 'string') continue;
-    if (raw.length === 0) {
-      await local.remove(k);
+    const attemptsKey = migrationAttemptsKey(k);
+    if (typeof raw !== 'string') {
+      // Saved (encrypted) or removed since an attempt timed out.
+      if (attemptsKey in found) await local.remove(attemptsKey);
       continue;
     }
-    let encrypted: EncryptedSecret | null = null;
-    let failure: KeyStoreFailure = 'storage-error';
-    try {
-      encrypted = await encryptSecret(raw, store);
-    } catch (err) {
-      console.warn('[tokenomics] could not encrypt a stored API key; deleting it', err);
-      failure = keyStoreFailure(err, safariBuild);
+    if (raw.length === 0) {
+      await local.remove([k, attemptsKey]);
+      continue;
     }
+    const outcome = await migrateOne(raw, found[attemptsKey], store, safariBuild);
     const now = await local.get([k, keys.consentKey]);
     if (now[keys.consentKey] === undefined) {
       // Revoked meanwhile: the revoke may have deleted the key store before
@@ -393,13 +439,19 @@ export async function migrateStoredSecrets(
       return;
     }
     if (now[k] !== raw) continue; // removed or replaced meanwhile
-    const written = encrypted ? k : removedFlagKey(k);
-    if (encrypted) {
-      await local.set({ [k]: encrypted });
+    let written: string;
+    if (outcome.kind === 'encrypted') {
+      await local.set({ [k]: outcome.secret });
+      await local.remove(attemptsKey);
+      written = k;
+    } else if (outcome.kind === 'retry') {
+      await local.set({ [attemptsKey]: outcome.attempts });
+      written = attemptsKey;
     } else {
       // Flag first: if the worker stops in between, the next run deletes again.
-      await local.set({ [removedFlagKey(k)]: failure });
-      await local.remove(k);
+      await local.set({ [removedFlagKey(k)]: outcome.failure });
+      await local.remove([k, attemptsKey]);
+      written = removedFlagKey(k);
     }
     // A revoke can still land between the check above and the write: undo it.
     if ((await local.get(keys.consentKey))[keys.consentKey] === undefined) {

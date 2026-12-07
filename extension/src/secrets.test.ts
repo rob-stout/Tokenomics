@@ -6,6 +6,7 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  migrationAttemptsKey,
   keyStoreFailure,
   removedFlagKey,
   setSecretStepTimeoutForTests,
@@ -362,14 +363,65 @@ test('time limit: a timeout is a storage error, never the Safari-update case', (
   assert.equal(keyStoreFailure(new TimeoutError('save encryption key', 5_000), true), 'storage-error');
 });
 
-test('time limit: the migration deletes and flags a plaintext key it could not encrypt in time', async () => {
+test('time limit: a migration that times out keeps the key and tries again at the next start, three starts in all', async () => {
   await withShortLimit(async () => {
     const local = memoryArea();
+    const store = fakeKeyStore({ hang: ['save'] });
     await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
-    await migrateStoredSecrets(local, fakeKeyStore({ hang: ['save'] }), MIGRATE_KEYS, true);
-    assert.deepEqual(await local.get(['elevenLabsApiKey', removedFlagKey('elevenLabsApiKey')]), {
-      elevenLabsApiKeyRemoved: 'storage-error',
-    });
+    const state = () =>
+      local.get(['elevenLabsApiKey', migrationAttemptsKey('elevenLabsApiKey'), removedFlagKey('elevenLabsApiKey')]);
+    // Starts 1 and 2: the plaintext key stays (still usable) and the attempt is counted.
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS, true);
+    assert.deepEqual(await state(), { elevenLabsApiKey: KEY, elevenLabsApiKeyMigrationAttempts: 1 });
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS, true);
+    assert.deepEqual(await state(), { elevenLabsApiKey: KEY, elevenLabsApiKeyMigrationAttempts: 2 });
+    // Start 3 times out too: deleted and flagged as a storage error, counter gone.
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS, true);
+    assert.deepEqual(await state(), { elevenLabsApiKeyRemoved: 'storage-error' });
+    assert.equal(store.saves, 0);
+  });
+});
+
+test('time limit: a migration that timed out once encrypts the key on the next start and drops the counter', async () => {
+  await withShortLimit(async () => {
+    const local = memoryArea();
+    const store = fakeKeyStore({ hang: ['load'] });
+    await local.set({ consent: CONSENT, leonardoApiKey: 'leo_key' });
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+    assert.equal((await local.get('leonardoApiKey'))['leonardoApiKey'], 'leo_key');
+    store.hang.clear();
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+    const after = await local.get(['leonardoApiKey', migrationAttemptsKey('leonardoApiKey')]);
+    assert.deepEqual(Object.keys(after), ['leonardoApiKey']);
+    assert.equal(await decryptSecret(after['leonardoApiKey'], store), 'leo_key');
+  });
+});
+
+test('migration: a definite storage failure deletes at once, even with attempts left', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY, [migrationAttemptsKey('elevenLabsApiKey')]: 1 });
+  await migrateStoredSecrets(local, fakeKeyStore({ failSave: true }), MIGRATE_KEYS, true);
+  assert.deepEqual(
+    await local.get(['elevenLabsApiKey', migrationAttemptsKey('elevenLabsApiKey'), removedFlagKey('elevenLabsApiKey')]),
+    { elevenLabsApiKeyRemoved: 'safari-update' },
+  );
+});
+
+test('migration: a leftover attempt counter goes once the key was saved or removed', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, [migrationAttemptsKey('elevenLabsApiKey')]: 2 });
+  await migrateStoredSecrets(local, fakeKeyStore(), MIGRATE_KEYS);
+  assert.deepEqual(await local.get(migrationAttemptsKey('elevenLabsApiKey')), {});
+});
+
+test('time limit: a revoke while a timed-out attempt is counted leaves nothing behind', async () => {
+  await withShortLimit(async () => {
+    const local = memoryArea();
+    const store = fakeKeyStore({ hang: ['save'] });
+    await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+    revokeBeforeWriteOf(local, migrationAttemptsKey('elevenLabsApiKey'), store);
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+    assert.deepEqual(await local.get(['elevenLabsApiKey', migrationAttemptsKey('elevenLabsApiKey'), 'consent']), {});
   });
 });
 
