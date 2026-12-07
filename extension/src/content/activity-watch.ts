@@ -6,12 +6,7 @@
 import browser from 'webextension-polyfill';
 import { hasConsent } from '../storage';
 import { watchActivity } from './after-activity';
-import { listenForTabProbes } from '../diagnostics/tab-probe-listener';
-
-// Self-test builds only (build.mjs): lets the background ask this tab to make
-// the site's sign-in request, to measure in-tab reading. Dropped elsewhere.
-declare const __DIAGNOSTICS__: boolean;
-if (__DIAGNOSTICS__) listenForTabProbes(browser.runtime);
+import { watchSiteOpened } from './site-opened';
 
 // Endpoints seen live (2026-11-30) or the sites' well-known send/generate calls.
 const RULES: ReadonlyArray<{ host: RegExp; provider: string; send: RegExp }> = [
@@ -23,7 +18,20 @@ const RULES: ReadonlyArray<{ host: RegExp; provider: string; send: RegExp }> = [
   { host: /(^|\.)udio\.com$/, provider: 'udio', send: /\/api\/generate-proxy/ },
 ];
 
+// Set by build.mjs; used directly so Chrome and Edge bundles drop the Safari part.
+declare const __SAFARI_BUILD__: boolean;
+
 const rule = RULES.find((r) => r.host.test(location.hostname));
+if (rule && __SAFARI_BUILD__) {
+  watchSiteOpened(() => {
+    void (async () => {
+      if (!(await hasConsent())) return;
+      await browser.runtime.sendMessage({ kind: 'SITE_OPENED', provider: rule.provider }).catch(() => {
+        // Background restarting — the next visit or alarm catches up.
+      });
+    })();
+  });
+}
 if (rule) {
   watchActivity(rule.send, () => {
     void (async () => {

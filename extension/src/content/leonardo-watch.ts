@@ -15,14 +15,10 @@ import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { relayConsentToMainWorld } from './consent-relay';
-import { fetchLeonardoSessionCredentials } from '../leonardo';
-import { SAFARI_BUILD } from '../site-access';
-import { listenForTabProbes } from '../diagnostics/tab-probe-listener';
+import { watchSiteOpened } from './site-opened';
 
-// Self-test builds only (build.mjs): lets the background ask this tab to make
-// the site's sign-in request, to measure in-tab reading. Dropped elsewhere.
-declare const __DIAGNOSTICS__: boolean;
-if (__DIAGNOSTICS__) listenForTabProbes(browser.runtime);
+// Set by build.mjs; used directly so Chrome and Edge bundles drop the Safari part.
+declare const __SAFARI_BUILD__: boolean;
 
 // Must match LEO_TAG in leonardo-main.ts exactly.
 const LEO_TAG = '__tokenomics_leonardo_msg__';
@@ -56,24 +52,17 @@ window.addEventListener('message', async (event: MessageEvent) => {
 });
 
 /**
- * Safari only: hand the service worker Leonardo's session token from this page.
- *
- * In Safari the service worker's own call to /api/auth/get-session comes back
- * signed out: Safari doesn't attach leonardo.ai's sign-in cookie to requests
- * from the extension (seen live 2026-12-06). From this page the same call is a
- * same-site request with the cookie, so it returns the session. The worker
- * keeps the token in memory (storage.session) and reads the balance with it,
- * as it does with a token the MAIN-world hook captured. Opening the site also
- * gives a first reading now instead of at the next 10-minute check.
+ * Safari only: ask the background to read now that an app.leonardo.ai tab is
+ * here. The background reads the session through this tab (site-transport.ts)
+ * now; this script no longer fetches it itself.
  */
-async function sendSessionToken(): Promise<void> {
-  if (!(await hasConsent())) return;
-  const creds = await fetchLeonardoSessionCredentials();
-  if (!creds) return;
-  const message: ExtensionMessage = { kind: 'LEONARDO_TOKEN', idToken: creds.idToken, userSub: creds.userSub };
-  await browser.runtime.sendMessage(message).catch(() => {
-    // Service worker restarting: the next visit sends it again.
+if (__SAFARI_BUILD__) {
+  watchSiteOpened(() => {
+    void (async () => {
+      if (!(await hasConsent())) return;
+      await browser.runtime.sendMessage({ kind: 'SITE_OPENED', provider: 'leonardo' }).catch(() => {
+        // Background restarting — the next visit or alarm catches up.
+      });
+    })();
   });
 }
-
-if (SAFARI_BUILD) void sendSessionToken();

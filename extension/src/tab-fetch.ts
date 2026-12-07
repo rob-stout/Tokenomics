@@ -87,10 +87,11 @@ export interface TabLike {
 }
 
 /**
- * The best tab to read through: loaded, not discarded, on the site's origin;
- * the active one first, then the most recently used.
+ * The site's tabs in the order to try them: loaded first, then the active
+ * one, then the most recently used. Discarded tabs and other sites are left
+ * out.
  */
-export function pickSiteTab(tabs: readonly TabLike[], origin: string): number | null {
+export function orderSiteTabs(tabs: readonly TabLike[], origin: string): number[] {
   const usable = tabs.filter(
     (t) =>
       typeof t.id === 'number' &&
@@ -99,13 +100,12 @@ export function pickSiteTab(tabs: readonly TabLike[], origin: string): number | 
   );
   const score = (t: TabLike) => (t.status === 'complete' ? 2 : 0) + (t.active ? 1 : 0);
   usable.sort((a, b) => score(b) - score(a) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0));
-  return usable[0]?.id ?? null;
+  return usable.map((t) => t.id as number);
 }
 
-export async function findSiteTab(provider: TabReadProvider): Promise<number | null> {
-  const { origin, tabPattern } = SITE_REQUESTS[provider];
-  const tabs = (await browser.tabs.query({ url: tabPattern })) as TabLike[];
-  return pickSiteTab(tabs, origin);
+/** The best tab to read through, or null. */
+export function pickSiteTab(tabs: readonly TabLike[], origin: string): number | null {
+  return orderSiteTabs(tabs, origin)[0] ?? null;
 }
 
 // ── Turning the answer back into a Response ────────────────
@@ -134,12 +134,14 @@ export function answerToResponse(answer: unknown): Response {
 
 // ── The transport ──────────────────────────────────────────
 
+type InjectedFunc = ((req: CheckedRequest) => Promise<TabAnswer>) | ((origin: string) => boolean);
+
 interface ScriptingLike {
   executeScript(details: {
     target: { tabId: number };
     world?: 'ISOLATED' | 'MAIN';
-    func: (req: CheckedRequest) => Promise<TabAnswer>;
-    args: [CheckedRequest];
+    func: InjectedFunc;
+    args: unknown[];
   }): Promise<{ result?: unknown }[]>;
 }
 
@@ -150,18 +152,93 @@ function scripting(): ScriptingLike {
 }
 
 /**
+ * What one read did, for the self-test (diagnostics builds print it). Only
+ * counts, tab positions, fixed paths (ids replaced) and status codes.
+ */
+export interface TabTrace {
+  /** Open tabs of the site. */
+  tabs: number;
+  /** Position (in try order) of the tab used, or null. */
+  used: number | null;
+  /** Why tabs before it (or all of them) couldn't run the script. */
+  refused: string[];
+  /** `GET /api/organizations 200`, one per request. */
+  requests: string[];
+}
+
+const traces = new Map<TabReadProvider, TabTrace>();
+
+/** The last read's trace for `provider` (this background start only). */
+export function lastTabTrace(provider: TabReadProvider): TabTrace | null {
+  return traces.get(provider) ?? null;
+}
+
+/** The path as the self-test prints it: ids replaced, nothing else. */
+export function tracePath(path: string): string {
+  return path.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '{id}');
+}
+
+/** Runs in the tab: can this tab run our script, and is it still on the site? */
+function stillOnSite(origin: string): boolean {
+  return location.origin === origin;
+}
+
+function shortError(err: unknown): string {
+  const e = err as { name?: string; message?: string } | null;
+  return `${e?.name ?? 'Error'}: ${String(e?.message ?? '').split('\n')[0]?.slice(0, 100) ?? ''}`;
+}
+
+/**
+ * A tab of the site that can run our script, or why there is none:
+ * `no-tab` (none open) or `needs-reload` (open, but Safari won't run scripts
+ * in it; seen for tabs loaded before the extension was turned on).
+ */
+export async function openSiteTab(
+  provider: TabReadProvider,
+): Promise<{ tabId: number } | { state: 'no-tab' | 'needs-reload' }> {
+  const { origin, tabPattern } = SITE_REQUESTS[provider];
+  const tabs = (await browser.tabs.query({ url: tabPattern })) as TabLike[];
+  const order = orderSiteTabs(tabs, origin);
+  const trace: TabTrace = { tabs: order.length, used: null, refused: [], requests: [] };
+  traces.set(provider, trace);
+  if (order.length === 0) return { state: 'no-tab' };
+  for (const [index, tabId] of order.slice(0, 3).entries()) {
+    try {
+      const results = await scripting().executeScript({ target: { tabId }, world: 'ISOLATED', func: stillOnSite, args: [origin] });
+      if (results[0]?.result === true) {
+        trace.used = index;
+        return { tabId };
+      }
+      trace.refused.push(`#${index}: not on the site`);
+    } catch (err) {
+      trace.refused.push(`#${index}: ${shortError(err)}`);
+    }
+  }
+  return { state: 'needs-reload' };
+}
+
+/**
  * A fetch for one provider that runs in tab `tabId`. Every request is checked
  * against the allowlist before anything is injected.
  */
 export function tabFetch(provider: TabReadProvider, tabId: number) {
   return async (url: string, init: RequestInit = {}): Promise<Response> => {
     const req = checkSiteRequest(provider, url, init);
-    const results = await scripting().executeScript({
-      target: { tabId },
-      world: 'ISOLATED',
-      func: requestInTab,
-      args: [req],
-    });
-    return answerToResponse(results[0]?.result);
+    const line = `${req.method} ${tracePath(req.path)}`;
+    const trace = traces.get(provider);
+    try {
+      const results = await scripting().executeScript({
+        target: { tabId },
+        world: 'ISOLATED',
+        func: requestInTab,
+        args: [req],
+      });
+      const res = answerToResponse(results[0]?.result);
+      trace?.requests.push(`${line} ${res.status}`);
+      return res;
+    } catch (err) {
+      trace?.requests.push(`${line} ${shortError(err)}`);
+      throw err;
+    }
   };
 }

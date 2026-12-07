@@ -31,7 +31,7 @@ await esbuild.build({
   outbase: 'src',
   outExtension: { '.js': '.mjs' },
   // The self-test's build defines (build.mjs), off as in a normal build.
-  define: { __DIAGNOSTICS__: 'false', __BUILD_STAMP__: '""' },
+  define: { __DIAGNOSTICS__: 'false', __BUILD_STAMP__: '""', __SAFARI_BUILD__: 'false' },
 });
 
 console.log(`Test bundles → ${outdir}/`);

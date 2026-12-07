@@ -25,6 +25,8 @@ export type ExtensionMessage =
   | { kind: 'ELEVENLABS_TOKEN'; token: string }
   /** A content script saw you send or generate something on this site: refresh it now. */
   | { kind: 'SITE_ACTIVITY'; provider: string }
+  /** Safari: a cookie site's tab loaded or came back into view, so it can be read through now. */
+  | { kind: 'SITE_OPENED'; provider: string }
   /** Cognito ID token + userSub grabbed from localStorage on app.leonardo.ai. */
   | { kind: 'LEONARDO_TOKEN'; idToken: string; userSub: string }
   /** Options page: verify a pasted API key, then store it. */

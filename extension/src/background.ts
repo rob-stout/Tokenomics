@@ -29,6 +29,7 @@ import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSna
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import { collectDiagnostics } from './diagnostics/checks';
 import { maybeRunAutoSelfTest, scheduleAutoSelfTest, SELF_TEST_ALARM } from './diagnostics/auto-run';
+import { registerSelfTestReader } from './diagnostics/read-checks';
 import type { ProviderUsageSnapshot } from './snapshot';
 import { sendBridgeBatch, scheduleBridgeSend, registerRefreshWebProvidersHandler, sendRevokeNotice } from './bridge';
 import {
@@ -113,6 +114,9 @@ import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
 import { providersForOrigins } from './site-access';
+import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
+import type { TabReadProvider } from './site-requests';
+import type { ReadOutcome } from './read-outcome';
 
 const CLAUDE_ALARM = 'claude-poll';
 const MIDJOURNEY_ALARM = 'midjourney-poll';
@@ -165,6 +169,8 @@ void sendBridgeBatch('ping').catch(() => undefined);
 // the Safari build without sniffing the user agent. It picks the wording when a
 // key can't be stored (see keyStoreFailure in secrets.ts).
 const SAFARI_BUILD = __SAFARI_MAIN_WORLD_SCRIPTS__ !== null;
+// The same fact as a build define (build.mjs), for checks esbuild can fold away.
+declare const __SAFARI_BUILD__: boolean;
 
 // Every worker start: older versions kept tokens and API keys in plaintext on
 // disk. Idempotent; a failure leaves things for the next start.
@@ -287,6 +293,19 @@ declare const __DIAGNOSTICS__: boolean;
 // and every 3 minutes) and send the lines to the Mac's unified log. Separate
 // listener: it must run without consent, which the main alarm handler gates.
 if (__DIAGNOSTICS__) {
+  // The self-test's read.<provider> lines run the same polls as the alarms
+  // ('alarm': a rate-limit backoff is respected).
+  const selfTestReads: Partial<Record<ProviderId, () => Promise<ReadOutcome>>> = {
+    claude: () => pollClaude('alarm'),
+    chatgpt: () => recomputeChatGPTSnapshot(),
+    midjourney: () => pollMidjourney('alarm'),
+    grok: () => pollGrok('alarm'),
+    perplexity: () => pollPerplexity('alarm'),
+    udio: () => pollUdio('alarm'),
+    leonardo: () => pollLeonardo('alarm'),
+    elevenlabs: () => pollElevenLabs('alarm'),
+  };
+  registerSelfTestReader((provider) => selfTestReads[provider]?.() ?? null);
   void scheduleAutoSelfTest().catch((err) => {
     console.warn('[tokenomics] could not schedule the self-test', err);
     reportCrash('scheduling the alarm', err);
@@ -379,6 +398,13 @@ browser.runtime.onMessage.addListener(
       return { kind: 'ACK' };
     }
 
+    if (__SAFARI_BUILD__ && msg.kind === 'SITE_OPENED') {
+      // Safari reads cookie sites only through their open tab; one just
+      // loaded or came back into view. 'activity' respects a rate-limit backoff.
+      void READ_NOW[msg.provider as ProviderId]?.().catch(() => undefined);
+      return { kind: 'ACK' };
+    }
+
     if (msg.kind === 'SITE_ACTIVITY') {
       // The content script already waited (5 s / 30 s / 90 s after the send), so
       // refresh now — unless the site is rate-limiting us ('activity' respects backoff).
@@ -458,7 +484,7 @@ browser.runtime.onMessage.addListener(
       // allSettled: one failing reader must not end the refresh (and stop the
       // spinner) while the others are still running, and the popup needs to
       // know which ones failed.
-      const readers: [ProviderId, () => Promise<void>][] = [
+      const readers: [ProviderId, () => Promise<unknown>][] = [
         ['claude', () => pollClaude('manual')],
         ['midjourney', () => pollMidjourney('manual')],
         ['elevenlabs', () => pollElevenLabs('manual')],
@@ -499,29 +525,36 @@ async function scheduleAlarms(): Promise<void> {
 
 // ── Claude poll ─────────────────────────────────────────────
 
-export async function pollClaude(trigger: PollTrigger): Promise<void> {
+export async function pollClaude(trigger: PollTrigger): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   const existing = await getBackoff();
   if (skipForBackoff(trigger, existing, Date.now())) {
     console.log(`[tokenomics] skipping claude ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
-    return;
+    return 'backoff';
   }
 
+  const access = await accessOrNote('claude');
+  if (!access.ok) return access.state;
+
   try {
-    const snapshot = await fetchClaudeUsage();
+    const snapshot = await fetchClaudeUsage(access.siteFetch);
     await setClaudeSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setClaudeAuth('authenticated');
     await setBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] claude poll ok (${trigger})`, snapshot);
+    await clearSiteTabState('claude');
+    return 'fresh';
   } catch (err) {
     if (err instanceof AuthError) {
       await setClaudeAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] claude not signed in');
+      await clearSiteTabState('claude');
+      return 'signed-out';
     } else if (err instanceof RateLimitError) {
       const next = nextBackoff(existing);
       await setBackoff(next);
@@ -543,6 +576,20 @@ function detach(read: Promise<unknown>): void {
   read.catch(() => undefined);
 }
 
+/**
+ * The transport for a cookie reader (site-transport.ts). With no usable tab
+ * (Safari only) the state is remembered for the popup and the reader is
+ * skipped, so the last reading stays and nothing is marked signed out.
+ */
+async function accessOrNote(provider: TabReadProvider) {
+  const access = await siteAccessFor(provider);
+  if (!access.ok) {
+    await noteSiteTabState(provider, access.state);
+    console.log(`[tokenomics] ${provider}: ${access.state === 'no-tab' ? 'no tab open' : 'tab needs a reload'}, keeping the last reading`);
+  }
+  return access;
+}
+
 function nextBackoff(prev: { nextDelayMs: number } | null) {
   const delay = prev?.nextDelayMs ?? BACKOFF_INITIAL_MS;
   return {
@@ -553,29 +600,36 @@ function nextBackoff(prev: { nextDelayMs: number } | null) {
 
 // ── Midjourney poll ─────────────────────────────────────────
 
-export async function pollMidjourney(trigger: PollTrigger): Promise<void> {
+export async function pollMidjourney(trigger: PollTrigger): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   const existing = await getMidjourneyBackoff();
   if (skipForBackoff(trigger, existing, Date.now())) {
     console.log(`[tokenomics] skipping midjourney ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
-    return;
+    return 'backoff';
   }
 
+  const access = await accessOrNote('midjourney');
+  if (!access.ok) return access.state;
+
   try {
-    const snapshot = await fetchMidjourneyUsage();
+    const snapshot = await fetchMidjourneyUsage(access.siteFetch);
     await setMidjourneySnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setMidjourneyAuth('authenticated');
     await setMidjourneyBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] midjourney poll ok (${trigger})`, snapshot);
+    await clearSiteTabState('midjourney');
+    return 'fresh';
   } catch (err) {
     if (err instanceof MJAuthError) {
       await setMidjourneyAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] midjourney not signed in');
+      await clearSiteTabState('midjourney');
+      return 'signed-out';
     } else if (err instanceof MJRateLimitError) {
       const next = nextBackoff(existing);
       await setMidjourneyBackoff(next);
@@ -598,14 +652,14 @@ export async function pollMidjourney(trigger: PollTrigger): Promise<void> {
  * poll is skipped (the content script will deliver one when the user visits
  * elevenlabs.io).
  */
-export async function pollElevenLabs(trigger: PollTrigger): Promise<void> {
+export async function pollElevenLabs(trigger: PollTrigger): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   const existing = await getElevenLabsBackoff();
   if (skipForBackoff(trigger, existing, Date.now())) {
     console.log(`[tokenomics] skipping elevenlabs ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
-    return;
+    return 'backoff';
   }
 
   const apiKey = await getApiKey('elevenlabs');
@@ -613,7 +667,7 @@ export async function pollElevenLabs(trigger: PollTrigger): Promise<void> {
   if (!apiKey && !firebaseToken) {
     // No token yet — the content script hasn't run (user hasn't visited elevenlabs.io).
     console.log('[tokenomics] elevenlabs: no firebase token cached yet, skipping poll');
-    return;
+    return 'no-credentials';
   }
 
   try {
@@ -626,6 +680,7 @@ export async function pollElevenLabs(trigger: PollTrigger): Promise<void> {
     await setElevenLabsBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] elevenlabs poll ok (${trigger})`, snapshot);
+    return 'fresh';
   } catch (err) {
     if (err instanceof ELAuthError) {
       // The captured site token lives ~1 h; once refused it never works again.
@@ -635,6 +690,7 @@ export async function pollElevenLabs(trigger: PollTrigger): Promise<void> {
       await setElevenLabsAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] elevenlabs not signed in');
+      return 'signed-out';
     } else if (err instanceof ELRateLimitError) {
       const next = nextBackoff(existing);
       await setElevenLabsBackoff(next);
@@ -649,18 +705,21 @@ export async function pollElevenLabs(trigger: PollTrigger): Promise<void> {
 
 // ── Grok poll ───────────────────────────────────────────────
 
-export async function pollGrok(trigger: PollTrigger): Promise<void> {
+export async function pollGrok(trigger: PollTrigger): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   const existing = await getGrokBackoff();
   if (skipForBackoff(trigger, existing, Date.now())) {
     console.log(`[tokenomics] skipping grok ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
-    return;
+    return 'backoff';
   }
 
+  const access = await accessOrNote('grok');
+  if (!access.ok) return access.state;
+
   try {
-    const { snapshot, plan } = await fetchGrokUsage(await getPlanCache<GrokPlanInfo>('grok'));
+    const { snapshot, plan } = await fetchGrokUsage(await getPlanCache<GrokPlanInfo>('grok'), access.siteFetch);
     if (plan) await setPlanCache('grok', plan);
     await setGrokSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
@@ -668,11 +727,15 @@ export async function pollGrok(trigger: PollTrigger): Promise<void> {
     await setGrokBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] grok poll ok (${trigger})`, snapshot);
+    await clearSiteTabState('grok');
+    return 'fresh';
   } catch (err) {
     if (err instanceof GrokAuthError) {
       await setGrokAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] grok not signed in');
+      await clearSiteTabState('grok');
+      return 'signed-out';
     } else if (err instanceof GrokRateLimitError) {
       const next = nextBackoff(existing);
       await setGrokBackoff(next);
@@ -687,21 +750,25 @@ export async function pollGrok(trigger: PollTrigger): Promise<void> {
 
 // ── Perplexity poll ─────────────────────────────────────────
 
-export async function pollPerplexity(trigger: PollTrigger): Promise<void> {
+export async function pollPerplexity(trigger: PollTrigger): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   const existing = await getPerplexityBackoff();
   if (skipForBackoff(trigger, existing, Date.now())) {
     console.log(`[tokenomics] skipping perplexity ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
-    return;
+    return 'backoff';
   }
+
+  const access = await accessOrNote('perplexity');
+  if (!access.ok) return access.state;
 
   try {
     const priorCaps = await getPerplexityCaps();
     const { snapshot, caps, plan } = await fetchPerplexityUsage(
       priorCaps,
       await getPlanCache<PerplexityPlan>('perplexity'),
+      access.siteFetch,
     );
     await setPlanCache('perplexity', plan);
     await setPerplexityCaps(caps);
@@ -711,11 +778,15 @@ export async function pollPerplexity(trigger: PollTrigger): Promise<void> {
     await setPerplexityBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] perplexity poll ok (${trigger})`, snapshot);
+    await clearSiteTabState('perplexity');
+    return 'fresh';
   } catch (err) {
     if (err instanceof PxAuthError) {
       await setPerplexityAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] perplexity not signed in');
+      await clearSiteTabState('perplexity');
+      return 'signed-out';
     } else if (err instanceof PxRateLimitError) {
       const next = nextBackoff(existing);
       await setPerplexityBackoff(next);
@@ -730,19 +801,22 @@ export async function pollPerplexity(trigger: PollTrigger): Promise<void> {
 
 // ── Udio poll ───────────────────────────────────────────────
 
-export async function pollUdio(trigger: PollTrigger): Promise<void> {
+export async function pollUdio(trigger: PollTrigger): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   const existing = await getUdioBackoff();
   if (skipForBackoff(trigger, existing, Date.now())) {
     console.log(`[tokenomics] skipping udio ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
-    return;
+    return 'backoff';
   }
+
+  const access = await accessOrNote('udio');
+  if (!access.ok) return access.state;
 
   try {
     const stored = await browser.storage.local.get('udioPool');
-    const { snapshot, pool } = await fetchUdioUsage((stored.udioPool as MonthlyPool | undefined) ?? null);
+    const { snapshot, pool } = await fetchUdioUsage((stored.udioPool as MonthlyPool | undefined) ?? null, access.siteFetch);
     await setProviderData({ udioPool: pool });
     await setUdioSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
@@ -750,11 +824,15 @@ export async function pollUdio(trigger: PollTrigger): Promise<void> {
     await setUdioBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] udio poll ok (${trigger})`, snapshot);
+    await clearSiteTabState('udio');
+    return 'fresh';
   } catch (err) {
     if (err instanceof UdioAuthError) {
       await setUdioAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] udio not signed in');
+      await clearSiteTabState('udio');
+      return 'signed-out';
     } else if (err instanceof UdioRateLimitError) {
       const next = nextBackoff(existing);
       await setUdioBackoff(next);
@@ -776,25 +854,32 @@ export async function pollUdio(trigger: PollTrigger): Promise<void> {
  * delivers it via LEONARDO_TOKEN message. If no credentials are cached yet,
  * the poll is skipped.
  */
-export async function pollLeonardo(trigger: PollTrigger): Promise<void> {
+export async function pollLeonardo(trigger: PollTrigger): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   const existing = await getLeonardoBackoff();
   if (skipForBackoff(trigger, existing, Date.now())) {
     console.log(`[tokenomics] skipping leonardo ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
-    return;
+    return 'backoff';
   }
 
   const apiKey = await getApiKey('leonardo');
-  // Session endpoint first (fresh token, works without visiting the page);
-  // credentials captured by the content script are the fallback.
-  const sessionCreds = apiKey ? null : await fetchLeonardoSessionCredentials();
+  // Session endpoint first (fresh token; in Safari read through an open
+  // app.leonardo.ai tab, see site-transport.ts); credentials captured by the
+  // content script are the fallback. The balance itself is read from the
+  // background with that token, so a captured one still reads with no tab.
+  const access = apiKey ? null : await siteAccessFor('leonardo');
+  const sessionCreds = access?.ok ? await fetchLeonardoSessionCredentials(access.siteFetch) : null;
   const capturedCreds = apiKey || sessionCreds ? null : await getLeonardoCredentials();
   const creds = sessionCreds ?? capturedCreds;
   if (!apiKey && !creds) {
+    if (access && !access.ok) {
+      await noteSiteTabState('leonardo', access.state);
+      return access.state;
+    }
     console.log('[tokenomics] leonardo: not signed in or no credentials yet, skipping poll');
-    return;
+    return 'no-credentials';
   }
 
   try {
@@ -811,6 +896,8 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<void> {
     await setLeonardoBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] leonardo poll ok (${trigger})`, snapshot);
+    if (access?.ok) await clearSiteTabState('leonardo');
+    return 'fresh';
   } catch (err) {
     if (err instanceof LeoAuthError) {
       // Refused captured credentials never recover; drop them rather than retry forever.
@@ -818,6 +905,7 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<void> {
       await setLeonardoAuth('unauthenticated');
       await updateBadge();
       console.log('[tokenomics] leonardo not signed in');
+      return 'signed-out';
     } else if (err instanceof LeoRateLimitError) {
       const next = nextBackoff(existing);
       await setLeonardoBackoff(next);
@@ -891,25 +979,31 @@ async function recordChatGPTMessage(model: string | null, ts: number): Promise<v
   await recomputeChatGPTSnapshot();
 }
 
-export async function recomputeChatGPTSnapshot(): Promise<void> {
+export async function recomputeChatGPTSnapshot(): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
+  if (!(await hasConsent())) return 'no-consent';
   // Exact first: chat limits (conversation/init) + Codex allowance (/wham/usage)
   // via the web session token.
+  // Safari with no usable chatgpt.com tab: keep whatever is stored (exact or
+  // estimate). The estimate only changes when a tab reports a message anyway.
+  const access = await accessOrNote('chatgpt');
+  if (!access.ok) return access.state;
   const stored = await browser.storage.local.get('chatgptCaps');
   const prior = (stored.chatgptCaps as ChatGPTCaps | undefined) ?? {};
   let exactReading: Awaited<ReturnType<typeof fetchExactChatGPTReading>>;
   try {
-    exactReading = await fetchExactChatGPTReading(prior);
+    exactReading = await fetchExactChatGPTReading(prior, Date.now(), access.siteFetch);
   } catch (err) {
     if (!(err instanceof ChatGPTAuthError)) throw err;
     // Signed out: no estimate either (it would count against a plan we can't see).
     await setChatGPTAuth('unauthenticated');
     await updateBadge();
     console.log('[tokenomics] chatgpt not signed in');
-    return;
+    await clearSiteTabState('chatgpt');
+    return 'signed-out';
   }
+  await clearSiteTabState('chatgpt');
   if (exactReading) {
     await setChatGPTAuth('authenticated');
     await setProviderData({ chatgptCaps: exactReading.caps });
@@ -917,14 +1011,14 @@ export async function recomputeChatGPTSnapshot(): Promise<void> {
     await setChatGPTSnapshot(exact);
     scheduleBridgeSend('snapshot');
     await updateBadge();
-    return;
+    return 'fresh';
   }
 
   // Fallback: local-counter estimate (token/endpoint unavailable).
   const [events, plan] = await Promise.all([getChatGPTEvents(), getChatGPTPlanEffective()]);
   if (events.length === 0 && plan === 'unknown') {
     // Nothing observed yet and no plan known — leave the empty state alone.
-    return;
+    return 'estimate';
   }
   const snapshot = deriveSnapshot(events, plan);
   if (!snapshot) {
@@ -934,19 +1028,22 @@ export async function recomputeChatGPTSnapshot(): Promise<void> {
     if (stored?.estimated) await clearChatGPTSnapshot();
     scheduleBridgeSend('snapshot');
     await updateBadge();
-    return;
+    return 'estimate';
   }
   await setChatGPTSnapshot(snapshot);
   scheduleBridgeSend('snapshot');
   await updateBadge();
+  return 'estimate';
 }
 
 async function redetectChatGPTPlan(trigger: PollTrigger): Promise<void> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
   if (!(await hasConsent())) return;
+  const access = await accessOrNote('chatgpt');
+  if (!access.ok) return;
   try {
-    const plan = await detectChatGPTPlan();
+    const plan = await detectChatGPTPlan(access.siteFetch);
     await setChatGPTPlanAuto(plan);
     console.log(`[tokenomics] chatgpt plan auto-detected as '${plan}' (${trigger})`);
     if (plan !== 'unknown') await recomputeChatGPTSnapshot();

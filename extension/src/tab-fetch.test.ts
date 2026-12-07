@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import './__mocks__/browser';
-import { answerToResponse, pickSiteTab, TabFetchError } from './tab-fetch';
+import { answerToResponse, orderSiteTabs, pickSiteTab, TabFetchError, tracePath } from './tab-fetch';
 
 const ORIGIN = 'https://claude.ai';
 
@@ -61,4 +61,22 @@ test('answerToResponse turns an in-tab error or junk into TabFetchError', () => 
   assert.throws(() => answerToResponse(undefined), TabFetchError);
   assert.throws(() => answerToResponse({ status: 0, bodyBase64: '' }), TabFetchError);
   assert.throws(() => answerToResponse({ status: 200 }), TabFetchError);
+});
+
+test('orderSiteTabs lists every usable tab in try order', () => {
+  const tabs = [
+    { id: 1, url: `${ORIGIN}/a`, status: 'complete', lastAccessed: 5 },
+    { id: 2, url: `${ORIGIN}/b`, status: 'complete', active: true, lastAccessed: 1 },
+    { id: 3, url: `${ORIGIN}/c`, status: 'loading', lastAccessed: 9 },
+    { id: 4, url: 'https://chatgpt.com/' },
+  ];
+  assert.deepEqual(orderSiteTabs(tabs, ORIGIN), [2, 1, 3]);
+});
+
+test('tracePath hides ids and keeps the fixed path', () => {
+  assert.equal(
+    tracePath('/api/organizations/0f3c8a1e-1234-4abc-9def-0123456789ab/usage'),
+    '/api/organizations/{id}/usage',
+  );
+  assert.equal(tracePath('/api/auth/session'), '/api/auth/session');
 });
