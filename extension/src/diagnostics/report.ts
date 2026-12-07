@@ -24,9 +24,13 @@ export class SkipCheck extends Error {
 
 /**
  * Error text safe to print: the error's name and first line, capped. Checks
- * never put secrets in errors, but a browser message can quote a URL.
+ * never put secrets in errors, but a browser message can quote a URL. A JSON
+ * parse error quotes the response it choked on, so it gets a fixed text.
  */
 export function describeError(err: unknown): string {
+  if ((err instanceof Error || err instanceof DOMException) && err.name === 'SyntaxError') {
+    return 'SyntaxError: the response was not valid JSON';
+  }
   if (err instanceof Error || err instanceof DOMException) {
     const first = (err.message.split('\n')[0] ?? '').slice(0, 160);
     return first ? `${err.name}: ${first}` : err.name;

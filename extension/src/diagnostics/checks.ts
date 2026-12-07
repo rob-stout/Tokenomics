@@ -75,6 +75,11 @@ function instance(): string {
  * A random id saved once per browser profile (each Safari profile runs its own
  * copy of the extension with its own storage), so runs can be told apart by
  * profile without anything that names the user.
+ *
+ * Written to storage.local on the first self-test run, before and without
+ * consent: it is six random characters, diagnostics builds only, and says
+ * nothing about the user or their usage. "Stop reading and delete my data"
+ * clears it with everything else; a later normal build leaves it unused.
  */
 async function installId(): Promise<string> {
   const stored = (await browser.storage.local.get(INSTALL_ID_KEY))[INSTALL_ID_KEY];

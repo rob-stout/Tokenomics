@@ -30,6 +30,8 @@ export interface NativeDoneMessage {
   runId: string;
   done: true;
   total: number;
+  /** Seq numbers that still failed after a retry (absent when every line went out). */
+  missing?: number[];
 }
 
 export type NativeDiagnosticsMessage = NativeLineMessage | NativeDoneMessage;
@@ -62,29 +64,42 @@ export interface NativeLog {
 /**
  * Lines go out one at a time, in order: Safari dropped lines when many native
  * messages were in flight at once (seq 45–66 of a 76-line run went missing,
- * 2026-12-06). Each send still gives up after `timeoutMs`, so a stuck handler
- * delays the queue by at most that much per line and never stops it.
+ * 2026-12-06). It still lost the odd single line, so a send that fails or
+ * times out is tried once more, and `done` lists the seq numbers that never
+ * went out. Each try gives up after `timeoutMs`, so a stuck handler delays
+ * the queue by at most twice that per line and never stops it.
  */
 export function nativeLog(runId: string, send: NativeSend, timeoutMs = NATIVE_SEND_TIMEOUT_MS): NativeLog {
   let seq = 0;
+  const missing: number[] = [];
   let queue: Promise<void> = Promise.resolve();
-  const post = (message: NativeDiagnosticsMessage) =>
+  const attempt = (message: NativeDiagnosticsMessage) =>
     withTimeout('self-test native log', timeoutMs, () => send(message)).then(
-      () => undefined,
-      () => undefined,
+      () => true,
+      () => false,
     );
-  const enqueue = (message: NativeDiagnosticsMessage): Promise<void> => {
-    queue = queue.then(() => post(message));
+  const deliver = async (message: NativeDiagnosticsMessage): Promise<boolean> =>
+    (await attempt(message)) || (await attempt(message));
+  const enqueue = (task: () => Promise<void>): Promise<void> => {
+    queue = queue.then(task);
     return queue;
   };
   return {
     runId,
     line(text) {
       seq += 1;
-      return enqueue({ kind: 'diagnostics', runId, seq, line: capLine(text) });
+      const message: NativeLineMessage = { kind: 'diagnostics', runId, seq, line: capLine(text) };
+      return enqueue(async () => {
+        if (!(await deliver(message))) missing.push(message.seq);
+      });
     },
     done() {
-      return enqueue({ kind: 'diagnostics', runId, done: true, total: seq });
+      // Built when its turn comes, so it knows how every line before it went.
+      return enqueue(async () => {
+        const message: NativeDoneMessage = { kind: 'diagnostics', runId, done: true, total: seq };
+        if (missing.length > 0) message.missing = [...missing];
+        await deliver(message);
+      });
     },
   };
 }

@@ -75,7 +75,8 @@ test('native log: a stuck send only delays the next line, it doesn\u2019t drop i
   const log = nativeLog('r', send, 10);
   void log.line('a');
   await log.line('b');
-  assert.deepEqual(sent.map((m) => ('line' in m ? m.line : 'done')), ['a', 'b']);
+  // The stuck 'a' is tried once more (and gets through), then 'b'.
+  assert.deepEqual(sent.map((m) => ('line' in m ? m.line : 'done')), ['a', 'a', 'b']);
 });
 
 test('native log: lines are kept to one line and capped', () => {
@@ -103,4 +104,40 @@ test('auto run: due at first start, then not again until the period has passed',
   assert.equal(autoRunDue(t, t + SELF_TEST_MIN_GAP_MS), true);
   // A clock set back doesn't block runs.
   assert.equal(autoRunDue(t, t - 1), true);
+});
+
+test('native log: a line that fails once is sent again; one that never goes out is listed in done', async () => {
+  const sent: NativeDiagnosticsMessage[] = [];
+  const failures = new Map<number, number>([[2, 1], [3, 99]]);
+  const send = async (message: NativeDiagnosticsMessage) => {
+    const seq = 'seq' in message ? message.seq : 0;
+    const left = failures.get(seq) ?? 0;
+    if (left > 0) {
+      failures.set(seq, left - 1);
+      throw new Error('dropped');
+    }
+    sent.push(message);
+  };
+  const log = nativeLog('r', send);
+  for (const text of ['a', 'b', 'c', 'd']) void log.line(text);
+  await log.done();
+  assert.deepEqual(
+    sent.map((m) => ('seq' in m ? m.seq : 'done')),
+    [1, 2, 4, 'done'],
+  );
+  assert.deepEqual(sent.at(-1), { kind: 'diagnostics', runId: 'r', done: true, total: 4, missing: [3] });
+});
+
+test('native log: a send that times out is retried once', async () => {
+  let calls = 0;
+  const send = (message: NativeDiagnosticsMessage) => {
+    calls += 1;
+    return calls === 1 && 'seq' in message ? new Promise<never>(() => undefined) : Promise.resolve();
+  };
+  const sent: NativeDiagnosticsMessage[] = [];
+  const log = nativeLog('r', (m) => send(m).then(() => void sent.push(m)), 20);
+  await log.line('a');
+  await log.done();
+  assert.equal(calls, 3);
+  assert.deepEqual(sent.at(-1), { kind: 'diagnostics', runId: 'r', done: true, total: 1 });
 });

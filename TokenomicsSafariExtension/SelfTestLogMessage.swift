@@ -11,19 +11,22 @@ import Foundation
 ///
 /// Wire shapes:
 /// - `{ "kind": "diagnostics", "runId": String, "seq": Int, "line": String }`
-/// - `{ "kind": "diagnostics", "runId": String, "done": true, "total": Int }`
+/// - `{ "kind": "diagnostics", "runId": String, "done": true, "total": Int, "missing": [Int]? }`
+///   (`missing`: seq numbers the extension couldn't deliver, even after a retry)
 struct SelfTestLogMessage: Equatable, Sendable {
     let runId: String
     let entry: Entry
 
     enum Entry: Equatable, Sendable {
         case line(seq: Int, text: String)
-        case done(total: Int)
+        case done(total: Int, missing: [Int])
     }
 
     /// The extension caps lines too; this guards the log against anything else.
     static let maxLineLength = 500
     static let maxRunIdLength = 64
+    /// Enough to see which lines went missing without letting one message flood the log.
+    static let maxMissingListed = 100
 
     private struct Wire: Decodable {
         let kind: String
@@ -32,6 +35,7 @@ struct SelfTestLogMessage: Equatable, Sendable {
         let line: String?
         let done: Bool?
         let total: Int?
+        let missing: [Int]?
     }
 
     /// Nil for anything that isn't a well-formed self-test message, including
@@ -42,19 +46,22 @@ struct SelfTestLogMessage: Equatable, Sendable {
         let runId = oneLine(wire.runId, max: maxRunIdLength)
         guard !runId.isEmpty else { return nil }
         if wire.done == true {
-            return SelfTestLogMessage(runId: runId, entry: .done(total: wire.total ?? 0))
+            let missing = Array((wire.missing ?? []).prefix(maxMissingListed))
+            return SelfTestLogMessage(runId: runId, entry: .done(total: wire.total ?? 0, missing: missing))
         }
         guard let seq = wire.seq, let line = wire.line else { return nil }
         return SelfTestLogMessage(runId: runId, entry: .line(seq: seq, text: oneLine(line, max: maxLineLength)))
     }
 
-    /// `selftest <runId> <seq> <line>`, or `selftest <runId> done <total>`.
+    /// `selftest <runId> <seq> <line>`, or `selftest <runId> done <total>`
+    /// followed by ` missing <seq>,<seq>,…` when lines didn't arrive.
     var logText: String {
         switch entry {
         case .line(let seq, let text):
             return "selftest \(runId) \(seq) \(text)"
-        case .done(let total):
-            return "selftest \(runId) done \(total)"
+        case .done(let total, let missing):
+            let listed = missing.isEmpty ? "" : " missing " + missing.map(String.init).joined(separator: ",")
+            return "selftest \(runId) done \(total)\(listed)"
         }
     }
 

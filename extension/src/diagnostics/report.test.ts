@@ -45,6 +45,14 @@ test('self-test: a failing check is "fail" with the error name and first line on
   assert.equal(result.detail, 'TypeError: Load failed');
   assert.equal(describeError(new DOMException('Cannot store', 'DataCloneError')), 'DataCloneError: Cannot store');
   assert.equal(describeError({ weird: true }), 'unknown error');
+  // A parse error quotes the body (`JSON Parse error: Unexpected identifier "user"`): never printed.
+  let parseError: unknown;
+  try {
+    JSON.parse('{"email":"someone@example.com"');
+  } catch (err) {
+    parseError = err;
+  }
+  assert.equal(describeError(parseError), 'SyntaxError: the response was not valid JSON');
   assert.equal(describeError('x'.repeat(500)).length, 160);
 });
 
