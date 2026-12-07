@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Tokenomics self-test: running</title>
+    <style>
+      body { font: 13px/1.5 ui-monospace, Menlo, monospace; margin: 16px; }
+      pre { white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <h1>Tokenomics self-test</h1>
+    <p>Checks this browser can run what Tokenomics needs, here and in the background. Nothing secret is shown.</p>
+    <p>
+      <button id="run" type="button" disabled>Run again</button>
+      <button id="copy" type="button">Copy report</button>
+      <span id="copied" role="status"></span>
+    </p>
+    <pre id="report"></pre>
+    <script type="module" src="diagnostics.js"></script>
+  </body>
+</html>

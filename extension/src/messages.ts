@@ -7,6 +7,7 @@ import type { ChatGPTPlan } from './chatgpt';
 import type { ProviderUsageSnapshot } from './snapshot';
 import type { SunoBilling } from './suno';
 import type { KeyStoreFailure } from './secrets';
+import type { CheckResult } from './diagnostics/report';
 
 export type ExtensionMessage =
   | { kind: 'REFRESH_REQUESTED' }
@@ -33,7 +34,9 @@ export type ExtensionMessage =
   /** Options page: delete the stored API key (capture fallback resumes). */
   | { kind: 'API_KEY_REMOVE'; provider: 'elevenlabs' | 'leonardo' }
   /** Whitelisted billing numbers fetched inside the suno.com page (no token). */
-  | { kind: 'SUNO_BILLING'; billing: SunoBilling };
+  | { kind: 'SUNO_BILLING'; billing: SunoBilling }
+  /** Self-test page (`--diagnostics` builds only): run the checks in the background. */
+  | { kind: 'DIAGNOSTICS_RUN'; phase: 'main' | 'keystore' };
 
 export type ExtensionResponse =
   /** `failed`: providers whose read failed (error, unexpected answer, rate limit). */
@@ -44,4 +47,5 @@ export type ExtensionResponse =
   | { kind: 'API_KEY_RESULT'; ok: false; error: string }
   /** `canStoreNow`: only probed while a 'safari-update' notice is up (false otherwise). */
   | { kind: 'API_KEY_STATUS'; saved: boolean; removed: KeyStoreFailure | null; canStoreNow: boolean }
+  | { kind: 'DIAGNOSTICS_RESULT'; results: CheckResult[] }
   | { kind: 'ACK' };

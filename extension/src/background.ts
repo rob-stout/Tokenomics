@@ -24,6 +24,7 @@ const LEONARDO_DAILY_TOKENS = 150;
 
 import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
+import { collectDiagnostics } from './diagnostics/checks';
 import type { ProviderUsageSnapshot } from './snapshot';
 import { sendBridgeBatch, scheduleBridgeSend, registerRefreshWebProvidersHandler, sendRevokeNotice } from './bridge';
 import {
@@ -274,10 +275,21 @@ browser.storage.onChanged.addListener((changes, area) => {
   }
 });
 
+// True only in `--diagnostics` builds (build.mjs); esbuild drops the self-test
+// code from every other bundle.
+declare const __DIAGNOSTICS__: boolean;
+
 browser.runtime.onMessage.addListener(
-  async (message: unknown): Promise<ExtensionResponse | undefined> => {
+  async (message: unknown, sender: browser.Runtime.MessageSender): Promise<ExtensionResponse | undefined> => {
     const msg = message as ExtensionMessage | undefined;
     if (!msg) return undefined;
+
+    // Before the consent gate: the self-test reports consent itself and skips
+    // the sign-in calls without it. Only our own pages may ask.
+    if (__DIAGNOSTICS__ && msg.kind === 'DIAGNOSTICS_RUN') {
+      if (!sender.url?.startsWith(browser.runtime.getURL(''))) return undefined;
+      return { kind: 'DIAGNOSTICS_RESULT', results: await collectDiagnostics(msg.phase) };
+    }
 
     if (msg.kind === 'REVOKE_CONSENT') {
       // Sent by revokeConsentAndClear before it clears storage. Bounded so a

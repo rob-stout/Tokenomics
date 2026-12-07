@@ -22,6 +22,15 @@ const store = process.argv.includes('--store');
 // Combinable with --safari / --store. Output dirs are unchanged, so don't ship
 // a --text-labels build from a dir you also use for the logo build.
 const textLabels = process.argv.includes('--text-labels');
+// Self-test build: adds diagnostics/diagnostics.html and the background's
+// DIAGNOSTICS_RUN handler (src/diagnostics/). For testing only, never for a
+// store: combine with --safari to run it in Safari. Writes to the same output
+// dir, so rebuild without the flag before packaging anything.
+const diagnostics = process.argv.includes('--diagnostics');
+if (diagnostics && store) {
+  console.error('--diagnostics is for testing only and cannot be combined with --store.');
+  process.exit(1);
+}
 const outdir = safari ? 'dist-safari' : store ? 'dist-store' : 'dist';
 
 await rm(outdir, { recursive: true, force: true });
@@ -49,6 +58,8 @@ const shared = {
     __SAFARI_MAIN_WORLD_SCRIPTS__: 'null',
     // Every bundle (popup, options, background) can tell it's the Safari build.
     __SAFARI_BUILD__: String(safari),
+    // False everywhere but --diagnostics, so the self-test code is dropped.
+    __DIAGNOSTICS__: String(diagnostics),
   },
 };
 
@@ -70,6 +81,7 @@ const moduleCtx = await esbuild.context({
     ...(safari ? {} : { background: 'src/background.ts' }),
     'popup/popup': 'src/popup/popup.tsx',
     'options/options': 'src/options/options.tsx',
+    ...(diagnostics ? { 'diagnostics/diagnostics': 'src/diagnostics/diagnostics.ts' } : {}),
   },
   format: 'esm',
 });
@@ -144,6 +156,7 @@ await cp('src/popup/tokens.css', `${outdir}/options/tokens.css`);
 // options.css is bundled by esbuild as CSS (since it's a sibling to the TSX
 // entrypoint); the browser also needs the raw file for the HTML <link>.
 await cp('src/options/options.css', `${outdir}/options/options.css`);
+if (diagnostics) await cp('src/diagnostics/diagnostics.html', `${outdir}/diagnostics/diagnostics.html`);
 if (existsSync('src/icons')) {
   await cp('src/icons', `${outdir}/icons`, {
     recursive: true,
@@ -159,6 +172,9 @@ if (watch) {
 } else {
   await Promise.all([moduleCtx.dispose(), contentCtx.dispose(), ...(backgroundCtx ? [backgroundCtx.dispose()] : [])]);
   console.log(`Build complete → ${outdir}/`);
+  if (diagnostics) {
+    console.warn(`SELF-TEST BUILD in ${outdir}/ (diagnostics/diagnostics.html). Rebuild without --diagnostics before packaging.`);
+  }
 }
 
 if (store) {

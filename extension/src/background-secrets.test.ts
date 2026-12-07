@@ -26,6 +26,8 @@ g.browser.action = { setBadgeText: async () => undefined, setBadgeBackgroundColo
 g.browser.storage.onChanged = { addListener: (fn: (typeof onChanged)[number]) => onChanged.push(fn) };
 // The Chrome/Edge value of the build-time define (see build.mjs).
 g.__SAFARI_MAIN_WORLD_SCRIPTS__ = null;
+// Not a --diagnostics build.
+g.__DIAGNOSTICS__ = false;
 
 const KEY = 'sk_live_1234567890abcdef';
 
