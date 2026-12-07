@@ -317,7 +317,10 @@ body {
 
 .popup__body {
   flex: 1;
-  min-height: 140px;
+  /* One usage row (~56px) plus 12px of air, inside the 12px top/bottom padding.
+     Single-row services (Midjourney, Suno…) were left with a tall blank gap at
+     140px; taller content (multiple rows, empty states) sets its own height. */
+  min-height: 92px;
   padding: var(--s-3) var(--s-4);
   /* A column, so source notes ("Tracked by Tokenomics on macOS") can sit at the
      bottom of the panel, just above the footer bar, however short the bars are. */
