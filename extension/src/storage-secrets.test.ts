@@ -17,7 +17,8 @@ import {
   setKeyStoreForTests,
   setLeonardoCredentials,
 } from './storage';
-import { isEncryptedSecret } from './secrets';
+import { isEncryptedSecret, setSecretStepTimeoutForTests } from './secrets';
+import { TimeoutError } from './timeout';
 
 const KEY = 'sk_live_1234567890abcdef';
 
@@ -223,4 +224,34 @@ test('storage: Remove dismisses the removed-key notice', async () => {
   assert.equal(await getApiKeyRemoved('elevenlabs'), 'safari-update');
   await removeApiKey('elevenlabs');
   assert.equal(await getApiKeyRemoved('elevenlabs'), null);
+});
+
+test('storage: a save whose key store never answers fails in time, stores nothing, and the next save works', async () => {
+  const store = setup();
+  store.hang.add('save');
+  setSecretStepTimeoutForTests(20);
+  try {
+    await assert.rejects(setApiKey('elevenlabs', KEY), TimeoutError);
+    assert.equal('elevenLabsApiKey' in mockLocal.data, false);
+    assert.ok(!JSON.stringify(mockLocal.data).includes(KEY));
+    store.hang.clear();
+    await setApiKey('elevenlabs', KEY);
+    assert.equal(await getApiKey('elevenlabs'), KEY);
+  } finally {
+    setSecretStepTimeoutForTests(5_000);
+  }
+});
+
+test('storage: "Stop reading and delete my data" finishes even if the key store never deletes', async () => {
+  const store = setup();
+  await setApiKey('elevenlabs', KEY);
+  store.hang.add('remove');
+  setSecretStepTimeoutForTests(20);
+  try {
+    await revokeConsentAndClear();
+    assert.deepEqual(mockLocal.data, {});
+    await clearSecrets();
+  } finally {
+    setSecretStepTimeoutForTests(5_000);
+  }
 });

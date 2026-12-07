@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert';
 import { fakeKeyStore } from './__mocks__/key-store';
 import { canStoreApiKeyNow, getApiKeyRemoved, setApiKey, setElevenLabsFirebaseToken, setKeyStoreForTests } from './storage';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
+import { setSecretStepTimeoutForTests } from './secrets';
 
 /**
  * The service worker's key handlers, driven through its real onMessage and
@@ -196,4 +197,37 @@ test('worker: a Leonardo 401 keeps its rejected-key advice', async () => {
 
   const error = await saveError('leonardo');
   assert.ok(typeof error === 'string' && error.startsWith('Leonardo rejected the API key'), String(error));
+});
+
+// ── A key store that never answers (Safari's worker, Dec 2026) ──
+
+test('worker: a save stuck in the key store answers with the storage error, stores nothing, and a later status check still answers', async () => {
+  resetMockBrowser();
+  setKeyStoreForTests(fakeKeyStore({ hang: ['load', 'save'] }));
+  await loadWorker();
+  stubFetch({ character_count: 1, character_limit: 10 });
+  setSecretStepTimeoutForTests(20);
+  try {
+    assert.equal(
+      await saveError('elevenlabs'),
+      'Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser.',
+    );
+    assert.equal('elevenLabsApiKey' in mockLocal.data, false);
+    assert.ok(!JSON.stringify(mockLocal.data).includes(KEY));
+
+    // A later status check reads the same stalled key store and still answers.
+    mockLocal.data['elevenLabsApiKey'] = { v: 1, iv: 'aXY=', data: 'eA==' };
+    assert.deepEqual(await send({ kind: 'API_KEY_STATUS', provider: 'elevenlabs' }), {
+      kind: 'API_KEY_STATUS',
+      saved: false,
+      removed: null,
+      canStoreNow: false,
+    });
+
+    // Recovery in the same worker (the shared creation promise was cleared) is
+    // covered in storage-secrets.test.ts; a successful save here would start a
+    // poll that outlives the test.
+  } finally {
+    setSecretStepTimeoutForTests(5_000);
+  }
 });

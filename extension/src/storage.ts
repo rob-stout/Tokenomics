@@ -6,6 +6,7 @@ import type { AuthState, BackoffState, CachedValue, ProviderUsageSnapshot } from
 import type { RenewalState } from './renewal';
 import type { ExtensionMessage } from './messages';
 import { CONSENT_VERSION, isConsentGranted } from './consent-state';
+import { withTimeout } from './timeout';
 import {
   decryptSecret,
   encryptSecret,
@@ -13,6 +14,8 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  removeKeyStore,
+  SECRET_STEP_TIMEOUT_MS,
   removedFlagKey,
   type KeyStore,
   type KeyStoreFailure,
@@ -173,7 +176,7 @@ async function setSessionSecret(items: Record<string, unknown>): Promise<void> {
  */
 export async function clearSecrets(): Promise<void> {
   await sessionArea().clear().catch(() => undefined);
-  await keyStore.remove().catch((err) => console.warn('[tokenomics] could not delete the key store', err));
+  await removeKeyStore(keyStore).catch((err) => console.warn('[tokenomics] could not delete the key store', err));
 }
 
 /**
@@ -608,7 +611,7 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
   if (!(await hasConsent())) {
     // Revoked while encrypting: the revoke may have deleted the key store
     // before encryptSecret created it, which would leave an orphan key.
-    await keyStore.remove().catch(() => undefined);
+    await removeKeyStore(keyStore).catch(() => undefined);
     return;
   }
   await setProviderData({ [API_KEY_STORAGE[provider]]: encrypted });
@@ -623,7 +626,8 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
  */
 export async function canStoreApiKeyNow(): Promise<boolean> {
   if (!(await hasConsent())) return false;
-  return keyStore.probe().catch(() => false);
+  // probe() limits its own steps; this also bounds a store that doesn't.
+  return withTimeout('probe key store', 2 * SECRET_STEP_TIMEOUT_MS, () => keyStore.probe()).catch(() => false);
 }
 
 /** Why the migration deleted this provider's old key, or null if it didn't. */
