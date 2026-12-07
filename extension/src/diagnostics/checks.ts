@@ -77,9 +77,20 @@ async function cryptoChecks(onResult: OnResult): Promise<void> {
     const key = await crypto.subtle.importKey('raw', crypto.getRandomValues(new Uint8Array(32)), 'AES-GCM', false, ['encrypt']);
     return `type=${key.type}`;
   }));
-  onResult(await runCheck('crypto.encryptDecrypt', async () => {
-    await roundTrip(await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt']));
-    return 'round trip matches';
+  // Encrypt and decrypt separately, so a hang names the call.
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  let key: CryptoKey | null = null;
+  let sealed: ArrayBuffer | null = null;
+  onResult(await runCheck('crypto.encrypt', async () => {
+    key = await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt']);
+    sealed = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, new TextEncoder().encode('self-test'));
+    return `${(sealed as ArrayBuffer).byteLength} bytes`;
+  }));
+  onResult(await runCheck('crypto.decrypt', async () => {
+    if (!key || !sealed) throw new SkipCheck('nothing encrypted');
+    const opened = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, sealed);
+    if (new TextDecoder().decode(opened) !== 'self-test') throw new Error('decrypted text differs');
+    return 'matches';
   }));
 }
 
@@ -128,22 +139,35 @@ async function indexedDbChecks(onResult: OnResult): Promise<void> {
     (await openScratch()).close();
     return `opened ${SCRATCH_DB}`;
   }));
-  onResult(await runCheck('idb.string', async () => {
+  onResult(await runCheck('idb.string.put', async () => {
     await scratchTx('readwrite', (s) => s.put('hello', 'text'));
+    return 'stored';
+  }));
+  onResult(await runCheck('idb.string.get', async () => {
     const back = await scratchTx('readonly', (s) => s.get('text'));
-    await scratchTx('readwrite', (s) => s.delete('text'));
     if (back !== 'hello') throw new Error('read back a different value');
-    return 'put, get, delete';
+    return 'matches';
+  }));
+  onResult(await runCheck('idb.string.delete', async () => {
+    await scratchTx('readwrite', (s) => s.delete('text'));
+    return 'deleted';
   }));
 }
 
 /** The suspected freeze: storing and reading a CryptoKey from IndexedDB. */
 async function keyStoreChecks(onResult: OnResult): Promise<void> {
   let key: CryptoKey | null = null;
+  // generateKey is its own check (crypto.generateKey.*), so this line is the put alone.
+  let fresh: CryptoKey | null = null;
+  onResult(await runCheck('idb.cryptoKey.generate', async () => {
+    fresh = await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt']);
+    return 'non-extractable AES-GCM key made';
+  }));
   onResult(await runCheck('idb.cryptoKey.put', async () => {
-    const fresh = await crypto.subtle.generateKey(AES, false, ['encrypt', 'decrypt']);
-    await scratchTx('readwrite', (s) => s.put(fresh, 'key'));
-    return 'non-extractable AES-GCM key stored';
+    const toStore = fresh;
+    if (!toStore) throw new SkipCheck('no key to store');
+    await scratchTx('readwrite', (s) => s.put(toStore, 'key'));
+    return 'stored';
   }));
   onResult(await runCheck('idb.cryptoKey.get', async () => {
     const back = await scratchTx<unknown>('readonly', (s) => s.get('key'));

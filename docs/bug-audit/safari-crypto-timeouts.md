@@ -15,6 +15,14 @@ Branch `fix/safari-api-host-permissions`. Not pushed or merged. Sibling of
    then IndexedDB work, then a `setTimeout` log: nothing ever printed.
 4. After that the console stopped taking input and the toolbar popup
    wouldn't open until the extension was toggled off and on.
+5. **Reproduced in a second Safari profile** ("Personal": its own copy of
+   the extension, fresh consent, fresh worker, key path never used before).
+   Save stayed on "Checking key…" again. In the same profile ElevenLabs
+   reads fine from the signed-in session with api.us.elevenlabs.io still at
+   "Ask", so fetch and messaging work in that worker. The hang is in the
+   save path after the key check: IndexedDB load, generateKey, IndexedDB put
+   of a CryptoKey, encrypt. **Confirmed product bug**, not one stuck worker.
+   Which call hangs is not known yet (the self-test names it).
 
 ## What WebKit's source says (main, fetched 2026-12-06)
 
@@ -219,11 +227,14 @@ Order: page main checks, worker main checks, then
 `started: page key-store checks…`, page CryptoKey checks, `finished`. If the
 page freezes, the last "started" line says which context froze; screenshot it.
 
-Checks: `env.*` (user agent, version, context kind and manifest background
-type), `crypto.*` (digest, generateKey non-extractable and extractable,
-importKey raw, encrypt/decrypt), `idb.*` (scratch database
-`tokenomics-selftest`: open, string put/get/delete, CryptoKey
-put/get/use/delete, deleteDatabase), `storage.local` / `storage.session`
+Checks (one line per call, so a hang names it): `env.*` (user agent,
+version, context kind and manifest background type), `crypto.digest`,
+`crypto.generateKey.nonExtractable`, `crypto.generateKey.extractable`,
+`crypto.importKey.raw`, `crypto.encrypt`, `crypto.decrypt`, `idb.open`,
+`idb.string.put` / `.get` / `.delete`, then last `idb.cryptoKey.generate`,
+`idb.cryptoKey.put`, `idb.cryptoKey.get`, `idb.cryptoKey.use`,
+`idb.cryptoKey.delete`, `idb.deleteDatabase` (scratch database
+`tokenomics-selftest`, never `tokenomics-secrets`), `storage.local` / `storage.session`
 (scratch key), `permissions.<origin>` for every provider origin,
 `fetch.<provider>` (the readers' session or account endpoint, GET with
 cookies; prints only HTTP status, "readable" and signed in yes/no; skipped
