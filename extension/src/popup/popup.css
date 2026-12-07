@@ -458,8 +458,8 @@ button.empty-state__cta {
   height: 6px;
   border-radius: var(--r-pill);
   background: var(--widget-fg);
-  /* Brand Bars curve, matching the Mac app (Tokens.Motion.barFill). */
-  transition: width 500ms var(--ease-bars);
+  /* Build-in motion is played from UsageBar.tsx. A width transition here would
+     override it and slide from the previous value. */
 }
 
 .usage-bar--long .usage-bar__fill {
@@ -473,15 +473,6 @@ button.empty-state__cta {
   height: 6px;
   border-radius: 50%;
   background: var(--widget-pace);
-  /* Slower than the fill so the dot lands last (Tokens.Motion.paceSlide). */
-  transition: left 800ms var(--ease-bars);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .usage-bar__fill,
-  .usage-bar__pace {
-    transition: none;
-  }
 }
 
 .usage-bar__sublabel {

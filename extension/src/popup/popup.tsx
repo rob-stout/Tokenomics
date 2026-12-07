@@ -258,6 +258,8 @@ function UsageApp() {
 
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  // Bumped when a refresh finishes; keys the body so its bars build in again.
+  const [refreshCount, setRefreshCount] = useState(0);
   useEffect(() => {
     if (refreshNote === null) return;
     const id = setTimeout(() => setRefreshNote(null), 8000);
@@ -477,6 +479,7 @@ function UsageApp() {
       setRefreshNote(refreshNotice(undefined, displayNameOf));
     } finally {
       setIsRefreshing(false);
+      setRefreshCount((n) => n + 1);
     }
   };
 
@@ -582,7 +585,11 @@ function UsageApp() {
         onReorder={handleReorder}
       />
 
-      <main class="popup__body">{renderBody()}</main>
+      {/* Remounts on tab switch and after a refresh, so the bars and pace dots
+          build in from the left instead of sliding from the last tab's values. */}
+      <main class="popup__body" key={`${safeSelected}:${refreshCount}`}>
+        {renderBody()}
+      </main>
 
       <SyncFooter
         lastSynced={lastSynced}
