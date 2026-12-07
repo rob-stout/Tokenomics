@@ -287,3 +287,26 @@ wire it into the polls (no-tab state, never flip to "signed out" without a
 tab, read on tab load/return, activity, alarm with a tab open, manual
 refresh), the popup's "open the site to update" state, `read.<provider>`
 self-test lines, then the live check and doc update.
+
+### Update 22:40: why the self-test was silent, and what disables the extension
+
+- After the owner re-enabled Tokenomics at 22:06, Safari ran a *different
+  copy* of the app: `ps` showed the extension process at
+  `~/Applications/Tokenomics for Safari.app/…/TokenomicsSafariExtension.appex`
+  (built 11:51 that day, no `diagnostics/`, no `selftest` code in its Swift
+  handler), not the Debug build in
+  `tokenomics-worktrees/safari-test-build/DerivedData`. Both have the same
+  bundle id. So the silence was not a bug in the probe build; that build
+  never ran. At 21:00 the DerivedData copy was the one running (tccd logged
+  its binary path for pid 50309).
+- Every in-place rebuild of the DerivedData copy (21:00:01, 21:04:48,
+  21:14:21, 22:38:42) was followed within a second by Safari logging
+  `Disabling and blocking extension with identifier: <private>` (several
+  times) and every profile's `Enabled` flag going to `false`. So rebuilding
+  in place is not a reliable loop on this Mac: each new build needs the owner
+  to turn the extension on again.
+- The self-test now starts every background with `boot <build stamp>` and
+  reports crashes as lines (`selftest crashed: <section>: …`, uncaught
+  errors and unhandled rejections), plus `auto: not due (…)` when the
+  start-up run is gated, so a silent run can no longer be mistaken for a
+  crash.
