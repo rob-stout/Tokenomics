@@ -150,7 +150,9 @@ export function mapToSnapshot(
     label: 'Fast Hours',
     utilization,
     resetsAt,
-    windowDurationSec: THIRTY_DAY_SEC,
+    // No subscription = no billing period to pace against; 0 keeps the pace dot
+    // off (same as Perplexity) while resetsAt stays valid for the bridge.
+    windowDurationSec: subscribed ? THIRTY_DAY_SEC : 0,
     sublabelOverride: subscribed
       ? formatFastSublabel(fastMinutesUsed, fastMinutesTotal, resetMs, now)
       : 'No active subscription',

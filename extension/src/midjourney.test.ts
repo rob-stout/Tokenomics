@@ -11,6 +11,7 @@ import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 
 import { mapToSnapshot } from './midjourney';
+import { computePace } from './snapshot';
 
 const NOW = 1_778_792_886_639; // matches the trial-fixture `userData.updated`
 const DAY = 24 * 60 * 60 * 1000;
@@ -44,6 +45,24 @@ test('trial account → "No plan" label, 0% utilization', () => {
   assert.equal(snap.planLabel, 'No plan');
   assert.equal(snap.shortWindow.utilization, 0);
   assert.equal(snap.shortWindow.sublabelOverride, 'No active subscription');
+});
+
+test('no subscription → no pace dot (no billing period), reset still set for the bridge', () => {
+  const DAY_MS = 24 * 3600 * 1000;
+  const userData = { updated: NOW - 7.5 * DAY_MS, period_credits: 0, credit_period_usage: 0 };
+  const unsubscribed = mapToSnapshot(
+    { user: { abilities: { subscription: { type: 'none' } } }, plans: PLANS, userData },
+    NOW,
+  );
+  assert.equal(computePace(unsubscribed.shortWindow, NOW), 0);
+  assert.ok(Number.isFinite(new Date(unsubscribed.shortWindow.resetsAt).getTime()));
+
+  // Same timing on a subscribed account still paces (~a quarter of the month).
+  const subscribed = mapToSnapshot(
+    { user: { abilities: { subscription: { type: 'plan', key: 'standard' } } }, plans: PLANS, userData },
+    NOW,
+  );
+  assert.ok(computePace(subscribed.shortWindow, NOW) > 0.2);
 });
 
 test('trial account → snapshot is marked NOT estimated', () => {
