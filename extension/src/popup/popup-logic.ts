@@ -282,6 +282,37 @@ export function refreshNotice(
   return null;
 }
 
+// ── Refresh arrow spin ───────────────────────────────────────────
+
+/** One linear turn while a refresh runs (the Mac's refreshSpin is 0.6s). */
+export const REFRESH_TURN_MS = 650;
+
+/**
+ * CSS `ease-out` (cubic-bezier(0, 0, 0.58, 1)) starts at 1 / 0.58 of its
+ * average speed. Stretching the last turn by this keeps the arrow at the
+ * running spin's speed at hand-off, so it slows down instead of lurching.
+ */
+const EASE_OUT_START_SPEED = 1 / 0.58;
+
+/**
+ * Clockwise rotation in [0, 360) from a computed `transform` value
+ * ("none" or "matrix(a, b, c, d, e, f)"); 0 when it can't be read.
+ */
+export function rotationDegrees(transform: string): number {
+  const match = /^matrix\(([^)]+)\)$/.exec(transform.trim());
+  if (!match) return 0;
+  const [a, b] = (match[1] ?? '').split(',').map(Number);
+  if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  const deg = (Math.atan2(b, a) * 180) / Math.PI;
+  return deg < 0 ? deg + 360 : deg;
+}
+
+/** How long the ease-out from `fromDeg` back to upright takes. */
+export function settleDurationMs(fromDeg: number): number {
+  const remaining = (360 - fromDeg) / 360;
+  return remaining * REFRESH_TURN_MS * EASE_OUT_START_SPEED;
+}
+
 // ── Mac app banner ───────────────────────────────────────────────
 
 /** Beyond this the last exchange is too old to call the Mac app connected. */

@@ -17,6 +17,9 @@ import {
   tabWaitCta,
   tabWaitEmptyCopy,
   tabWaitNote,
+  rotationDegrees,
+  settleDurationMs,
+  REFRESH_TURN_MS,
 } from './popup-logic';
 import type { BridgeSnapshot } from '../bridge-types';
 import { PROVIDERS } from '../types';
@@ -429,4 +432,28 @@ test('every tab-read provider has a site to open', () => {
 test('tab-wait button: opens the site with no tab, reloads the tab that needs it', () => {
   assert.equal(tabWaitCta('no-tab', 'claude.ai'), 'Open claude.ai →');
   assert.equal(tabWaitCta('needs-reload', 'claude.ai'), 'Reload claude.ai tab');
+});
+
+// ── Refresh arrow spin ───────────────────────────────────────────
+
+test('rotationDegrees reads the angle off a computed transform', () => {
+  assert.equal(rotationDegrees('none'), 0);
+  assert.equal(rotationDegrees(''), 0);
+  assert.equal(rotationDegrees('matrix(1, 0, 0, 1, 0, 0)'), 0);
+  assert.ok(Math.abs(rotationDegrees('matrix(0, 1, -1, 0, 0, 0)') - 90) < 1e-9);
+  assert.ok(Math.abs(rotationDegrees('matrix(-1, 0, 0, -1, 0, 0)') - 180) < 1e-9);
+  // Past half a turn atan2 goes negative; it must come back as 270, not -90.
+  assert.ok(Math.abs(rotationDegrees('matrix(0, -1, 1, 0, 0, 0)') - 270) < 1e-9);
+  assert.equal(rotationDegrees('matrix(NaN, 0, 0, 1, 0, 0)'), 0);
+  assert.equal(rotationDegrees('matrix3d(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)'), 0);
+});
+
+test('settleDurationMs: a just-started spin still eases through a whole turn', () => {
+  assert.ok(settleDurationMs(0) >= REFRESH_TURN_MS);
+});
+
+test('settleDurationMs shrinks with the turn left, reaching 0 upright', () => {
+  assert.ok(settleDurationMs(90) > settleDurationMs(270));
+  assert.ok(settleDurationMs(270) > 0);
+  assert.equal(settleDurationMs(360), 0);
 });
