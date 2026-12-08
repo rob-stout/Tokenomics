@@ -76,27 +76,26 @@ body {
   padding: 5px var(--s-4);
   font-size: 10px;
   line-height: 1.4;
+  /* No bottom rule: the tab bar is the break. This keeps the tab field off the
+     tinted banners and matches the 8px the header leaves when there's no banner. */
+  margin-bottom: var(--s-2);
 }
 
 .bridge-banner--warn {
   background: rgba(194, 106, 31, 0.08);
-  border-bottom: 1px solid rgba(194, 106, 31, 0.18);
   color: var(--warning);
 }
 
 [data-theme='dark'] .bridge-banner--warn {
   background: rgba(226, 167, 101, 0.08);
-  border-bottom-color: rgba(226, 167, 101, 0.18);
 }
 
 .bridge-banner--note {
-  border-bottom: 1px solid var(--widget-divider);
   color: var(--widget-label);
 }
 
 .bridge-banner--caution {
   background: rgba(194, 106, 31, 0.06);
-  border-bottom: 1px solid rgba(194, 106, 31, 0.12);
   color: var(--warning);
 }
 
