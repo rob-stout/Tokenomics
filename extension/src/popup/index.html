@@ -2,6 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Safari only reports prefers-color-scheme: dark to an extension page that
+         declares it supports dark; without this applyTheme() always sees light. -->
+    <meta name="color-scheme" content="light dark" />
     <title>Tokenomics</title>
     <link rel="stylesheet" href="popup.css" />
   </head>
