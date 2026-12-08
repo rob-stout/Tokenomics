@@ -166,6 +166,7 @@ export function mapToSnapshot(
     planLabel,
     capturedAt: now,
     estimated: false,
+    ...(subscribed ? {} : { noSubscription: true }),
   };
 }
 

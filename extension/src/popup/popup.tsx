@@ -547,6 +547,16 @@ function UsageApp() {
       );
     }
 
+    // A 0% bar would suggest an allowance there is none of.
+    if (currentEntry.source === 'web' && currentWebSnap?.noSubscription) {
+      return (
+        <div class="empty-state">
+          <p class="empty-state__copy">
+            No active {PROVIDER_META[safeSelected].displayName} subscription.
+          </p>
+        </div>
+      );
+    }
     if (currentEntry.source === 'web' && currentWebSnap) {
       return renderUsageBars(currentWebSnap, tabWaitNoteFor(safeSelected));
     }

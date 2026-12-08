@@ -12,6 +12,7 @@ import { strict as assert } from 'node:assert';
 
 import { mapToSnapshot } from './midjourney';
 import { computePace } from './snapshot';
+import { toBridgeSnapshotSafe } from './bridge';
 
 const NOW = 1_778_792_886_639; // matches the trial-fixture `userData.updated`
 const DAY = 24 * 60 * 60 * 1000;
@@ -63,6 +64,23 @@ test('no subscription → no pace dot (no billing period), reset still set for t
     NOW,
   );
   assert.ok(computePace(subscribed.shortWindow, NOW) > 0.2);
+});
+
+test('no subscription → flagged for the popup, but bridged exactly as before', () => {
+  const snap = mapToSnapshot({ user: { abilities: { subscription: { type: 'none' } } }, plans: PLANS }, NOW);
+  assert.equal(snap.noSubscription, true);
+  // The Mac still gets the same snapshot; the flag never reaches the wire.
+  const { noSubscription: _flag, ...withoutFlag } = snap;
+  assert.deepEqual(toBridgeSnapshotSafe(snap), toBridgeSnapshotSafe(withoutFlag));
+  assert.ok(!('noSubscription' in (toBridgeSnapshotSafe(snap) ?? {})));
+});
+
+test('subscribed → no noSubscription flag', () => {
+  const snap = mapToSnapshot(
+    { user: { abilities: { subscription: { type: 'plan', key: 'basic' } } }, plans: PLANS },
+    NOW,
+  );
+  assert.ok(!('noSubscription' in snap));
 });
 
 test('trial account → snapshot is marked NOT estimated', () => {
