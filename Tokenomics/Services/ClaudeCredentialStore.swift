@@ -50,7 +50,7 @@ actor ClaudeCredentialStore {
     /// Coalesces concurrent `requestAccess()` callers (double-tap, popover + Settings
     /// + onboarding) onto one read so the user never sees two macOS dialogs.
     private var inFlightAccess: Task<ClaudeCredentialRead, Never>?
-    /// Debug-only "Simulate Claude signed out". Every Claude Code sign-in read in the
+    /// Debug-only "Simulate signed out" for Claude. Every Claude Code sign-in read in the
     /// app (polling, connection checks, Allow Access, onboarding) goes through this
     /// store, so gating here hides the sign-in everywhere without touching the real
     /// keychain or `~/.claude`. In memory only, so it is always off after a relaunch.

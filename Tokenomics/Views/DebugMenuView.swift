@@ -8,7 +8,7 @@ import SwiftUI
 ///
 /// Controls:
 /// - Demo mode on/off
-/// - Simulate Claude signed out (in memory only)
+/// - Simulate signed out, per service (in memory only)
 /// - Brand aggregation flag on/off
 /// - Reset onboarding
 /// - Force refresh
@@ -84,17 +84,22 @@ struct DebugMenuView: View {
 
                     Divider().padding(.horizontal, 16)
 
-                    // MARK: Simulate Claude signed out
-                    sectionLabel("Claude Sign-in")
+                    // MARK: Simulate signed out
+                    sectionLabel("Simulate Signed Out")
 
-                    debugRow(icon: "person.crop.circle.badge.xmark", label: "Simulate Claude signed out") {
-                        Toggle("", isOn: $viewModel.simulateClaudeSignedOut)
+                    ForEach(simulatableProviders) { id in
+                        debugRow(icon: "person.crop.circle.badge.xmark", label: id.displayName) {
+                            Toggle("", isOn: Binding(
+                                get: { viewModel.simulatedSignedOut.contains(id) },
+                                set: { viewModel.setSimulatedSignOut($0, for: id) }
+                            ))
                             .toggleStyle(.switch)
                             .controlSize(.mini)
                             .labelsHidden()
+                        }
                     }
 
-                    Text("Tokenomics ignores Claude Code's sign-in until you switch this off, so you can test Connect Anthropic. Claude Code stays signed in. Resets when the app quits.")
+                    Text("Tokenomics ignores that service's sign-in until you switch it off, so you can test its connect flow. Your real sign-in, keys and files stay untouched. Resets when the app quits.")
                         .font(.system(size: 10))
                         .foregroundStyle(Tokens.Popover.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
@@ -213,6 +218,11 @@ struct DebugMenuView: View {
     }
 
     // MARK: - Helpers
+
+    /// Supported services in the user's provider order.
+    private var simulatableProviders: [ProviderId] {
+        viewModel.orderedProviders.filter { SimulatedSignOut.supported.contains($0) }
+    }
 
     private func sectionLabel(_ title: String) -> some View {
         Text(title.uppercased())
