@@ -87,6 +87,62 @@ final class UsageViewModel {
         }
     }
 
+    // MARK: - Simulate signed out
+
+    /// Debug-only: services Tokenomics currently treats as signed out (see
+    /// `SimulatedSignOut`), so connect flows can be tested without really signing out.
+    /// Deliberately NOT persisted: a remembered debug flag once left a beta silently
+    /// showing fake data, so this always starts empty on launch.
+    private(set) var simulatedSignedOut: Set<ProviderId> = []
+    /// Serializes switch changes so a quick on → off can't apply out of order.
+    private var simulationChange: Task<Void, Never>?
+
+    /// Turns "Simulate signed out" on or off for one service. Ignored without debug tools.
+    func setSimulatedSignOut(_ enabled: Bool, for id: ProviderId) {
+        guard BuildInfo.showsDebugTools, SimulatedSignOut.supported.contains(id) else { return }
+        guard enabled != simulatedSignedOut.contains(id) else { return }
+        if enabled { simulatedSignedOut.insert(id) } else { simulatedSignedOut.remove(id) }
+        let previous = simulationChange
+        simulationChange = Task {
+            await previous?.value
+            await applySimulatedSignOut(enabled, for: id)
+        }
+    }
+
+    /// Applies the switch, then updates the provider straight away so the popover and
+    /// AI Connections don't wait for the next poll.
+    private func applySimulatedSignOut(_ enabled: Bool, for id: ProviderId) async {
+        guard let provider = providers[id] else { return }
+        let real = (provider as? SimulatedSignOutProvider)?.base ?? provider
+        if enabled {
+            // Claude's sign-in is also read outside the provider (Allow Access, the
+            // onboarding permissions step), so its shared credential store is gated too.
+            if id == .claude { await ClaudeCredentialStore.shared.setSimulatesSignedOut(true) }
+            // Web services need no probe: their signed-out state doesn't depend on it.
+            let realState: ProviderConnectionState = WebCompanionProvider.webOnlyPools.contains(id)
+                ? .notInstalled : await real.checkConnection()
+            let verdict = SimulatedSignOut.signedOutState(for: id, real: realState)
+            guard SimulatedSignOut.shared.set(verdict, for: id) else { return }
+            // Live state only: saved credentials and cached files on disk are left alone.
+            let existing = providerStates[id] ?? .empty
+            providerStates[id] = ProviderState(
+                connection: verdict,
+                usage: nil,
+                error: nil,
+                lastSynced: existing.lastSynced,
+                isLoading: false
+            )
+            clearExportedSnapshotIfNotShown(id)
+            pushToWidgets()
+        } else {
+            SimulatedSignOut.shared.set(nil, for: id)
+            if id == .claude { await ClaudeCredentialStore.shared.setSimulatesSignedOut(false) }
+            // Like the user having just signed in: a not-connected provider is
+            // re-checked, and reconnecting fetches fresh numbers.
+            await fetchProvider(id)
+        }
+    }
+
     // MARK: - Providers
 
     /// Native providers read the Mac's own credentials; web-only pools are fed by the
@@ -96,17 +152,18 @@ final class UsageViewModel {
 
     private static func liveProviders() -> [ProviderId: any UsageProvider] {
         var all: [ProviderId: any UsageProvider] = [
-            .claude: ClaudeProvider(),
-            .copilot: CopilotProvider(),
-            .cursor: CursorProvider(),
-            .codex: CodexProvider(),
-            .gemini: GeminiProvider(),
+            // Wrapped so the debug "Simulate signed out" switch is honored (no-op otherwise).
+            .claude: SimulatedSignOutProvider.wrapping(ClaudeProvider()),
+            .copilot: SimulatedSignOutProvider.wrapping(CopilotProvider()),
+            .cursor: SimulatedSignOutProvider.wrapping(CursorProvider()),
+            .codex: SimulatedSignOutProvider.wrapping(CodexProvider()),
+            .gemini: SimulatedSignOutProvider.wrapping(GeminiProvider()),
             .elevenlabs: ElevenLabsProvider(),
             .runway: RunwayProvider(),
             .stableDiffusion: StableDiffusionProvider()
         ]
         for id in WebCompanionProvider.webOnlyPools {
-            all[id] = WebCompanionProvider(id: id)
+            all[id] = SimulatedSignOutProvider.wrapping(WebCompanionProvider(id: id))
         }
         return all
     }
@@ -1399,6 +1456,7 @@ final class UsageViewModel {
     /// rather than from the Mac's own credentials. Web-only pools are always bridge-fed;
     /// ElevenLabs is dual-source and reports which one it used.
     nonisolated static func isBridgeSourced(_ provider: any UsageProvider) async -> Bool {
+        if let gated = provider as? SimulatedSignOutProvider { return await isBridgeSourced(gated.base) }
         if provider is WebCompanionProvider { return true }
         if let elevenLabs = provider as? ElevenLabsProvider { return await elevenLabs.lastSource == .bridge }
         return false

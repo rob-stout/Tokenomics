@@ -430,6 +430,81 @@ final class ClaudeCredentialStoreTests: XCTestCase {
 
         XCTAssertEqual(result, .needsAuthorization)
     }
+
+    // MARK: Debug "Simulate Claude signed out"
+
+    func testSimulateSignedOut_everyReadReturnsNotFound_withoutReading() async {
+        let script = ScriptedReader(
+            silent: [.found(accessToken: "sk-ant-a")],
+            interactive: [.found(accessToken: "sk-ant-a")]
+        )
+        let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { true })
+        await store.setSimulatesSignedOut(true)
+
+        let current = await store.currentToken()
+        let access = await store.requestAccess()
+        let afterUnauthorized = await store.tokenAfterUnauthorized(previous: "sk-ant-old")
+
+        XCTAssertEqual(current, .notFound)
+        XCTAssertEqual(access, .notFound)
+        XCTAssertEqual(afterUnauthorized, .notFound)
+        XCTAssertEqual(script.silentCalls, 0, "no credentials-file or keychain read while simulating")
+        XCTAssertEqual(script.interactiveCalls, 0, "Allow Access must never reach the keychain dialog")
+    }
+
+    func testSimulateSignedOut_dropsCachedToken() async {
+        let script = ScriptedReader(silent: [.found(accessToken: "sk-ant-a")])
+        let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { true })
+        let before = await store.currentToken()
+        XCTAssertEqual(before, .found(accessToken: "sk-ant-a"))
+
+        await store.setSimulatesSignedOut(true)
+
+        let during = await store.currentToken()
+        XCTAssertEqual(during, .notFound, "the cached token must not keep Claude connected")
+    }
+
+    func testSimulateSignedOut_switchingOff_readsTheRealSignInAgain() async {
+        let script = ScriptedReader(silent: [.found(accessToken: "sk-ant-a"), .found(accessToken: "sk-ant-a")])
+        let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { true })
+        _ = await store.currentToken()
+        await store.setSimulatesSignedOut(true)
+        _ = await store.currentToken()
+
+        await store.setSimulatesSignedOut(false)
+
+        let after = await store.currentToken()
+        XCTAssertEqual(after, .found(accessToken: "sk-ant-a"))
+        XCTAssertEqual(script.silentCalls, 2, "the cache was dropped, so switching off re-reads")
+    }
+
+    func testSimulateSignedOut_cannotTurnOnWithoutDebugTools() async {
+        let script = ScriptedReader(silent: [.found(accessToken: "sk-ant-a")])
+        let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { false })
+
+        await store.setSimulatesSignedOut(true)
+
+        let read = await store.currentToken()
+        XCTAssertEqual(read, .found(accessToken: "sk-ant-a"), "a stable build ignores the switch")
+    }
+
+    func testSimulateSignedOut_providerReportsInstalledNotSignedIn() async {
+        let script = ScriptedReader(silent: [.found(accessToken: "sk-ant-a")])
+        let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { true })
+        let provider = ClaudeProvider(credentials: store, usageFetcher: { _ in
+            XCTFail("no usage request while simulating signed out")
+            throw AppError.notAuthenticated
+        })
+        _ = await store.currentToken()
+        await store.setSimulatesSignedOut(true)
+
+        let state = await provider.checkConnection()
+
+        XCTAssertTrue(
+            state == .installedNoAuth || state == .notInstalled,
+            "signed-out verdict (which one depends on whether this Mac has the claude binary)"
+        )
+    }
 }
 
 // MARK: - KeychainService pure helpers (no keychain access)

@@ -505,19 +505,21 @@ struct ConnectorContainer: View {
 
     // MARK: - Connector factory
 
+    /// Sign-in providers are wrapped so the debug "Simulate signed out" switch also
+    /// hides the sign-in from each connector's own login detection.
     private func makeConnector(for provider: ProviderId) -> any ProviderConnector {
         switch provider {
         case .cursor:
-            return CursorConnector()
+            return CursorConnector(provider: SimulatedSignOutProvider.wrapping(CursorProvider()))
         case .copilot:
             // Guided window: no PAT callback — flow uses gh auth login.
-            return CopilotConnector()
+            return CopilotConnector(provider: SimulatedSignOutProvider.wrapping(CopilotProvider()))
         case .claude:
-            return ClaudeConnector()
+            return ClaudeConnector(provider: SimulatedSignOutProvider.wrapping(ClaudeProvider()))
         case .codex:
-            return CodexConnector()
+            return CodexConnector(provider: SimulatedSignOutProvider.wrapping(CodexProvider()))
         case .gemini:
-            return GeminiConnector()
+            return GeminiConnector(provider: SimulatedSignOutProvider.wrapping(GeminiProvider()))
         case .stableDiffusion:
             return APIKeyConnector(
                 providerId: .stableDiffusion,

@@ -50,14 +50,38 @@ actor ClaudeCredentialStore {
     /// Coalesces concurrent `requestAccess()` callers (double-tap, popover + Settings
     /// + onboarding) onto one read so the user never sees two macOS dialogs.
     private var inFlightAccess: Task<ClaudeCredentialRead, Never>?
+    /// Debug-only "Simulate signed out" for Claude. Every Claude Code sign-in read in the
+    /// app (polling, connection checks, Allow Access, onboarding) goes through this
+    /// store, so gating here hides the sign-in everywhere without touching the real
+    /// keychain or `~/.claude`. In memory only, so it is always off after a relaunch.
+    private var simulatesSignedOut = false
+    /// Injected so tests can prove a stable build can't turn the simulation on.
+    private let debugToolsAvailable: @Sendable () -> Bool
 
-    init(reader: Reader = .live) {
+    init(
+        reader: Reader = .live,
+        debugToolsAvailable: @escaping @Sendable () -> Bool = { BuildInfo.showsDebugTools }
+    ) {
         self.reader = reader
+        self.debugToolsAvailable = debugToolsAvailable
+    }
+
+    /// Turns the signed-out simulation on or off. On drops the cached token so the
+    /// next read reports "not signed in"; off lets the next read find the real
+    /// sign-in, just as if the user had signed in again. Ignored without debug tools.
+    func setSimulatesSignedOut(_ enabled: Bool) {
+        guard debugToolsAvailable() else {
+            simulatesSignedOut = false
+            return
+        }
+        simulatesSignedOut = enabled
+        if enabled { cachedToken = nil }
     }
 
     /// Cached token if we have one (even if Claude Code has since rewritten the item —
     /// a working token is never proactively replaced), else a silent read.
     func currentToken() async -> ClaudeCredentialRead {
+        if simulatesSignedOut { return .notFound }
         if let cachedToken {
             Self.log.debug("currentToken: cache hit")
             return .found(accessToken: cachedToken)
@@ -73,6 +97,7 @@ actor ClaudeCredentialStore {
     /// or "needs access".
     func tokenAfterUnauthorized(previous: String) async -> ClaudeCredentialRead {
         rejectedTokens.insert(previous)
+        if simulatesSignedOut { return .notFound }
         // Only drop the cache if it still holds the rejected token; a concurrent
         // caller may already have stored a newer one.
         if cachedToken == previous { cachedToken = nil }
@@ -87,6 +112,7 @@ actor ClaudeCredentialStore {
     /// already be granted), and only `.needsAuthorization` goes interactive — so at
     /// most ONE macOS dialog, shared by all concurrent callers.
     func requestAccess() async -> ClaudeCredentialRead {
+        if simulatesSignedOut { return .notFound }
         if let cachedToken { return .found(accessToken: cachedToken) }
         if let inFlightAccess { return await inFlightAccess.value }
         let task = Task { await self.performAccessRequest() }
@@ -109,12 +135,16 @@ actor ClaudeCredentialStore {
     /// One raw read, screened into the store's verdict: rejected tokens become
     /// `.staleToken`, anything usable is cached with the item version it came from.
     private func fetch(interactive: Bool) async -> ClaudeCredentialRead {
+        // Checked before AND after the read: the switch can flip while a read is
+        // suspended, and a token read just before it turned on must not be cached.
+        if simulatesSignedOut { return .notFound }
         // Version BEFORE the data read: if Claude Code rewrites the item in between,
         // the token is stamped with the older version, so a later 401 looks like
         // "item changed" (offer Allow Access) rather than falsely "still dead"
         // (.authExpired). mdat has 1-second resolution, so this errs toward asking.
         let version = await reader.modificationDate()
         let read = await (interactive ? reader.interactive : reader.silent)(rejectedTokens)
+        if simulatesSignedOut { return .notFound }
         // Actor reentrancy: a concurrent read/grant may have cached a token while we
         // were suspended. A cached token is never replaced by a late arrival, and a
         // late result must not set stale state while something valid is cached.
@@ -138,6 +168,7 @@ actor ClaudeCredentialStore {
     private func classifyUnreadable(staleVersion known: Date?) async -> ClaudeCredentialRead {
         guard let known else { return .needsAuthorization }
         let current = await reader.modificationDate()
+        if simulatesSignedOut { return .notFound }
         if let cachedToken { return .found(accessToken: cachedToken) }
         guard current == known else {
             staleVersion = nil
