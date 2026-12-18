@@ -92,13 +92,15 @@ enum KeychainService {
     /// data read this doesn't need the interaction-disabled window; it still shares the
     /// serial queue so it can't interleave with a read that flips that global flag.
     ///
-    /// With several items it reports the one reads try first (see `preferredItem`),
-    /// not whichever macOS happens to list first.
+    /// With several items it reports the newest date across all of them: a read may
+    /// take its token from any item, so a rewrite of any item must count as a change.
+    /// Errs toward "changed", which makes the store offer Allow Access rather than
+    /// wrongly say the token is still dead.
     static func itemModificationDate() async -> Date? {
         await withCheckedContinuation { continuation in
             keychainQueue.async {
                 let items = listItems() ?? []
-                continuation.resume(returning: preferredItem(in: items, currentUser: NSUserName())?.modificationDate)
+                continuation.resume(returning: newestModificationDate(in: items))
             }
         }
     }
@@ -158,10 +160,9 @@ enum KeychainService {
             .map(\.account)
     }
 
-    /// The item a read tries first: the current user's, else the newest.
-    static func preferredItem(in items: [ItemInfo], currentUser: String) -> ItemInfo? {
-        if let mine = items.first(where: { $0.account == currentUser }) { return mine }
-        return items.max { ($0.modificationDate ?? .distantPast) < ($1.modificationDate ?? .distantPast) }
+    /// nil when no item carries a date.
+    static func newestModificationDate(in items: [ItemInfo]) -> Date? {
+        items.compactMap(\.modificationDate).max()
     }
 
     /// Must run on `keychainQueue`.

@@ -575,11 +575,13 @@ final class KeychainServiceSelectionTests: XCTestCase {
         XCTAssertEqual(KeychainService.otherAccounts(in: items, currentUser: user), ["new", "old", "undated"])
     }
 
-    func testPreferredItem_currentUserFirst_elseNewest() {
-        let mine = item(user, older)
-        let stray = item("unknown", newer)
-        XCTAssertEqual(KeychainService.preferredItem(in: [stray, mine], currentUser: user), mine)
-        XCTAssertEqual(KeychainService.preferredItem(in: [item("old", older), stray], currentUser: user), stray)
-        XCTAssertNil(KeychainService.preferredItem(in: [], currentUser: user))
+    func testNewestModificationDate_acrossAllItems() {
+        // Newest wins whoever owns it, so a rewrite of any item reads as a change.
+        XCTAssertEqual(KeychainService.newestModificationDate(in: [item(user, older), item("unknown", newer)]), newer)
+        XCTAssertEqual(KeychainService.newestModificationDate(in: [item("unknown", older), item(user, newer)]), newer)
+        XCTAssertEqual(KeychainService.newestModificationDate(in: [item(user, older)]), older)
+        XCTAssertEqual(KeychainService.newestModificationDate(in: [item("undated", nil), item(user, older)]), older)
+        XCTAssertNil(KeychainService.newestModificationDate(in: [item("undated", nil)]))
+        XCTAssertNil(KeychainService.newestModificationDate(in: []))
     }
 }
