@@ -8,6 +8,7 @@ import SwiftUI
 ///
 /// Controls:
 /// - Demo mode on/off
+/// - Simulate Claude signed out (in memory only)
 /// - Brand aggregation flag on/off
 /// - Reset onboarding
 /// - Force refresh
@@ -75,6 +76,25 @@ struct DebugMenuView: View {
                     }
 
                     Text("Serves fixture data for all providers. Widgets + menu-bar rings also reflect demo data. OFF restores live polling.")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Tokens.Popover.textMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 8)
+
+                    Divider().padding(.horizontal, 16)
+
+                    // MARK: Simulate Claude signed out
+                    sectionLabel("Claude Sign-in")
+
+                    debugRow(icon: "person.crop.circle.badge.xmark", label: "Simulate Claude signed out") {
+                        Toggle("", isOn: $viewModel.simulateClaudeSignedOut)
+                            .toggleStyle(.switch)
+                            .controlSize(.mini)
+                            .labelsHidden()
+                    }
+
+                    Text("Tokenomics ignores Claude Code's sign-in until you switch this off, so you can test Connect Anthropic. Claude Code stays signed in. Resets when the app quits.")
                         .font(.system(size: 10))
                         .foregroundStyle(Tokens.Popover.textMuted)
                         .fixedSize(horizontal: false, vertical: true)

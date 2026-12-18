@@ -87,6 +87,52 @@ final class UsageViewModel {
         }
     }
 
+    // MARK: - Simulate Claude signed out
+
+    /// Debug-only: Tokenomics ignores Claude Code's sign-in while this is on, so the
+    /// Connect Anthropic flow can be tested without really signing out of Claude Code.
+    /// Deliberately NOT persisted: a remembered debug flag once left a beta silently
+    /// showing fake data, so this always starts off on launch.
+    var simulateClaudeSignedOut: Bool = false {
+        didSet {
+            guard BuildInfo.showsDebugTools else {
+                // Safety net: silently revert if somehow called in a stable build.
+                if simulateClaudeSignedOut { simulateClaudeSignedOut = false }
+                return
+            }
+            guard simulateClaudeSignedOut != oldValue else { return }
+            let enabled = simulateClaudeSignedOut
+            Task { await applyClaudeSignedOutSimulation(enabled) }
+        }
+    }
+
+    /// Tells the credential store, then re-checks Claude straight away so the popover
+    /// and AI Connections update without waiting for the next poll.
+    private func applyClaudeSignedOutSimulation(_ enabled: Bool) async {
+        await ClaudeCredentialStore.shared.setSimulatesSignedOut(enabled)
+        guard let provider = providers[.claude] else { return }
+        if enabled {
+            // Same path as a failed Allow Access: checkConnection() finds no token and
+            // reports "installed, not signed in". fetchProvider would instead fetch usage
+            // for a connected provider, which can reuse a reading taken moments ago.
+            let existing = providerStates[.claude] ?? .empty
+            let connection = await provider.checkConnection()
+            providerStates[.claude] = ProviderState(
+                connection: connection,
+                usage: usageToKeep(existing.usage, for: connection),
+                error: nil,
+                lastSynced: existing.lastSynced,
+                isLoading: false
+            )
+            clearExportedSnapshotIfNotShown(.claude)
+            pushToWidgets()
+        } else {
+            // Like the user having just signed in: a not-connected provider is
+            // re-checked, and reconnecting fetches fresh numbers.
+            await fetchProvider(.claude)
+        }
+    }
+
     // MARK: - Providers
 
     /// Native providers read the Mac's own credentials; web-only pools are fed by the
