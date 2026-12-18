@@ -101,8 +101,8 @@ targets:
       properties:
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "2.10.6-beta.1"
-        CFBundleVersion: "74"
+        CFBundleShortVersionString: "2.10.6-beta.2"
+        CFBundleVersion: "75"
         LSUIElement: true
         CFBundleURLTypes:
           - CFBundleURLName: com.robstout.tokenomics
@@ -166,8 +166,8 @@ targets:
       path: TokenomicsWidgets/Info.plist
       properties:
         CFBundleDisplayName: Tokenomics Widgets
-        CFBundleShortVersionString: "2.10.6-beta.1"
-        CFBundleVersion: "74"
+        CFBundleShortVersionString: "2.10.6-beta.2"
+        CFBundleVersion: "75"
         EXAppExtensionAttributes:
           EXExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
