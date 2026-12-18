@@ -118,18 +118,23 @@ actor ClaudeProvider: UsageProvider {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
+        // Token first, then the reused reading: a sign-out (or the debug "Simulate
+        // signed out" switch) must stop the reading being served. Cheap: a reading is
+        // only kept right after a check that cached the token.
+        let token: String
+        switch await credentials.currentToken() {
+        case .found(let found): token = found
+        case .notFound: validatedSnapshot = nil; throw AppError.notAuthenticated
+        case .needsAuthorization: validatedSnapshot = nil; throw AppError.keychainAccessNeeded
+        case .staleToken: validatedSnapshot = nil; throw AppError.tokenExpired
+        }
         if let validated = validatedSnapshot {
             validatedSnapshot = nil
             if Date().timeIntervalSince(validated.at) < Self.validatedSnapshotReuse {
                 return validated.snapshot
             }
         }
-        switch await credentials.currentToken() {
-        case .found(let token): return try await fetchUsage(using: token)
-        case .notFound: throw AppError.notAuthenticated
-        case .needsAuthorization: throw AppError.keychainAccessNeeded
-        case .staleToken: throw AppError.tokenExpired
-        }
+        return try await fetchUsage(using: token)
     }
 
     // MARK: - Private

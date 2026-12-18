@@ -115,14 +115,21 @@ final class UsageViewModel {
         guard let provider = providers[id] else { return }
         let real = (provider as? SimulatedSignOutProvider)?.base ?? provider
         if enabled {
+            // Every fetch already running started before the switch, so none of them
+            // may land afterwards and show the service connected again (see below).
+            let generation = beginFetch(id)
+            let isWeb = WebCompanionProvider.webOnlyPools.contains(id)
+            // Switch on straight away, before any await, so a poll during the checks
+            // below is already gated. Provisional until the real install state is known.
+            guard SimulatedSignOut.shared.set(isWeb ? .notInstalled : .installedNoAuth, for: id) else { return }
             // Claude's sign-in is also read outside the provider (Allow Access, the
             // onboarding permissions step), so its shared credential store is gated too.
             if id == .claude { await ClaudeCredentialStore.shared.setSimulatesSignedOut(true) }
-            // Web services need no probe: their signed-out state doesn't depend on it.
-            let realState: ProviderConnectionState = WebCompanionProvider.webOnlyPools.contains(id)
-                ? .notInstalled : await real.checkConnection()
+            // The unwrapped provider still answers for real: it tells "installed" from
+            // "not installed". Web services need no probe.
+            let realState: ProviderConnectionState = isWeb ? .notInstalled : await real.checkConnection()
             let verdict = SimulatedSignOut.signedOutState(for: id, real: realState)
-            guard SimulatedSignOut.shared.set(verdict, for: id) else { return }
+            SimulatedSignOut.shared.set(verdict, for: id)
             // Live state only: saved credentials and cached files on disk are left alone.
             let existing = providerStates[id] ?? .empty
             providerStates[id] = ProviderState(
@@ -132,6 +139,9 @@ final class UsageViewModel {
                 lastSynced: existing.lastSynced,
                 isLoading: false
             )
+            // Marks every fetch started before the switch as superseded. A fetch started
+            // during the awaits above was already gated, so keep the newer mark if any.
+            newestFetchApplied[id] = max(newestFetchApplied[id] ?? 0, generation)
             clearExportedSnapshotIfNotShown(id)
             pushToWidgets()
         } else {

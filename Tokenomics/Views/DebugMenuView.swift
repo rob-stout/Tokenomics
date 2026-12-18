@@ -99,7 +99,7 @@ struct DebugMenuView: View {
                         }
                     }
 
-                    Text("Tokenomics ignores that service's sign-in until you switch it off, so you can test its connect flow. Your real sign-in, keys and files stay untouched. Resets when the app quits.")
+                    Text("Tokenomics ignores that service's sign-in until you switch it off, so you can test its connect flow. The switch changes nothing on its own, but finishing a sign-in in the flow is a real sign-in. Web services: the extension step still passes; only that service's readings are ignored. Resets when the app quits.")
                         .font(.system(size: 10))
                         .foregroundStyle(Tokens.Popover.textMuted)
                         .fixedSize(horizontal: false, vertical: true)
