@@ -108,3 +108,82 @@ private extension ProviderUsageSnapshot {
         creditsBalance: nil
     )
 }
+
+// MARK: - Production-facing unwrap
+
+final class SimulatedSignOutBridgeSourceTests: XCTestCase {
+
+    /// The wrapper must not hide that a web reading came from the extension; otherwise
+    /// it would be exported back to the extension as if the Mac had measured it.
+    func testWrappedWebCompanionProvider_isStillBridgeSourced() async {
+        let wrapped = SimulatedSignOutProvider.wrapping(WebCompanionProvider(id: .chatgpt, snapshotReader: { nil }))
+        let bridgeSourced = await UsageViewModel.isBridgeSourced(wrapped)
+        XCTAssertTrue(bridgeSourced)
+        let nativeSourced = await UsageViewModel.isBridgeSourced(
+            SimulatedSignOutProvider(StubUsageProvider(id: .codex), id: .codex, pollInterval: 60, gate: SimulatedSignOut()))
+        XCTAssertFalse(nativeSourced)
+    }
+}
+
+// MARK: - View model: a fetch already running can't undo the switch
+
+/// Connected, with a fetch that can be held open to mimic a poll in flight.
+private actor SlowUsageProvider: UsageProvider {
+    let id = ProviderId.codex
+    let pollInterval: TimeInterval = 60
+    private var delay: Duration = .zero
+    private(set) var fetchesStarted = 0
+
+    func setDelay(_ delay: Duration) { self.delay = delay }
+    func checkConnection() async -> ProviderConnectionState { .connected(plan: "Pro") }
+    func fetchUsage() async throws -> ProviderUsageSnapshot {
+        fetchesStarted += 1
+        if delay > .zero { try? await Task.sleep(for: delay) }
+        return StubUsageProvider.snapshot(30, plan: "Pro")
+    }
+}
+
+@MainActor
+final class SimulatedSignOutViewModelTests: XCTestCase {
+
+    nonisolated(unsafe) private var preserved: PreservedDefaults?
+
+    override func tearDown() {
+        // The view model uses the app-wide switch; leave it off for other tests.
+        SimulatedSignOut.shared.set(nil, for: .codex)
+        preserved?.restore()
+        preserved = nil
+        super.tearDown()
+    }
+
+    private func waitUntil(_ condition: () async -> Bool) async {
+        for _ in 0..<300 where !(await condition()) {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    func testFetchInFlightWhenSwitchTurnsOn_isDropped() async throws {
+        try XCTSkipUnless(BuildInfo.showsDebugTools, "the switch only exists in debug/beta builds")
+        preserved = PreservedDefaults(keys: ["hiddenProviders", "selectedTab", "hasCompletedOnboarding",
+                                             "providerVisibility", "cachedUsage_codex", "cachedUsageTime_codex"])
+        let base = SlowUsageProvider()
+        let vm = UsageViewModel(providers: [.codex: SimulatedSignOutProvider(base, id: .codex, pollInterval: 60)])
+        await vm.fetchProvider(.codex)
+        XCTAssertEqual(vm.providerStates[.codex]?.connection.isConnected, true)
+
+        // A poll gets past the wrapper and is still waiting on the real provider...
+        await base.setDelay(.milliseconds(400))
+        let startedBefore = await base.fetchesStarted
+        let inFlight = Task { await vm.fetchProvider(.codex) }
+        await waitUntil { await base.fetchesStarted > startedBefore }
+
+        // ...when the switch turns on.
+        vm.setSimulatedSignOut(true, for: .codex)
+        await waitUntil { vm.providerStates[.codex]?.connection == .installedNoAuth }
+        await inFlight.value
+
+        XCTAssertEqual(vm.providerStates[.codex]?.connection, .installedNoAuth,
+                       "the older poll must not show the service connected again")
+        XCTAssertNil(vm.providerStates[.codex]?.usage)
+    }
+}

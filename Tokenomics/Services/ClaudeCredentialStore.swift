@@ -66,16 +66,16 @@ actor ClaudeCredentialStore {
         self.debugToolsAvailable = debugToolsAvailable
     }
 
-    /// Turns the signed-out simulation on or off. On drops the cached token so the
-    /// next read reports "not signed in"; off lets the next read find the real
-    /// sign-in, just as if the user had signed in again. Ignored without debug tools.
+    /// Turns the signed-out simulation on or off. While on, every read reports "not
+    /// signed in" before looking at the cache; the cache itself is kept, so switching
+    /// off serves the same token again without a new keychain read (which could mean
+    /// macOS password prompts). Ignored without debug tools.
     func setSimulatesSignedOut(_ enabled: Bool) {
         guard debugToolsAvailable() else {
             simulatesSignedOut = false
             return
         }
         simulatesSignedOut = enabled
-        if enabled { cachedToken = nil }
     }
 
     /// Cached token if we have one (even if Claude Code has since rewritten the item —
@@ -97,10 +97,10 @@ actor ClaudeCredentialStore {
     /// or "needs access".
     func tokenAfterUnauthorized(previous: String) async -> ClaudeCredentialRead {
         rejectedTokens.insert(previous)
-        if simulatesSignedOut { return .notFound }
         // Only drop the cache if it still holds the rejected token; a concurrent
         // caller may already have stored a newer one.
         if cachedToken == previous { cachedToken = nil }
+        if simulatesSignedOut { return .notFound }
         if let cachedToken { return .found(accessToken: cachedToken) }
         var read = await fetch(interactive: false)
         if case .needsAuthorization = read { read = await classifyUnreadable(staleVersion: tokenVersions[previous]) }

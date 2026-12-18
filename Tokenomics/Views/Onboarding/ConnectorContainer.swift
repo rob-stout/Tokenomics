@@ -252,7 +252,9 @@ struct ConnectorContainer: View {
     @MainActor
     private func refreshBridgeConnectedProviders() async {
         let state = await webCompanion.currentState()
+        // A web service under the debug "Simulate signed out" switch has no reading.
         bridgeConnectedProviders = state.freshlyConnectedProviderIds()
+            .filter { SimulatedSignOut.shared.signedOutState(for: $0) == nil }
     }
 
     // MARK: - Plan

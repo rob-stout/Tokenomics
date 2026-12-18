@@ -452,30 +452,46 @@ final class ClaudeCredentialStoreTests: XCTestCase {
         XCTAssertEqual(script.interactiveCalls, 0, "Allow Access must never reach the keychain dialog")
     }
 
-    func testSimulateSignedOut_dropsCachedToken() async {
+    func testSimulateSignedOut_hidesCachedToken_andServesItAgainWithoutReRead() async {
         let script = ScriptedReader(silent: [.found(accessToken: "sk-ant-a")])
         let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { true })
         let before = await store.currentToken()
         XCTAssertEqual(before, .found(accessToken: "sk-ant-a"))
 
         await store.setSimulatesSignedOut(true)
-
         let during = await store.currentToken()
+        let duringAccess = await store.requestAccess()
         XCTAssertEqual(during, .notFound, "the cached token must not keep Claude connected")
-    }
-
-    func testSimulateSignedOut_switchingOff_readsTheRealSignInAgain() async {
-        let script = ScriptedReader(silent: [.found(accessToken: "sk-ant-a"), .found(accessToken: "sk-ant-a")])
-        let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { true })
-        _ = await store.currentToken()
-        await store.setSimulatesSignedOut(true)
-        _ = await store.currentToken()
+        XCTAssertEqual(duringAccess, .notFound)
 
         await store.setSimulatesSignedOut(false)
-
         let after = await store.currentToken()
         XCTAssertEqual(after, .found(accessToken: "sk-ant-a"))
-        XCTAssertEqual(script.silentCalls, 2, "the cache was dropped, so switching off re-reads")
+        XCTAssertEqual(script.silentCalls, 1, "switching off serves the kept token: no new keychain read")
+        XCTAssertEqual(script.interactiveCalls, 0)
+    }
+
+    func testSimulateSignedOut_providerDoesNotServeItsReusedReading() async throws {
+        let script = ScriptedReader(silent: [.found(accessToken: "sk-ant-a")])
+        let store = ClaudeCredentialStore(reader: script.reader, debugToolsAvailable: { true })
+        let provider = ClaudeProvider(credentials: store, usageFetcher: { _ in
+            UsageData(
+                fiveHour: UsagePeriod(utilization: 10, resetsAt: Date().addingTimeInterval(3600)),
+                sevenDay: nil, sevenDayOauthApps: nil, sevenDayOpus: nil, sevenDaySonnet: nil,
+                sevenDayCowork: nil, extraUsage: nil
+            )
+        })
+        let connected = await provider.checkConnection()
+        XCTAssertTrue(connected.isConnected, "the check keeps its reading for the next fetch")
+
+        await store.setSimulatesSignedOut(true)
+
+        do {
+            _ = try await provider.fetchUsage()
+            XCTFail("the reading taken before the switch must not be served")
+        } catch AppError.notAuthenticated {
+            // expected
+        }
     }
 
     func testSimulateSignedOut_cannotTurnOnWithoutDebugTools() async {
