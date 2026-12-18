@@ -68,7 +68,7 @@ enum KeychainService {
             log.debug("silent read satisfied by credentials file")
             return .found(accessToken: token)
         }
-        return await onKeychainQueue { readViaSecurityTool() ?? readKeychainItem(interactionAllowed: false) }
+        return await onKeychainQueue { readKeychain(interactionAllowed: false) }
     }
 
     /// May show ONE macOS authorization dialog. Call only in response to a user action.
@@ -77,7 +77,7 @@ enum KeychainService {
     /// reaching the keychain, otherwise "Allow Access" would never show its dialog.
     static func readInteractively(excluding rejectedTokens: Set<String> = []) async -> ClaudeCredentialRead {
         if let token = readTokenFromFile(), !rejectedTokens.contains(token) { return .found(accessToken: token) }
-        return await onKeychainQueue { readViaSecurityTool() ?? readKeychainItem(interactionAllowed: true) }
+        return await onKeychainQueue { readKeychain(interactionAllowed: true) }
     }
 
     /// True if `token` is what the credentials file currently holds. The store uses it
@@ -91,20 +91,16 @@ enum KeychainService {
     /// Code re-logged in". Metadata-only queries never prompt (verified), so unlike the
     /// data read this doesn't need the interaction-disabled window; it still shares the
     /// serial queue so it can't interleave with a read that flips that global flag.
+    ///
+    /// With several items it reports the newest date across all of them: a read may
+    /// take its token from any item, so a rewrite of any item must count as a change.
+    /// Errs toward "changed", which makes the store offer Allow Access rather than
+    /// wrongly say the token is still dead.
     static func itemModificationDate() async -> Date? {
         await withCheckedContinuation { continuation in
             keychainQueue.async {
-                let query: [String: Any] = [
-                    kSecClass as String: kSecClassGenericPassword,
-                    kSecAttrService as String: serviceName,
-                    kSecReturnAttributes as String: true,
-                    kSecMatchLimit as String: kSecMatchLimitOne
-                ]
-                var result: AnyObject?
-                let status = SecItemCopyMatching(query as CFDictionary, &result)
-                let attributes = result as? [String: Any]
-                continuation.resume(returning: status == errSecSuccess
-                    ? attributes?[kSecAttrModificationDate as String] as? Date : nil)
+                let items = listItems() ?? []
+                continuation.resume(returning: newestModificationDate(in: items))
             }
         }
     }
@@ -116,6 +112,103 @@ enum KeychainService {
     ) async -> ClaudeCredentialRead {
         await withCheckedContinuation { continuation in
             keychainQueue.async { continuation.resume(returning: work()) }
+        }
+    }
+
+    // MARK: - Choosing among items
+
+    /// Attributes of one "Claude Code-credentials" item. Never holds its data.
+    struct ItemInfo: Sendable, Equatable {
+        let account: String
+        let modificationDate: Date?
+    }
+
+    /// Claude Code stores its sign-in under the macOS user name, but a Claude Code
+    /// process that ran without one can leave a second, tokenless item (account
+    /// "unknown") that macOS returns first for a service-only lookup. So: the current
+    /// user's item first, then the other accounts newest first; the first usable token
+    /// wins.
+    ///
+    /// A denial (`.needsAuthorization`) stops the search instead of moving on to
+    /// another account: the caller must see it to offer Allow Access, and in an
+    /// interactive read each further item could show another dialog. Only `.notFound`
+    /// (missing, or present without a usable token) moves on.
+    ///
+    /// `listed` is called only when the current user's item doesn't settle it, so the
+    /// common case costs one read, as before. nil from it means the listing failed;
+    /// then we fall back to the old service-only read (`read(nil)`).
+    static func resolve(
+        currentUser: String,
+        listed: () -> [ItemInfo]?,
+        read: (_ account: String?) -> ClaudeCredentialRead
+    ) -> ClaudeCredentialRead {
+        let mine = read(currentUser)
+        guard mine == .notFound else { return mine }
+        guard let items = listed() else { return read(nil) }
+        for account in otherAccounts(in: items, currentUser: currentUser) {
+            let result = read(account)
+            if result != .notFound { return result }
+        }
+        return .notFound
+    }
+
+    /// Accounts other than the current user's, newest first. Undated items go last.
+    static func otherAccounts(in items: [ItemInfo], currentUser: String) -> [String] {
+        items
+            .filter { $0.account != currentUser }
+            .sorted { ($0.modificationDate ?? .distantPast) > ($1.modificationDate ?? .distantPast) }
+            .map(\.account)
+    }
+
+    /// nil when no item carries a date.
+    static func newestModificationDate(in items: [ItemInfo]) -> Date? {
+        items.compactMap(\.modificationDate).max()
+    }
+
+    /// Must run on `keychainQueue`.
+    private static func readKeychain(interactionAllowed: Bool) -> ClaudeCredentialRead {
+        let currentUser = NSUserName()
+        return resolve(
+            currentUser: currentUser,
+            listed: {
+                let items = listItems()
+                // Counts only: account names stay out of the log.
+                log.info("current user's item gave no token; \(items?.count ?? -1) item(s) listed")
+                return items
+            },
+            read: { account in
+                let label = account == nil ? "any account" : (account == currentUser ? "current user" : "other account")
+                return readViaSecurityTool(account: account, label: label)
+                    ?? readKeychainItem(account: account, label: label, interactionAllowed: interactionAllowed)
+            }
+        )
+    }
+
+    /// Attributes only (no data), so this never shows a dialog. nil if the query
+    /// failed for a reason other than "no items". Must run on `keychainQueue`.
+    private static func listItems() -> [ItemInfo]? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: serviceName,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        switch status {
+        case errSecSuccess:
+            let rows = result as? [[String: Any]] ?? []
+            return rows.map {
+                ItemInfo(
+                    account: $0[kSecAttrAccount as String] as? String ?? "",
+                    modificationDate: $0[kSecAttrModificationDate as String] as? Date
+                )
+            }
+        case errSecItemNotFound:
+            return []
+        default:
+            log.error("keychain item listing failed with status \(status)")
+            return nil
         }
     }
 
@@ -142,10 +235,12 @@ enum KeychainService {
     ///
     /// Returns nil when the tool can't answer, so the caller falls back to the direct
     /// read. Must run on `keychainQueue`.
-    private static func readViaSecurityTool() -> ClaudeCredentialRead? {
+    private static func readViaSecurityTool(account: String?, label: String) -> ClaudeCredentialRead? {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
-        process.arguments = ["find-generic-password", "-s", serviceName, "-w"]
+        var arguments = ["find-generic-password", "-s", serviceName]
+        if let account { arguments += ["-a", account] }
+        process.arguments = arguments + ["-w"]
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
@@ -167,7 +262,7 @@ enum KeychainService {
 
         let exitCode = process.terminationReason == .exit ? process.terminationStatus : -1
         let read = mapSecurityTool(exitCode: exitCode, output: data)
-        log.info("security tool read: exit \(exitCode) → \(read?.logLabel ?? "fallback", privacy: .public)")
+        log.info("security tool read (\(label, privacy: .public)): exit \(exitCode) → \(read?.logLabel ?? "fallback", privacy: .public)")
         return read
     }
 
@@ -188,13 +283,14 @@ enum KeychainService {
     // MARK: - Keychain
 
     /// Must run on `keychainQueue`.
-    private static func readKeychainItem(interactionAllowed: Bool) -> ClaudeCredentialRead {
-        let query: [String: Any] = [
+    private static func readKeychainItem(account: String?, label: String, interactionAllowed: Bool) -> ClaudeCredentialRead {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceName,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
+        if let account { query[kSecAttrAccount as String] = account }
 
         var result: AnyObject?
         var status: OSStatus
@@ -213,7 +309,7 @@ enum KeychainService {
             status = SecItemCopyMatching(query as CFDictionary, &result)
         }
         let read = map(status: status, data: result as? Data)
-        log.info("keychain read (\(interactionAllowed ? "interactive" : "silent", privacy: .public)) OSStatus \(status) → \(read.logLabel, privacy: .public)")
+        log.info("keychain read (\(interactionAllowed ? "interactive" : "silent", privacy: .public), \(label, privacy: .public)) OSStatus \(status) → \(read.logLabel, privacy: .public)")
         return read
     }
 

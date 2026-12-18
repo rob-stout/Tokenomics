@@ -5,7 +5,6 @@ import type { ExtensionMessage, ExtensionResponse } from '../messages';
 import type { ChatGPTPlan } from '../chatgpt';
 import type { ProviderOrderSetting, ProviderVisibilitySetting } from '../bridge-types';
 import {
-  getApiKey,
   getChatGPTPlanAuto,
   getChatGPTPlanOverride,
   getGroupByCompany,
@@ -367,7 +366,7 @@ interface ApiKeySectionProps {
   hint: string;
 }
 
-type KeyStatus = { tone: 'ok' | 'error' | 'busy'; text: string } | null;
+type KeyStatus = { tone: 'ok' | 'error' | 'busy' | 'warning'; text: string } | null;
 
 /**
  * Optional API key for a provider. The background worker verifies the key with
@@ -375,19 +374,49 @@ type KeyStatus = { tone: 'ok' | 'error' | 'busy'; text: string } | null;
  * The stored key is never shown again — only "saved" is.
  */
 function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
-  const [hasKey, setHasKey] = useState(false);
+  // null: the worker didn't answer, so whether a key is saved is unknown.
+  const [hasKey, setHasKey] = useState<boolean | null>(false);
+  // A removed-key notice is up; Remove then dismisses it.
+  const [notice, setNotice] = useState(false);
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<KeyStatus>(null);
 
-  useEffect(() => {
-    void getApiKey(provider).then((key) => {
-      setHasKey(key !== null);
-      if (key !== null) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
-    });
-  }, [provider]);
-
   const send = (message: ExtensionMessage): Promise<ExtensionResponse | undefined> =>
     browser.runtime.sendMessage(message) as Promise<ExtensionResponse | undefined>;
+
+  useEffect(() => {
+    void send({ kind: 'API_KEY_STATUS', provider })
+      .catch(() => undefined)
+      .then((res) => {
+        if (res?.kind !== 'API_KEY_STATUS') {
+          setHasKey(null);
+          setStatus({ tone: 'error', text: 'Sorry, we couldn’t check the saved key. Reopen settings.' });
+          return;
+        }
+        setHasKey(res.saved);
+        if (res.saved) setStatus({ tone: 'ok', text: 'Connected with your API key.' });
+        else if (res.removed) {
+          setNotice(true);
+          // Red tells the user a key is gone; amber only asks them to put it back.
+          setStatus(
+            res.removed !== 'safari-update'
+              ? {
+                  tone: 'error',
+                  text: 'Sorry, your browser couldn’t store your API key securely, so we removed it to keep it safe. Please paste it again. If this keeps happening, try restarting your browser.',
+                }
+              : res.canStoreNow
+                ? {
+                    tone: 'warning',
+                    text: 'Heads up: Safari is up to date now, so please add your key again. This time we’ll save and encrypt it for you.',
+                  }
+                : {
+                    tone: 'error',
+                    text: 'Heads up: to keep your API key safe, we removed it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again.',
+                  },
+          );
+        }
+      });
+  }, [provider]);
 
   const handleSave = async () => {
     setStatus({ tone: 'busy', text: 'Checking key…' });
@@ -395,6 +424,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
       const res = await send({ kind: 'API_KEY_SAVE', provider, key: draft });
       if (res?.kind === 'API_KEY_RESULT' && res.ok) {
         setHasKey(true);
+        setNotice(false);
         setDraft('');
         setStatus({ tone: 'ok', text: 'Connected.' });
       } else if (res?.kind === 'API_KEY_RESULT') {
@@ -408,8 +438,18 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
   };
 
   const handleRemove = async () => {
-    await send({ kind: 'API_KEY_REMOVE', provider }).catch(() => undefined);
+    try {
+      const res = await send({ kind: 'API_KEY_REMOVE', provider });
+      if (res?.kind !== 'ACK') {
+        setStatus({ tone: 'error', text: 'No response from the extension. Try again.' });
+        return;
+      }
+    } catch {
+      setStatus({ tone: 'error', text: 'Could not reach the extension. Try again.' });
+      return;
+    }
     setHasKey(false);
+    setNotice(false);
     setStatus({ tone: 'ok', text: 'Key removed. Tokenomics will use your signed-in session again.' });
   };
 
@@ -442,7 +482,7 @@ function ApiKeySection({ provider, title, hint }: ApiKeySectionProps) {
         >
           Save
         </button>
-        {hasKey ? (
+        {hasKey !== false || notice ? (
           <button type="button" class="options-section__danger" onClick={() => void handleRemove()}>
             Remove
           </button>

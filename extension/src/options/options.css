@@ -527,6 +527,7 @@ body {
 
 .key-row__status--ok    { color: var(--success); }
 .key-row__status--error { color: var(--danger); }
+.key-row__status--warning { color: var(--warning-text); }
 
 /* ── Tab reordering (same list as visibility) ────────────── */
 

@@ -7,7 +7,9 @@
 // who agreed to an older version are asked again.
 // v2: added Suno (in-page read of suno.com's session cookie), Udio, and
 // user-pasted API keys for ElevenLabs / Leonardo. Neither shipped before v2.
-export const CONSENT_VERSION = 2;
+// v3: captured sign-in tokens kept in memory only, pasted API keys encrypted,
+// and the ChatGPT point now says exact numbers come first.
+export const CONSENT_VERSION = 3;
 
 export const CONSENT_KEY = 'consent';
 

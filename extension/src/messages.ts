@@ -6,6 +6,7 @@
 import type { ChatGPTPlan } from './chatgpt';
 import type { ProviderUsageSnapshot } from './snapshot';
 import type { SunoBilling } from './suno';
+import type { KeyStoreFailure } from './secrets';
 
 export type ExtensionMessage =
   | { kind: 'REFRESH_REQUESTED' }
@@ -27,6 +28,8 @@ export type ExtensionMessage =
   | { kind: 'LEONARDO_TOKEN'; idToken: string; userSub: string }
   /** Options page: verify a pasted API key, then store it. */
   | { kind: 'API_KEY_SAVE'; provider: 'elevenlabs' | 'leonardo'; key: string }
+  /** Options page: is a usable (decryptable) API key saved? */
+  | { kind: 'API_KEY_STATUS'; provider: 'elevenlabs' | 'leonardo' }
   /** Options page: delete the stored API key (capture fallback resumes). */
   | { kind: 'API_KEY_REMOVE'; provider: 'elevenlabs' | 'leonardo' }
   /** Whitelisted billing numbers fetched inside the suno.com page (no token). */
@@ -39,4 +42,6 @@ export type ExtensionResponse =
   | { kind: 'REFRESH_BACKOFF'; until: number }
   | { kind: 'API_KEY_RESULT'; ok: true }
   | { kind: 'API_KEY_RESULT'; ok: false; error: string }
+  /** `canStoreNow`: only probed while a 'safari-update' notice is up (false otherwise). */
+  | { kind: 'API_KEY_STATUS'; saved: boolean; removed: KeyStoreFailure | null; canStoreNow: boolean }
   | { kind: 'ACK' };

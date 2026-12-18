@@ -83,6 +83,8 @@ import {
   setLeonardoSnapshot,
   getLeonardoCredentials,
   getApiKey,
+  getApiKeyRemoved,
+  canStoreApiKeyNow,
   setApiKey,
   removeApiKey,
   type ApiKeyProvider,
@@ -96,7 +98,10 @@ import {
   setLeonardoCredentials,
   hasConsent,
   setProviderData,
+  clearSecrets,
+  migrateSecrets,
 } from './storage';
+import { keyStoreFailure } from './secrets';
 import { isConsentGranted } from './consent-state';
 import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
@@ -149,6 +154,15 @@ registerRefreshWebProvidersHandler(async () => {
 });
 
 void sendBridgeBatch('ping').catch(() => undefined);
+
+// Only the Safari bundle carries MAIN-world scripts (see below), so this marks
+// the Safari build without sniffing the user agent. It picks the wording when a
+// key can't be stored (see keyStoreFailure in secrets.ts).
+const SAFARI_BUILD = __SAFARI_MAIN_WORLD_SCRIPTS__ !== null;
+
+// Every worker start: older versions kept tokens and API keys in plaintext on
+// disk. Idempotent; a failure leaves things for the next start.
+void migrateSecrets(SAFARI_BUILD).catch((err) => console.warn('[tokenomics] could not migrate stored secrets', err));
 
 // The Safari build's MAIN-world scripts (see main-world-scripts.ts). build.mjs
 // sets this only for Safari; it is null for Chrome and Edge, so esbuild drops
@@ -212,6 +226,9 @@ browser.storage.onChanged.addListener((changes, area) => {
   // was already told to forget this browser's readings — REVOKE_CONSENT below.)
   if ('consent' in changes && !isConsentGranted(changes['consent']?.newValue)) {
     void clearBadge();
+    // The page that revoked cleared these too, but an in-memory fallback for
+    // storage.session lives only here.
+    void clearSecrets();
     return;
   }
   // Visibility also arrives from the Mac through the bridge; a sign-in state
@@ -264,6 +281,17 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'API_KEY_SAVE') return saveApiKey(msg.provider, msg.key);
+    if (msg.kind === 'API_KEY_STATUS') {
+      // Decrypted here, not in the page (see getApiKey): a key that no longer
+      // decrypts shows as "not saved", so the user is asked for it again.
+      const removed = await getApiKeyRemoved(msg.provider);
+      return {
+        kind: 'API_KEY_STATUS',
+        saved: (await getApiKey(msg.provider)) !== null,
+        removed,
+        canStoreNow: removed === 'safari-update' && (await canStoreApiKeyNow()),
+      };
+    }
     if (msg.kind === 'API_KEY_REMOVE') {
       await removeApiKey(msg.provider);
       await updateBadge();
@@ -760,7 +788,17 @@ async function saveApiKey(provider: ApiKeyProvider, rawKey: string): Promise<Ext
     return { kind: 'API_KEY_RESULT', ok: false, error };
   }
 
-  await setApiKey(provider, key);
+  try {
+    await setApiKey(provider, key);
+  } catch (err) {
+    // Nothing was stored: never fall back to saving the key unencrypted.
+    console.warn('[tokenomics] could not store the API key encrypted', err);
+    const error =
+      keyStoreFailure(err, SAFARI_BUILD) === 'safari-update'
+        ? 'Heads up: to keep your API key safe, we didn’t save it. This version of Safari can’t store it securely, but the newest one can. Update Safari in System Settings › General › Software Update, then paste your key again.'
+        : 'Sorry, your browser couldn’t store your API key securely, so we didn’t save it. Please try again. If this keeps happening, try restarting your browser.';
+    return { kind: 'API_KEY_RESULT', ok: false, error };
+  }
   // Clear stale state from the old credential source, then poll with the key.
   if (provider === 'elevenlabs') {
     await setElevenLabsBackoff(null);
