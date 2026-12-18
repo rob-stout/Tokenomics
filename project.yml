@@ -279,8 +279,8 @@ targets:
         CFBundleDisplayName: Tokenomics for Safari
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "1.1.5"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.1.6"
+        CFBundleVersion: "6"
         ATSApplicationFontsPath: ""
         # Required by the Mac App Store — a missing or non-UTI value is
         # rejected at upload (the archive's "No App Category" warning).
@@ -404,8 +404,8 @@ targets:
       path: TokenomicsSafariExtension/Info.plist
       properties:
         CFBundleDisplayName: Tokenomics for Safari
-        CFBundleShortVersionString: "1.1.5"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.1.6"
+        CFBundleVersion: "6"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
