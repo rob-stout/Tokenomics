@@ -475,3 +475,111 @@ final class KeychainServiceMappingTests: XCTestCase {
         XCTAssertNil(KeychainService.parseAccessToken(from: json))
     }
 }
+
+// MARK: - KeychainService item selection (pure; reads are scripted per account)
+
+final class KeychainServiceSelectionTests: XCTestCase {
+
+    private let user = "me"
+    private let older = Date(timeIntervalSince1970: 1_000)
+    private let newer = Date(timeIntervalSince1970: 2_000)
+
+    private func item(_ account: String, _ date: Date?) -> KeychainService.ItemInfo {
+        .init(account: account, modificationDate: date)
+    }
+
+    /// Runs `resolve` against scripted per-account results, recording the order of
+    /// reads and whether the listing was needed. Unscripted accounts read as `.notFound`.
+    private func resolve(
+        listed: [KeychainService.ItemInfo]?,
+        reads: [String?: ClaudeCredentialRead]
+    ) -> (result: ClaudeCredentialRead, readOrder: [String?], listed: Bool) {
+        var order: [String?] = []
+        var didList = false
+        let result = KeychainService.resolve(
+            currentUser: user,
+            listed: { didList = true; return listed },
+            read: { account in
+                order.append(account)
+                return reads[account] ?? .notFound
+            }
+        )
+        return (result, order, didList)
+    }
+
+    func testResolve_singleItemForCurrentUser_readsOnlyThatItem() {
+        let run = resolve(listed: [item(user, older)], reads: [user: .found(accessToken: "sk-ant-mine")])
+        XCTAssertEqual(run.result, .found(accessToken: "sk-ant-mine"))
+        XCTAssertEqual(run.readOrder, [user])
+        XCTAssertFalse(run.listed)
+    }
+
+    func testResolve_strayUnknownListedFirst_currentUserWins() {
+        let run = resolve(
+            listed: [item("unknown", newer), item(user, older)],
+            reads: [user: .found(accessToken: "sk-ant-mine")]
+        )
+        XCTAssertEqual(run.result, .found(accessToken: "sk-ant-mine"))
+        XCTAssertEqual(run.readOrder, [user])
+    }
+
+    func testResolve_currentUserTokenless_newerOtherAccountWithToken() {
+        let run = resolve(
+            listed: [item("old", older), item(user, older), item("fresh", newer)],
+            reads: [user: .notFound, "old": .notFound, "fresh": .found(accessToken: "sk-ant-fresh")]
+        )
+        XCTAssertEqual(run.result, .found(accessToken: "sk-ant-fresh"))
+        XCTAssertEqual(run.readOrder, [user, "fresh"])
+    }
+
+    func testResolve_noItems_isNotFound() {
+        let run = resolve(listed: [], reads: [:])
+        XCTAssertEqual(run.result, .notFound)
+        XCTAssertEqual(run.readOrder, [user])
+    }
+
+    func testResolve_allItemsTokenless_isNotFound() {
+        let run = resolve(listed: [item("unknown", newer), item(user, older)], reads: [:])
+        XCTAssertEqual(run.result, .notFound)
+        XCTAssertEqual(run.readOrder, [user, "unknown"])
+    }
+
+    func testResolve_denialOnCurrentUser_isReturned_withoutTryingOthers() {
+        let run = resolve(
+            listed: [item("unknown", newer), item(user, older)],
+            reads: [user: .needsAuthorization, "unknown": .found(accessToken: "sk-ant-other")]
+        )
+        XCTAssertEqual(run.result, .needsAuthorization)
+        XCTAssertEqual(run.readOrder, [user])
+        XCTAssertFalse(run.listed)
+    }
+
+    func testResolve_denialOnOtherAccount_stopsTheSearch() {
+        // An interactive read must not walk on into a second dialog.
+        let run = resolve(
+            listed: [item("a", newer), item("b", older)],
+            reads: ["a": .needsAuthorization, "b": .found(accessToken: "sk-ant-b")]
+        )
+        XCTAssertEqual(run.result, .needsAuthorization)
+        XCTAssertEqual(run.readOrder, [user, "a"])
+    }
+
+    func testResolve_listingFails_fallsBackToServiceOnlyRead() {
+        let run = resolve(listed: nil, reads: [nil: .found(accessToken: "sk-ant-any")])
+        XCTAssertEqual(run.result, .found(accessToken: "sk-ant-any"))
+        XCTAssertEqual(run.readOrder, [user, nil])
+    }
+
+    func testOtherAccounts_excludeCurrentUser_newestFirst_undatedLast() {
+        let items = [item("undated", nil), item("old", older), item(user, newer), item("new", newer)]
+        XCTAssertEqual(KeychainService.otherAccounts(in: items, currentUser: user), ["new", "old", "undated"])
+    }
+
+    func testPreferredItem_currentUserFirst_elseNewest() {
+        let mine = item(user, older)
+        let stray = item("unknown", newer)
+        XCTAssertEqual(KeychainService.preferredItem(in: [stray, mine], currentUser: user), mine)
+        XCTAssertEqual(KeychainService.preferredItem(in: [item("old", older), stray], currentUser: user), stray)
+        XCTAssertNil(KeychainService.preferredItem(in: [], currentUser: user))
+    }
+}
