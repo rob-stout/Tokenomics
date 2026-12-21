@@ -11,6 +11,7 @@ import type { Scripting } from 'webextension-polyfill';
 
 import manifest from './manifest.json';
 import { registerMainWorldScripts, toRegisteredScripts } from './main-world-scripts';
+import { mapToSnapshot } from './gemini';
 
 // ── route selection ──────────────────────────────────────────────────────────
 
@@ -220,4 +221,55 @@ test('leonardo-main posts no token until the relay posts GO', async () => {
   const tokens = p.posted.filter((m) => m.kind === 'LEONARDO_TOKEN');
   assert.equal(tokens.length, 1);
   assert.equal(tokens[0].idToken, 'tok');
+});
+
+// ── gemini-main: "read now" from the popup's Refresh ─────────────────────────
+
+const ticks = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test('gemini-main READ_NOW before GO: no request, but READ_DONE so the relay is not left waiting', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage({ WIZ_global_data: { SNlM0e: 'at', FdrFJe: 'sid', cfb2h: 'bl' } });
+  runInNewContext(code, p.page);
+  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'r1' });
+  await ticks();
+  assert.deepEqual(p.fetches, [], 'the consent gate still holds');
+  assert.deepEqual(
+    p.posted.filter((m) => m.kind === 'READ_DONE').map((m) => m.id),
+    ['r1'],
+  );
+});
+
+test('gemini-main READ_NOW after GO reads once, posts the usage, then READ_DONE (7-element windows)', async () => {
+  // Live shape since late Nov 2026: index6 = cap. 5h: 570 of 600 left → 5%;
+  // weekly: 11490 of 12096 left → 5%. index1 stays 0 in these payloads.
+  const inner = [1, [
+    [11490, 0, 2, [[1796255094, 930488000]], null, null, 12096],
+    [570, 0, 1, [[1795668294, 930485000]], null, null, 600],
+  ], false];
+  const envelope = `)]}'\n\n200\n${JSON.stringify([['wrb.fr', 'jSf9Qc', JSON.stringify(inner), null, null, null, 'generic']])}\n`;
+  const fetches: string[] = [];
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage({
+    WIZ_global_data: { SNlM0e: 'at', FdrFJe: 'sid', cfb2h: 'bl' },
+    fetch: async (input: unknown) => {
+      fetches.push(String(input));
+      return new Response(envelope);
+    },
+  });
+  runInNewContext(code, p.page);
+  p.send({ tag: GEMINI_TAG, kind: 'GO' });
+  await ticks();
+  const before = fetches.length;
+  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'r2' });
+  await ticks();
+  assert.equal(fetches.length, before + 1, 'one extra read for the Refresh');
+  const kinds = p.posted.map((m) => m.kind);
+  assert.ok(kinds.lastIndexOf('GEMINI_USAGE') < kinds.indexOf('READ_DONE'), 'usage is posted before DONE');
+  const usage = p.posted.filter((m) => m.kind === 'GEMINI_USAGE').at(-1) as { snapshot: { capturedAt: number } };
+  // The MAIN-world copy of the parser must agree with gemini.ts (the tested one).
+  const fromPage = JSON.parse(JSON.stringify(usage.snapshot));
+  assert.deepEqual(fromPage, JSON.parse(JSON.stringify(mapToSnapshot(inner, usage.snapshot.capturedAt))));
+  assert.equal(fromPage.shortWindow.utilization, 5);
+  assert.equal(fromPage.longWindow.utilization, 5);
 });

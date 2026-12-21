@@ -113,6 +113,7 @@ import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
+import { askPageReadersToReadNow } from './page-readers';
 import { providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
 import type { TabReadProvider } from './site-requests';
@@ -475,6 +476,12 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'REFRESH_REQUESTED') {
       // Refresh also forces a sync with the Mac (the manual fallback).
       void sendBridgeBatch('settings').catch(() => undefined);
+      // geminiConsumer and suno read inside their own tabs: ask those tabs to
+      // read now. Bounded and never rejects; not counted in `failed`, since a
+      // closed or sleeping tab isn't a failed read.
+      const pageReads = askPageReadersToReadNow(browser.tabs).then((r) => {
+        if (r.asked > 0) console.log(`[tokenomics] page readers: ${r.answered} of ${r.asked} tab(s) answered`);
+      });
       const [claudeBackoff, mjBackoff, elBackoff, grokBackoff, pxBackoff, leoBackoff, udioBackoff] =
         await Promise.all([
           getBackoff(),
@@ -492,6 +499,7 @@ browser.runtime.onMessage.addListener(
         .map((b) => b.until);
       if (activeBackoffs.length === 7) {
         // All seven pollable web providers are backed off — surface the soonest expiry.
+        await pageReads;
         return { kind: 'REFRESH_BACKOFF', until: Math.min(...activeBackoffs) };
       }
       // allSettled: one failing reader must not end the refresh (and stop the
@@ -510,9 +518,8 @@ browser.runtime.onMessage.addListener(
           await recomputeChatGPTSnapshot();
         }],
       ];
-      const results = await Promise.allSettled(readers.map(([, read]) => read()));
+      const [results] = await Promise.all([Promise.allSettled(readers.map(([, read]) => read())), pageReads]);
       const failed = readers.filter((_, i) => results[i]?.status === 'rejected').map(([id]) => id);
-      // geminiConsumer and suno are content-script-driven — no manual re-fetch here.
       // leonardo re-fetches from cached creds (skips silently if none yet).
       return { kind: 'REFRESH_COMPLETE', ...(failed.length > 0 ? { failed } : {}) };
     }

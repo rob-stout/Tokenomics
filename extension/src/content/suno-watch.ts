@@ -22,6 +22,7 @@ import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { pickBilling, readSessionToken } from '../suno';
+import { isPageReadRequest, type PageReadDone } from '../page-readers';
 
 const BILLING_URL = 'https://studio-api.prod.suno.com/api/billing/info/';
 // Under 5 min so the Mac app's per-provider freshness window stays satisfied.
@@ -36,12 +37,19 @@ if (!w[GUARD_KEY]) {
   w[GUARD_KEY] = true;
 
   let lastRunAt = 0;
-  let inFlight = false;
+  // Shared by overlapping callers, so a Refresh that lands mid-read waits for
+  // that read instead of answering before it has reached the background.
+  let running: Promise<boolean> | null = null;
+
+  function fetchAndSend(): Promise<boolean> {
+    running ??= readAndSend().finally(() => {
+      running = null;
+    });
+    return running;
+  }
 
   /** Returns false when worth retrying soon (no/expired token). */
-  async function fetchAndSend(): Promise<boolean> {
-    if (inFlight) return true;
-    inFlight = true;
+  async function readAndSend(): Promise<boolean> {
     try {
       if (!(await hasConsent())) return true;
       // Signed out (or Clerk hasn't set the cookie yet): stay silent.
@@ -64,8 +72,6 @@ if (!w[GUARD_KEY]) {
     } catch {
       // Silent observer: never surface errors to the page.
       return true;
-    } finally {
-      inFlight = false;
     }
   }
 
@@ -88,6 +94,14 @@ if (!w[GUARD_KEY]) {
     }
   };
   document.addEventListener('visibilitychange', onVisible);
+
+  // Refresh in the popup: read now instead of waiting for the timer, which the
+  // browser throttles in background tabs. fetchAndSend checks consent, and
+  // answers once the reading has reached the background.
+  browser.runtime.onMessage.addListener((message: unknown) => {
+    if (!isPageReadRequest(message)) return undefined;
+    return fetchAndSend().then((): PageReadDone => ({ kind: 'PAGE_READ_DONE' }));
+  });
 
   // Stop for good only when the page is really going away. A page put in the
   // back/forward cache (persisted) keeps its timer, which resumes on return;

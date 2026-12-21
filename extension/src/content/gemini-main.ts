@@ -1,5 +1,6 @@
 import { watchActivity } from './after-activity';
 import { createConsentGate, gateSignal } from './consent-gate';
+import { readNowId } from './main-world-read';
 /**
  * MAIN-world content script for Gemini consumer usage.
  *
@@ -24,6 +25,8 @@ import { createConsentGate, gateSignal } from './consent-gate';
  *      gemini.ts — this script is a standalone IIFE; it cannot import modules).
  *   4. Post { tag, kind: 'GEMINI_USAGE', snapshot } via window.postMessage('*').
  *   5. Re-poll every 5 min while the tab is alive; clear on pagehide.
+ *   6. On READ_NOW from the relay (the popup's Refresh), read once more
+ *      (still gated) and post READ_DONE with the same id.
  */
 
 // --- constants shared with gemini-watch.ts (must match exactly) ---
@@ -218,6 +221,12 @@ if (!w[GUARD_KEY]) {
     if (event.source !== window) return;
     const signal = gateSignal(event.data, TAG);
     if ((signal === 'GO' || signal === 'STOP') && gate.apply(signal)) startWhenReady(0);
+    // Refresh in the popup (main-world-read.ts). fetchAndPost checks the gate
+    // itself; DONE is posted either way so the relay isn't left waiting.
+    const readId = readNowId(event.data, TAG);
+    if (readId !== null) {
+      void fetchAndPost().then(() => window.postMessage({ tag: TAG, kind: 'READ_DONE', id: readId }, '*'));
+    }
   });
   window.postMessage({ tag: TAG, kind: 'READY' }, '*');
 
