@@ -115,6 +115,7 @@ import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
 import { askPageReadersToReadNow, describePageReads } from './page-readers';
+import { pageReadWaiters } from './page-read-waiters';
 import { providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
 import type { TabReadProvider } from './site-requests';
@@ -355,6 +356,13 @@ browser.runtime.onMessage.addListener(
       return { kind: 'ACK' };
     }
 
+    // A page reader's answer to Refresh's "read now": status words only, no
+    // user data, so it is matched before the consent gate.
+    if (msg.kind === 'PAGE_READ_DONE') {
+      pageReadWaiters.settle(sender.tab?.id, msg);
+      return { kind: 'ACK' };
+    }
+
     // Self-test builds: say a page reader's reading arrived (never its values).
     const received = (outcome: string) =>
       bootLine(`received ${msg.kind} from tab ${sender.tab?.id ?? '?'}; ${outcome}`);
@@ -498,7 +506,7 @@ browser.runtime.onMessage.addListener(
       // geminiConsumer and suno read inside their own tabs: ask those tabs to
       // read now. Bounded and never rejects; not counted in `failed`, since a
       // closed or sleeping tab isn't a failed read.
-      const pageReads = askPageReadersToReadNow(browser.tabs).then((r) => {
+      const pageReads = askPageReadersToReadNow(browser.tabs, pageReadWaiters).then((r) => {
         if (r.asked > 0) console.log(`[tokenomics] page readers: ${r.answered} of ${r.asked} tab(s) answered`);
         if (__DIAGNOSTICS__) bootLine(`refresh page reads: ${describePageReads(r)}`);
       });

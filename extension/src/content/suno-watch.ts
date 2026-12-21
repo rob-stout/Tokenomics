@@ -21,14 +21,9 @@ import browser from 'webextension-polyfill';
 import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
-import { pickBilling, readSessionToken } from '../suno';
-import {
-  isTopFrame,
-  pageReadListener,
-  relayToBackground,
-  type PageReadResult,
-  type RelayReport,
-} from '../page-readers';
+import { readSessionToken } from '../suno';
+import { isTopFrame, pageReadListener } from '../page-readers';
+import { createSunoReader, worthRetrying } from './suno-reader';
 
 const BILLING_URL = 'https://studio-api.prod.suno.com/api/billing/info/';
 // Under 5 min so the Mac app's per-provider freshness window stays satisfied.
@@ -38,65 +33,21 @@ const MIN_GAP_MS = 60 * 1000;
 const RETRY_DELAYS_MS = [5_000, 20_000];
 
 const GUARD_KEY = '__tokenomics_suno_active__';
-
-/** How one read ended (status words only), for "read now" to report back. */
-interface SunoRead extends RelayReport {
-  consent: boolean;
-  read: PageReadResult;
-}
-
-/** No/expired token: worth trying again soon. */
-function worthRetrying(read: PageReadResult): boolean {
-  return read === 'no-token' || read === 'http-401' || read === 'http-403';
-}
-
 const w = window as unknown as Record<string, unknown>;
 // Top frame only (see isTopFrame); one copy per page (see reattach.ts).
 if (!w[GUARD_KEY] && isTopFrame(window)) {
   w[GUARD_KEY] = true;
 
-  let lastRunAt = 0;
-  // Shared by overlapping callers, so a Refresh that lands mid-read waits for
-  // that read instead of answering before it has reached the background.
-  let running: Promise<SunoRead> | null = null;
-
-  function fetchAndSend(): Promise<SunoRead> {
-    running ??= readAndSend().finally(() => {
-      running = null;
-    });
-    return running;
-  }
-
-  /** Never rejects: every ending is a status (see worthRetrying). */
-  async function readAndSend(): Promise<SunoRead> {
-    const skipped = { relay: 'skipped' } as const;
-    try {
-      if (!(await hasConsent())) return { consent: false, read: 'no-consent', ...skipped };
-      // Signed out (or Clerk hasn't set the cookie yet): stay silent.
-      const token = readSessionToken(document.cookie);
-      if (!token) return { consent: true, read: 'no-token', ...skipped };
-
-      lastRunAt = Date.now();
-      let res: Response;
-      try {
-        res = await fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` } });
-      } catch {
-        return { consent: true, read: 'network-error', ...skipped };
-      }
-      if (!res.ok) return { consent: true, read: `http-${res.status}`, ...skipped };
-
-      const message: ExtensionMessage = {
-        kind: 'SUNO_BILLING',
-        billing: pickBilling(await res.json()),
-      };
-      // A failure (background asleep) waits for the next tick.
-      const relay = await relayToBackground(() => browser.runtime.sendMessage(message));
-      return { consent: true, read: 'ok', ...relay };
-    } catch {
-      // Silent observer: never surface errors to the page.
-      return { consent: true, read: 'script-error', ...skipped };
-    }
-  }
+  const reader = createSunoReader({
+    hasConsent,
+    readToken: () => readSessionToken(document.cookie),
+    fetchBilling: (token, signal) => fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` }, signal }),
+    sendBilling: (billing) => {
+      const message: ExtensionMessage = { kind: 'SUNO_BILLING', billing };
+      return browser.runtime.sendMessage(message);
+    },
+  });
+  const fetchAndSend = reader.fetchAndSend;
 
   function startWithRetries(attempt: number): void {
     void fetchAndSend().then(({ read }) => {
@@ -112,16 +63,21 @@ if (!w[GUARD_KEY] && isTopFrame(window)) {
 
   // Coming back to a long-idle tab: refresh promptly (rate-limited).
   const onVisible = () => {
-    if (document.visibilityState === 'visible' && Date.now() - lastRunAt > MIN_GAP_MS) {
+    if (document.visibilityState === 'visible' && Date.now() - reader.lastRunAt() > MIN_GAP_MS) {
       void fetchAndSend();
     }
   };
   document.addEventListener('visibilitychange', onVisible);
 
   // Refresh in the popup: read now instead of waiting for the timer, which the
-  // browser throttles in background tabs. fetchAndSend checks consent, and
-  // answers once the reading has reached the background, with how it went.
-  browser.runtime.onMessage.addListener(pageReadListener('suno', fetchAndSend));
+  // browser throttles in background tabs. The answer (how it went, status
+  // words only) goes back as its own PAGE_READ_DONE message.
+  browser.runtime.onMessage.addListener(
+    pageReadListener('suno', fetchAndSend, (done) => {
+      const message: ExtensionMessage = done;
+      return browser.runtime.sendMessage(message);
+    }),
+  );
 
   // Stop for good only when the page is really going away. A page put in the
   // back/forward cache (persisted) keeps its timer, which resumes on return;

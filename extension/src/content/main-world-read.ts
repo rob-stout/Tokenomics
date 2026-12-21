@@ -12,6 +12,8 @@
  * tested with a fake window.
  */
 
+import { allowedReadWord, randomId } from '../page-readers';
+
 /** The parts of `window` this uses. */
 export interface MessageWindow {
   addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
@@ -26,10 +28,14 @@ export function readDoneId(data: unknown, tag: string): string | null {
   return typeof d.id === 'string' ? d.id : null;
 }
 
-/** The READ_DONE status word (`read`), or `none` when the MAIN script sent none. */
+/**
+ * The READ_DONE status word (`read`): `none` when the MAIN script sent none
+ * (an older copy), `invalid` for anything not on the known list. The page
+ * can post on this channel too, so its text never passes through.
+ */
 export function readDoneResult(data: unknown): string {
   const read = (data as { read?: unknown } | null | undefined)?.read;
-  return typeof read === 'string' ? read.slice(0, 40) : 'none';
+  return read === undefined ? 'none' : allowedReadWord(read);
 }
 
 /** The READ_NOW id from a window message for `tag`, or null. */
@@ -59,7 +65,7 @@ export async function readThroughMainWorld(
   timeoutMs: number,
 ): Promise<MainWorldRead> {
   if (!(await hasConsent().catch(() => false))) return { consent: false, mainWorld: 'not-asked', read: 'none' };
-  const id = crypto.randomUUID();
+  const id = randomId();
   return new Promise<MainWorldRead>((resolve) => {
     const finish = (result: MainWorldRead) => {
       clearTimeout(timer);

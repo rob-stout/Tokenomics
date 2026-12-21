@@ -95,6 +95,11 @@ test('read now: message parsing only accepts our tag, kind and a string id', () 
   assert.equal(readDoneId({ tag: TAG, kind: 'READ_NOW', id: 'a' }, TAG), null);
   assert.equal(readDoneId(null, TAG), null);
   assert.equal(readDoneResult({ read: 'no-tokens' }), 'no-tokens');
-  assert.equal(readDoneResult({ read: 42 }), 'none', 'an older MAIN script sends no status');
+  assert.equal(readDoneResult({}), 'none', 'an older MAIN script sends no status');
   assert.equal(readDoneResult(null), 'none');
+  assert.equal(readDoneResult({ read: 'http-503' }), 'http-503');
+  // The page can post on this channel too: its text never passes through.
+  assert.equal(readDoneResult({ read: 42 }), 'invalid');
+  assert.equal(readDoneResult({ read: 'user@example.com' }), 'invalid');
+  assert.equal(readDoneResult({ read: 'ok; drop table' }), 'invalid');
 });
