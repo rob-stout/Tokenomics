@@ -99,7 +99,9 @@ test('page readers: a tab with no listener (loaded before the extension) does no
 test('page readers: a tab that replies without PAGE_READ_DONE is reported, not counted as answered', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 5 }] }, { 5: 'no-reply' });
   const summary = await askPageReadersToReadNow(f.api, 1_000);
-  assert.deepEqual(summary.tabs, [{ pattern: GEMINI, tabId: 5, result: 'send-failed', error: 'no PAGE_READ_DONE reply' }]);
+  assert.deepEqual(summary.tabs, [
+    { pattern: GEMINI, tabId: 5, result: 'send-failed', error: 'no PAGE_READ_DONE reply (got undefined)' },
+  ]);
   assert.equal(summary.answered, 0);
 });
 

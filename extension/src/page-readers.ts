@@ -136,6 +136,15 @@ export async function relayToBackground(
   }
 }
 
+/** `undefined`, `null`, `object kind ACK`, `string`…: the reply's shape, never its contents. */
+function replyShape(reply: unknown): string {
+  if (reply === undefined) return 'undefined';
+  if (reply === null) return 'null';
+  const kind = (reply as { kind?: unknown }).kind;
+  if (typeof reply === 'object') return typeof kind === 'string' ? `object kind ${kind.slice(0, 40)}` : 'object';
+  return typeof reply;
+}
+
 function isPageReadDone(value: unknown): value is PageReadDone {
   return (value as Partial<PageReadDone> | null | undefined)?.kind === 'PAGE_READ_DONE';
 }
@@ -151,7 +160,9 @@ async function askTab(
     const reply = await withTimeout('page read', timeoutMs, () => tabs.sendMessage(tabId, request));
     // A reply that isn't ours (e.g. undefined: no listener returned a promise)
     // counts as sent but not answered.
-    if (!isPageReadDone(reply)) return { pattern, tabId, result: 'send-failed', error: 'no PAGE_READ_DONE reply' };
+    if (!isPageReadDone(reply)) {
+      return { pattern, tabId, result: 'send-failed', error: `no PAGE_READ_DONE reply (got ${replyShape(reply)})` };
+    }
     return { pattern, tabId, result: 'answered', outcome: reply.outcome ?? null };
   } catch (err) {
     if (err instanceof TimeoutError) return { pattern, tabId, result: 'timeout' };
