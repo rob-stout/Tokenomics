@@ -13,9 +13,9 @@
  * Since late Nov 2026 each window has 7 elements and index6 = the window's cap
  * (e.g. [12096,0,2,[[secs,nanos]],null,null,12096]); see utilizationFraction().
  *
- * periodType 1 = 5-Hour rolling window, periodType 2 = Weekly window. Other
- * types appear too (type 6, seen live Dec 2026 with no reset time right after
- * a 5-hour window ran out); see pickWindows for how they are shown.
+ * periodType 1 = 5-Hour rolling window, periodType 2 = Weekly window. Type 6
+ * is the same 5-hour window while idle (seen live Dec 2026: no reset, 0%,
+ * then type 1 again after a prompt); see pickWindows.
  *   - index0 = remaining compute units (counts DOWN as you use Gemini)
  *   - index1 = utilization as a 0–1 fraction (i.e. used / cap)
  * So utilization% = index1 * 100. (Confirmed 2026-06-02 via a before/after
@@ -129,45 +129,48 @@ export function parseWindows(inner: unknown): GeminiWindowEntry[] {
   }));
 }
 
-const FIVE_HOUR_TYPE = 1;
 const WEEKLY_TYPE = 2;
 
 /**
  * Which entries fill the two bars, and how they're named. Deterministic:
- *   - short bar: the 5-hour window (type 1) if there is one; otherwise the
- *     best other non-weekly entry (one with a reset time first, then the
- *     higher utilization, then the lower type), named "Current usage", the
- *     words Google's own usage page uses (seen live: type 6, no reset, 0%
- *     right after a 5-hour window ran out). Never named "Window N".
- *   - long bar: the weekly window (type 2); with none, a leftover entry with
- *     a reset time, named "Weekly" if that reset is five to eight days out,
- *     else "Usage".
- *   - an entry whose length isn't known (any type but 1 and 2, or a long-bar
- *     entry not reset about a week out) gets windowDurationSec 0, which
- *     draws no elapsed-time dot here or on the Mac (both skip a 0 duration).
- * A type-6 entry never takes the short bar from a real type-1 window.
+ *   - short bar: always "5-Hour Window". Every non-weekly type (one that
+ *     isn't type 2 and doesn't reset five to eight days out) is that one
+ *     window: Google's usage page calls it "Current usage — your usage over
+ *     a 5-hour window", and live (Dec 2026) it came back as type 6 while
+ *     idle (no reset, 0%) and as type 1 with a reset 5 h out right after a
+ *     prompt. So the label never changes between idle and running. Of
+ *     several candidates, the one with a reset time wins, then the higher
+ *     utilization, then the lower type. An idle window has no reset time:
+ *     no reset line and no pace dot (both need a reset time).
+ *   - long bar: the weekly window (type 2), "Weekly"; with none, a leftover
+ *     entry with a reset time, "Weekly" if that reset is five to eight days
+ *     out, else "Usage" (with windowDurationSec 0, so no pace dot: its
+ *     length isn't known).
+ * Never "Window N".
  */
 export function pickWindows(entries: readonly GeminiWindowEntry[], now: number): { shortWindow: WindowUsage | null; longWindow: WindowUsage | null } {
   const better = (a: GeminiWindowEntry, b: GeminiWindowEntry) =>
     Number(b.resetSec > 0) - Number(a.resetSec > 0) || b.utilization - a.utilization || a.periodType - b.periodType;
-  const fiveHour = entries.filter((e) => e.periodType === FIVE_HOUR_TYPE).sort(better)[0];
-  const others = entries.filter((e) => e.periodType !== FIVE_HOUR_TYPE && e.periodType !== WEEKLY_TYPE).sort(better);
-  const short = fiveHour ?? others[0];
-  const weekly = entries.filter((e) => e.periodType === WEEKLY_TYPE).sort(better)[0];
-  const leftover = weekly ?? others.find((e) => e !== short && e.resetSec > 0);
+  const daysOut = (e: GeminiWindowEntry) => (e.resetSec * 1000 - now) / 86_400_000;
+  // A week-long window: type 2, or another type that resets five to eight days out.
+  const weekLike = (e: GeminiWindowEntry) => e.periodType === WEEKLY_TYPE || (e.resetSec > 0 && daysOut(e) >= 5 && daysOut(e) <= 8);
+  const nonWeekly = entries.filter((e) => !weekLike(e)).sort(better);
+  const short = nonWeekly[0];
+  const weekly =
+    entries.filter((e) => e.periodType === WEEKLY_TYPE).sort(better)[0] ?? entries.filter((e) => weekLike(e)).sort(better)[0];
+  const leftover = weekly ?? nonWeekly.find((e) => e !== short && e.resetSec > 0);
 
   const shortWindow: WindowUsage | null = short
     ? {
-        label: short.periodType === FIVE_HOUR_TYPE ? '5-Hour Window' : 'Current usage',
+        label: '5-Hour Window',
         utilization: short.utilization,
         resetsAt: isoOrEmpty(short.resetSec),
-        windowDurationSec: short.periodType === FIVE_HOUR_TYPE ? FIVE_HOUR_SEC : 0,
+        windowDurationSec: FIVE_HOUR_SEC,
       }
     : null;
   let longWindow: WindowUsage | null = null;
   if (leftover) {
-    const daysOut = (leftover.resetSec * 1000 - now) / 86_400_000;
-    const weekish = leftover.periodType === WEEKLY_TYPE || (leftover.resetSec > 0 && daysOut >= 5 && daysOut <= 8);
+    const weekish = weekLike(leftover);
     longWindow = {
       label: weekish ? 'Weekly' : 'Usage',
       utilization: leftover.utilization,

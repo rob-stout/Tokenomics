@@ -152,12 +152,11 @@ test('string values coerce safely to 0 (schema drift)', () => {
   assert.equal(mapToSnapshot(inner, NOW).shortWindow.utilization, 0);
 });
 
-test('unknown periodType lands in shortWindow (not dropped), named in plain words', () => {
+test('unknown periodType lands in shortWindow (not dropped), as the 5-hour window', () => {
   const inner = [1, [[480, 0.5, 99, [[1780373288, 0]]]], false];
   const snap = mapToSnapshot(inner, NOW);
   assert.equal(snap.shortWindow.utilization, 50);
-  assert.equal(snap.shortWindow.label, 'Current usage');
-  assert.equal(snap.shortWindow.windowDurationSec, 0, 'no length known: no elapsed-time dot');
+  assert.equal(snap.shortWindow.label, '5-Hour Window');
 });
 
 // ── Window types beyond 1 and 2 (type 6 seen live, Dec 2026) ─────────────────
@@ -177,14 +176,18 @@ test('types [1,2]: the 5-hour and weekly windows, as before', () => {
   assert.deepEqual([snap.longWindow?.label, snap.longWindow?.windowDurationSec], ['Weekly', 7 * 86400]);
 });
 
-test('types [6,2], no reset on 6 (just after a 5-hour window ran out): "Current usage", no reset, no dot', () => {
+test('types [6,2], no reset on 6 (the 5-hour window idle): same label as running, no reset, no pace dot', async () => {
+  const { computePace } = await import('./snapshot');
   const snap = mapToSnapshot([1, [entry(6, 0, 600, null), entry(2, 0, 12096, WEEK)], false], NOW);
-  assert.deepEqual(snap.shortWindow, { label: 'Current usage', utilization: 0, resetsAt: '', windowDurationSec: 0 });
+  assert.deepEqual(snap.shortWindow, { label: '5-Hour Window', utilization: 0, resetsAt: '', windowDurationSec: 5 * 3600 });
+  assert.equal(computePace(snap.shortWindow, NOW), 0, 'no reset time: no pace');
+  const running = mapToSnapshot([1, [entry(1, 12, 600, SOON), entry(2, 12, 12096, WEEK)], false], NOW);
+  assert.equal(running.shortWindow.label, snap.shortWindow.label, 'the label never changes between idle and running');
   assert.equal(snap.longWindow?.label, 'Weekly');
   assert.equal(snap.longWindow?.resetsAt, new Date(WEEK * 1000).toISOString());
 });
 
-test('types [1,6,2]: a type-6 entry never takes the short bar from the real 5-hour window', () => {
+test('types [1,6,2]: the entry with a reset time takes the short bar, whatever the order', () => {
   for (const order of [[1, 6, 2], [6, 1, 2], [2, 6, 1]]) {
     const byType: Record<number, unknown[]> = { 1: entry(1, 30, 600, SOON), 6: entry(6, 300, 600, null), 2: entry(2, 300, 12096, WEEK) };
     const snap = mapToSnapshot([1, order.map((t) => byType[t]), false], NOW);
@@ -194,9 +197,9 @@ test('types [1,6,2]: a type-6 entry never takes the short bar from the real 5-ho
   }
 });
 
-test('types [6] only: one bar, "Current usage"', () => {
+test('types [6] only: one bar, the 5-hour window', () => {
   const snap = mapToSnapshot([1, [entry(6, 60, 600, null)], false], NOW);
-  assert.equal(snap.shortWindow.label, 'Current usage');
+  assert.equal(snap.shortWindow.label, '5-Hour Window');
   assert.equal(snap.shortWindow.utilization, 10);
   assert.equal(snap.longWindow, null);
 });
@@ -205,8 +208,9 @@ test('unknown type 9 with a reset, beside type 6 without: the one with a reset t
   const a = mapToSnapshot([1, [entry(6, 0, 600, null), entry(9, 60, 600, SOON)], false], NOW);
   const b = mapToSnapshot([1, [entry(9, 60, 600, SOON), entry(6, 0, 600, null)], false], NOW);
   assert.deepEqual(a, b);
-  assert.equal(a.shortWindow.label, 'Current usage');
+  assert.equal(a.shortWindow.label, '5-Hour Window');
   assert.equal(a.shortWindow.utilization, 10);
+  assert.equal(a.shortWindow.resetsAt, new Date(SOON * 1000).toISOString(), 'the one with a reset time');
   assert.equal(a.longWindow, null, 'a leftover without a reset is not shown');
 });
 
@@ -221,7 +225,8 @@ test('no label is ever "Window N", and every mapped snapshot passes the plausibi
   const { isPlausibleGeminiSnapshot } = await import('./gemini');
   for (const types of [[1, 2], [6, 2], [1, 6, 2], [6], [9], [9, 2], [3, 4, 5]]) {
     const snap = mapToSnapshot([1, types.map((t) => entry(t, 30, 600, t === 6 ? null : t === 2 ? WEEK : SOON)), false], NOW);
-    for (const w of [snap.shortWindow, snap.longWindow]) if (w) assert.doesNotMatch(w.label, /Window \d/, String(types));
+    for (const w of [snap.shortWindow, snap.longWindow]) if (w) assert.doesNotMatch(w.label, /Window \d|Current usage/, String(types));
+    assert.equal(snap.shortWindow.label, '5-Hour Window', String(types));
     assert.equal(isPlausibleGeminiSnapshot(snap, NOW), true, String(types));
   }
 });
@@ -283,4 +288,10 @@ test('plausible snapshot: utilizations 0–100, resets within a day back and eig
   assert.equal(isPlausibleGeminiSnapshot(snap(win('', Number.NaN)), now), false);
   assert.equal(isPlausibleGeminiSnapshot({ ...snap(win('')), provider: 'claude' }, now), false);
   assert.equal(isPlausibleGeminiSnapshot(null, now), false);
+});
+
+test('types 1 and 6 together: the one with a reset time wins, even when 6 reports more', () => {
+  const snap = mapToSnapshot([1, [entry(6, 300, 600, null), entry(1, 12, 600, SOON)], false], NOW);
+  assert.equal(snap.shortWindow.utilization, 2);
+  assert.equal(snap.shortWindow.resetsAt, new Date(SOON * 1000).toISOString());
 });
