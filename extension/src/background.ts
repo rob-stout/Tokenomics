@@ -116,6 +116,7 @@ import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
 import { askPageReadersToReadNow, describePageReads } from './page-readers';
 import { pageReadWaiters } from './page-read-waiters';
+import { describeReattach, reattachOncePerSession, reattachPageReaders, type ReattachApi, type SessionLike } from './reattach';
 import { providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
 import type { TabReadProvider } from './site-requests';
@@ -189,6 +190,29 @@ if (__SAFARI_MAIN_WORLD_SCRIPTS__) {
   );
 }
 
+// Safari only (the one build with the `scripting` permission): content
+// scripts in tabs that were open before an install, update or reload are cut
+// off, and nothing reads them until the tab reloads. Put the page readers
+// back into those tabs (reattach.ts). Chrome and Edge would need `scripting`.
+function reattachApi(): ReattachApi {
+  return {
+    tabs: browser.tabs as unknown as ReattachApi['tabs'],
+    permissions: browser.permissions,
+    scripting: browser.scripting as unknown as ReattachApi['scripting'],
+  };
+}
+
+function logReattach(trigger: string, results: Awaited<ReturnType<typeof reattachPageReaders>> | null): void {
+  if (__DIAGNOSTICS__ && results) bootLine(`reattach (${trigger}): ${describeReattach(results)}`);
+}
+
+if (__SAFARI_BUILD__) {
+  const session = (browser.storage as unknown as { session?: SessionLike }).session ?? null;
+  void reattachOncePerSession(session, () => reattachPageReaders(reattachApi()))
+    .then((results) => logReattach('start', results))
+    .catch((err) => reportCrash('re-attaching page readers', err));
+}
+
 function startAllReaders(): void {
   detach(pollClaude('install'));
   detach(pollMidjourney('install'));
@@ -201,6 +225,11 @@ function startAllReaders(): void {
 }
 
 browser.runtime.onInstalled.addListener(async () => {
+  if (__SAFARI_BUILD__) {
+    void reattachPageReaders(reattachApi())
+      .then((results) => logReattach('installed', results))
+      .catch((err) => reportCrash('re-attaching page readers', err));
+  }
   await scheduleAlarms();
   // Fires on install AND update, so a new consent version is asked for too.
   // Nothing is read until the user agrees on the consent screen.
