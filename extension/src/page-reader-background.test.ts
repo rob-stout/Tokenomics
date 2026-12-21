@@ -2,7 +2,7 @@
 import './__mocks__/browser';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { askWithRetries, makeHeal, probeFoundNoTabs, STALE_AFTER_MS, staleCheckDue } from './page-reader-background';
+import { INSTALL_PROBE_WINDOW_MS, installProbeActive, makeHeal, probeFoundNoTabs, STALE_AFTER_MS, staleCheckDue } from './page-reader-background';
 import type { PageReadSummary } from './page-readers';
 import type { ReattachApi } from './reattach';
 
@@ -18,28 +18,15 @@ function summary(found: number[], error = false): PageReadSummary {
   };
 }
 
-test('install probe: tried again while no tab is found, at most 3 times', async () => {
-  const rounds: number[] = [];
-  const waits: number[] = [];
-  const results = [summary([0, 0]), summary([0, 0], true), summary([1, 0])];
-  const last = await askWithRetries(
-    async () => results.shift() ?? summary([0, 0]),
-    (_s, attempt) => rounds.push(attempt),
-    { sleep: async (ms) => void waits.push(ms) },
-  );
-  assert.deepEqual(rounds, [1, 2, 3]);
-  assert.deepEqual(waits, [10_000, 10_000]);
-  assert.equal(last?.queries[0]?.found, 1);
-});
-
-test('install probe: stops as soon as a tab is found; gives up after the last try', async () => {
-  const rounds: number[] = [];
-  await askWithRetries(async () => summary([0, 2]), (_s, a) => rounds.push(a), { sleep: async () => undefined });
-  assert.deepEqual(rounds, [1]);
-  const none: number[] = [];
-  await askWithRetries(async () => summary([0, 0]), (_s, a) => none.push(a), { sleep: async () => undefined });
-  assert.deepEqual(none, [1, 2, 3]);
+test('install probe: keeps going on the heartbeat for 10 minutes until a tab is found', () => {
+  const now = 1_000_000;
+  assert.equal(installProbeActive(now + 60_000, now), true);
+  assert.equal(installProbeActive(now, now), false, 'window over');
+  assert.equal(installProbeActive(null, now), false, 'done: a tab was found');
+  assert.equal(installProbeActive(undefined, now), false);
+  assert.equal(installProbeActive(now + INSTALL_PROBE_WINDOW_MS + 1, now), false, 'a clock set back cannot stretch it');
   assert.equal(probeFoundNoTabs(summary([0, 0])), true);
+  assert.equal(probeFoundNoTabs(summary([0, 0], true)), true);
   assert.equal(probeFoundNoTabs(summary([0, 1])), false);
 });
 

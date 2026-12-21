@@ -22,8 +22,9 @@ import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { readSessionToken } from '../suno';
-import { claimPageReaderGuard, isCurrentCopy, mayStartPageReader, newCopyId, pageReadListener } from '../page-readers';
-import { claimSharedRead, createSunoReader, worthRetrying } from './suno-reader';
+import { mayStartPageReader, pageReadListener, type PageReaderStatus } from '../page-readers';
+import { claimPageCopy } from './page-copy';
+import { createSunoReader, worthRetrying } from './suno-reader';
 
 // Build define (build.mjs): true only in self-test builds.
 declare const __DIAGNOSTICS__: boolean;
@@ -34,41 +35,28 @@ const POLL_INTERVAL_MS = 4 * 60 * 1000;
 const MIN_GAP_MS = 60 * 1000;
 // A stale cookie 401s until Clerk mints a new one shortly after page load.
 const RETRY_DELAYS_MS = [5_000, 20_000];
-// Another copy's claim on the reads lapses after a missed poll (claimSharedRead).
-const CLAIM_HOLD_MS = POLL_INTERVAL_MS + 60_000;
-const CLAIM_ATTRIBUTE = 'data-tokenomics-suno-reader';
-
-// One live copy per page (per world). The guard holds this copy's liveness
-// check, so a copy cut off by an update doesn't block its replacement.
-const GUARD_KEY = '__tokenomics_suno_active__';
-const w = window as unknown as Record<string, unknown>;
-const alive = (): boolean => {
-  try {
-    return Boolean(browser.runtime?.id);
-  } catch {
-    return false;
-  }
-};
 
 // Top frame of suno.com only (see mayStartPageReader).
-if (mayStartPageReader(window, 'suno.com') && claimPageReaderGuard(w, GUARD_KEY, alive)) {
-  const copy = newCopyId();
+if (mayStartPageReader(window, 'suno.com')) {
+  // Newest copy wins (page-copy.ts): this copy takes the page over from any
+  // older one (cut off by an update, or a duplicate in another world), which
+  // stops its timer and goes quiet when it sees the newer claim, so billing
+  // is never fetched twice.
+  const copy = claimPageCopy(document, 'data-tokenomics-suno');
+  const status = (s: PageReaderStatus['status']) => {
+    if (!__DIAGNOSTICS__) return;
+    const message: ExtensionMessage = { kind: 'PAGE_READER_STATUS', site: 'suno', copy: copy.token, status: s };
+    void browser.runtime.sendMessage(message).catch(() => undefined);
+  };
   let stopped = false;
 
-  /**
-   * This copy reads only while it is the page's current, connected copy, and
-   * no other live copy (another world) owns the reads.
-   */
   function mayRead(): boolean {
     if (stopped) return false;
-    if (!isCurrentCopy(w, GUARD_KEY, alive)) {
+    if (!copy.isCurrent()) {
       stop();
+      status('retired');
       return false;
     }
-    const root = document.documentElement;
-    const claim = claimSharedRead(root.getAttribute(CLAIM_ATTRIBUTE), copy, Date.now(), CLAIM_HOLD_MS);
-    if (claim === null) return false;
-    root.setAttribute(CLAIM_ATTRIBUTE, claim);
     return true;
   }
 
@@ -93,10 +81,6 @@ if (mayStartPageReader(window, 'suno.com') && claimPageReaderGuard(w, GUARD_KEY,
     });
   }
 
-  // The newest copy takes the reads over: after an update the previous
-  // owner is cut off and would otherwise keep its claim for up to
-  // CLAIM_HOLD_MS; if two live copies start, the later one reads.
-  document.documentElement.setAttribute(CLAIM_ATTRIBUTE, `${copy}:${Date.now()}`);
   startWithRetries(0);
   // Refresh right after a Create (studio-api …/api/generate…).
   watchActivity(/studio-api[^/]*\/api\/generate/, () => void fetchAndSend());
@@ -118,8 +102,8 @@ if (mayStartPageReader(window, 'suno.com') && claimPageReaderGuard(w, GUARD_KEY,
 
   // Refresh in the popup: read now instead of waiting for the timer, which the
   // browser throttles in background tabs. The answer (how it went, status
-  // words only) goes back as its own PAGE_READ_DONE message; a copy that
-  // doesn't own the reads stays quiet and the owner answers.
+  // words only) goes back as its own PAGE_READ_DONE message; a retired copy
+  // stays quiet and the current one answers.
   browser.runtime.onMessage.addListener(
     pageReadListener('suno', fetchAndSend, (done) => {
       const message: ExtensionMessage = done;
@@ -127,10 +111,7 @@ if (mayStartPageReader(window, 'suno.com') && claimPageReaderGuard(w, GUARD_KEY,
     }),
   );
 
-  if (__DIAGNOSTICS__) {
-    const started: ExtensionMessage = { kind: 'PAGE_READER_STARTED', site: 'suno', copy };
-    void browser.runtime.sendMessage(started).catch(() => undefined);
-  }
+  status(copy.tookOver ? 'took over' : 'started');
 
   // Stop for good only when the page is really going away. A page put in the
   // back/forward cache (persisted) keeps its timer, which resumes on return;

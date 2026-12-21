@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { claimSharedRead, createSunoReader, worthRetrying, type BillingResponse, type SunoReaderDeps } from './suno-reader';
+import { createSunoReader, worthRetrying, type BillingResponse, type SunoReaderDeps } from './suno-reader';
 import type { SunoBilling } from '../suno';
 
 const OK: BillingResponse = { ok: true, status: 200, json: async () => ({ total_credits_left: 40, monthly_limit: 50, secret: 'x' }) };
@@ -108,15 +108,4 @@ test('suno reader: a copy that may not read (superseded, or another copy owns th
   assert.equal(await f.r.fetchAndSend(), null);
   assert.equal(f.fetches.length, 0, 'no billing request');
   assert.equal(f.sent.length, 0);
-});
-
-test('suno claim: one live copy owns the reads; a silent owner is taken over after the hold', () => {
-  const hold = 300_000;
-  const a = claimSharedRead(null, 'aaa', 1_000, hold);
-  assert.equal(a, 'aaa:1000');
-  assert.equal(claimSharedRead(a, 'bbb', 2_000, hold), null, 'another copy defers to the owner');
-  assert.equal(claimSharedRead(a, 'aaa', 240_000, hold), 'aaa:240000', 'the owner renews');
-  assert.equal(claimSharedRead('aaa:1000', 'bbb', 1_000 + hold, hold), `bbb:${1_000 + hold}`, 'a silent owner lapses');
-  assert.equal(claimSharedRead('garbage', 'bbb', 5, hold), 'bbb:5');
-  assert.equal(claimSharedRead('aaa:9000', 'bbb', 5_000, hold), 'bbb:5000', 'a claim "in the future" does not block');
 });

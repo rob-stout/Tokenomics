@@ -18,7 +18,8 @@ import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { relayConsentToMainWorld } from './consent-relay';
 import { createGeminiRelay } from './gemini-relay';
-import { claimPageReaderGuard, mayStartPageReader, newCopyId, pageReadListener } from '../page-readers';
+import { claimPageCopy } from './page-copy';
+import { mayStartPageReader, pageReadListener, type PageReaderStatus } from '../page-readers';
 
 // Build define (build.mjs): true only in self-test builds.
 declare const __DIAGNOSTICS__: boolean;
@@ -26,21 +27,25 @@ declare const __DIAGNOSTICS__: boolean;
 // Must match the TAG constant in gemini-main.ts exactly.
 const TAG = '__tokenomics_gemini_msg__';
 
-// One live relay per page (per world): the background re-attaches this
-// script to a tab that stopped answering (reattach.ts). The guard holds this
-// copy's liveness check, so a copy cut off by an update doesn't block its
-// replacement, and a live one isn't doubled.
-const GUARD_KEY = '__tokenomics_gemini_relay_active__';
-const w = window as unknown as Record<string, unknown>;
-const alive = (): boolean => {
-  try {
-    return Boolean(browser.runtime?.id);
-  } catch {
-    return false;
-  }
-};
+if (mayStartPageReader(window, 'gemini.google.com')) {
+  // Newest copy wins (page-copy.ts): this relay takes the page over from any
+  // older one (cut off by an update, or a duplicate in another world), which
+  // stops relaying and answering once it sees the newer claim.
+  const copy = claimPageCopy(document, 'data-tokenomics-gemini-relay');
+  const status = (s: PageReaderStatus['status']) => {
+    if (!__DIAGNOSTICS__) return;
+    const message: ExtensionMessage = { kind: 'PAGE_READER_STATUS', site: 'gemini', copy: copy.token, status: s };
+    void browser.runtime.sendMessage(message).catch(() => undefined);
+  };
+  let retired = false;
+  const stillCurrent = (): boolean => {
+    if (!retired && !copy.isCurrent()) {
+      retired = true;
+      status('retired');
+    }
+    return !retired;
+  };
 
-if (mayStartPageReader(window, 'gemini.google.com') && claimPageReaderGuard(w, GUARD_KEY, alive)) {
   // gemini-main.ts makes its usage request only after this says the user
   // agreed. A fresh relay also tells an older MAIN copy still in the page
   // the current consent, so a STOP the cut-off relay could not pass reaches it.
@@ -55,21 +60,23 @@ if (mayStartPageReader(window, 'gemini.google.com') && claimPageReaderGuard(w, G
       return browser.runtime.sendMessage(message);
     },
   });
-  window.addEventListener('message', (event: MessageEvent) => relay.onWindowMessage(event));
+  window.addEventListener('message', (event: MessageEvent) => {
+    if (stillCurrent()) relay.onWindowMessage(event);
+  });
 
   // Refresh in the popup: read now instead of waiting for the page's timer,
   // which the browser throttles in background tabs. The answer (how each hop
   // went, status words only) goes back as its own PAGE_READ_DONE message
-  // once the reading has reached the background.
-  browser.runtime.onMessage.addListener(
-    pageReadListener('gemini', relay.readNow, (done) => {
+  // once the reading has reached the background. A retired copy stays quiet.
+  const answer = pageReadListener(
+    'gemini',
+    async () => (stillCurrent() ? relay.readNow() : null),
+    (done) => {
       const message: ExtensionMessage = done;
       return browser.runtime.sendMessage(message);
-    }),
+    },
   );
+  browser.runtime.onMessage.addListener(answer);
 
-  if (__DIAGNOSTICS__) {
-    const started: ExtensionMessage = { kind: 'PAGE_READER_STARTED', site: 'gemini', copy: newCopyId() };
-    void browser.runtime.sendMessage(started).catch(() => undefined);
-  }
+  status(copy.tookOver ? 'took over' : 'started');
 }

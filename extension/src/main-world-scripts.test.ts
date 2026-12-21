@@ -134,6 +134,11 @@ async function bundle(entry: string): Promise<string> {
   return out.outputFiles[0].text;
 }
 
+function fakeRoot() {
+  const attrs: Record<string, string> = {};
+  return { attrs, getAttribute: (n: string) => attrs[n] ?? null, setAttribute: (n: string, v: string) => void (attrs[n] = v) };
+}
+
 /** A page window just big enough for the MAIN scripts; messages are delivered by hand. */
 function fakePage(extra: Record<string, unknown> = {}, hostname = 'gemini.google.com') {
   const listeners: ((e: unknown) => void)[] = [];
@@ -158,6 +163,8 @@ function fakePage(extra: Record<string, unknown> = {}, hostname = 'gemini.google
       return new Response('');
     },
     location: { hostname },
+    // <html>, where page copies claim the page (page-copy.ts).
+    document: { documentElement: fakeRoot() },
     ...extra,
   };
   page.window = page;
@@ -175,14 +182,21 @@ function fakePage(extra: Record<string, unknown> = {}, hostname = 'gemini.google
 const GEMINI_TAG = '__tokenomics_gemini_msg__';
 const LEO_TAG = '__tokenomics_leonardo_msg__';
 
-test('gemini-main run twice in one page only starts once', async () => {
+test('gemini-main run twice in one page: the newer copy reads, the older retires', async () => {
   const code = await bundle('src/content/gemini-main.ts');
-  const p = fakePage();
+  let fetched = 0;
+  const p = fakePage({ WIZ_global_data: { SNlM0e: 'at', FdrFJe: 'sid', cfb2h: 'bl' }, fetch: async () => (fetched += 1, new Response('')) });
+  let cleared = 0;
+  p.page.clearInterval = () => void (cleared += 1);
   runInNewContext(code, p.page);
   runInNewContext(code, p.page);
-  assert.equal(p.listeners.length, 1);
-  assert.equal(p.intervals.length, 1);
-  assert.equal(p.posted.filter((m) => m.kind === 'READY').length, 1);
+  p.send({ tag: GEMINI_TAG, kind: 'GO' });
+  await ticks();
+  assert.equal(fetched, 1, 'one request, from the newer copy');
+  assert.equal(cleared, 1, 'the older copy stopped its timer');
+  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'r' });
+  await ticks();
+  assert.deepEqual(p.posted.filter((m) => m.kind === 'READ_DONE').map((m) => m.id), ['r'], 'answered once');
 });
 
 test('leonardo-main run twice in one page wraps fetch only once', async () => {
@@ -330,42 +344,30 @@ test('gemini-main does nothing on another site (a tab that navigated before a re
   assert.equal(p.intervals.length, 0);
 });
 
-test('gemini-main takes over from a copy that predates versioning, and announces itself', async () => {
+test('gemini-main takes over from a copy that predates page claims, and stops a numbered one', async () => {
   const code = await bundle('src/content/gemini-main.ts');
   const p = fakePage(TOKENS);
-  p.page.__tokenomics_gemini_active__ = true; // a legacy copy is running
+  p.page.__tokenomics_gemini_active__ = true; // a released copy is running
   runInNewContext(code, p.page);
   assert.equal(p.listeners.length, 1, 'the new copy starts');
-  assert.ok(p.posted.some((m) => m.kind === 'MAIN_TAKEOVER' && m.version === 2));
-  assert.equal(p.page.__tokenomics_gemini_active__, 2);
+  assert.ok(p.posted.some((m) => m.kind === 'MAIN_TAKEOVER' && m.version === 3), 'a numbered (test-build) copy stops on this');
+  assert.equal(p.page.__tokenomics_gemini_active__, 3);
 });
 
-test('gemini-main: a same-or-newer copy already running keeps the new one from starting', async () => {
-  const code = await bundle('src/content/gemini-main.ts');
-  const p = fakePage(TOKENS);
-  p.page.__tokenomics_gemini_active__ = 99;
-  runInNewContext(code, p.page);
-  assert.equal(p.listeners.length, 0);
-});
-
-test('gemini-main retires when a newer copy announces itself: no more reads, no READ_DONE', async () => {
+test('gemini-main: an injected copy takes over from an old copy that still looks alive; the old one stops reading', async () => {
   const code = await bundle('src/content/gemini-main.ts');
   let fetched = 0;
   const p = fakePage({ ...TOKENS, fetch: async () => (fetched += 1, new Response('')) });
-  let cleared = 0;
-  p.page.clearInterval = () => void (cleared += 1);
-  runInNewContext(code, p.page);
+  runInNewContext(code, p.page); // the copy from page load
   p.send({ tag: GEMINI_TAG, kind: 'GO' });
   await ticks();
-  const before = fetched;
-  p.send({ tag: GEMINI_TAG, kind: 'MAIN_TAKEOVER', version: 3 });
-  assert.equal(cleared, 1, 'its timer stops');
-  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'late' });
-  p.intervals.forEach((fn) => fn());
+  const afterLoad = fetched;
+  runInNewContext(code, p.page); // injected after the tab stopped answering
+  p.send({ tag: GEMINI_TAG, kind: 'GO' });
   await ticks();
-  assert.equal(fetched, before);
-  assert.equal(p.posted.filter((m) => m.kind === 'READ_DONE').length, 0, 'the newer copy answers instead');
-  p.send({ tag: GEMINI_TAG, kind: 'MAIN_TAKEOVER', version: 1 });
+  p.intervals.forEach((fn) => fn()); // both timers fire
+  await ticks();
+  assert.equal(fetched, afterLoad + 2, 'only the new copy reads: once on GO, once on its timer');
 });
 
 test('gemini-main: two READ_NOWs at once (two live relays) share one request', async () => {

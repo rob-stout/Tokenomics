@@ -40,26 +40,10 @@ export interface SunoReaderDeps {
   fetchTimeoutMs?: number;
   relayTimeoutMs?: number;
   /**
-   * Whether this copy may read now. False when it was superseded or cut off,
-   * or another live copy in the page owns the reads (claimSharedRead): it
-   * then stays quiet, and the owner reads and answers.
+   * Whether this copy may read now. False once a newer copy holds the page
+   * (page-copy.ts): it then stays quiet, and the newer copy reads and answers.
    */
   mayRead?: () => boolean;
-}
-
-/**
- * The cross-copy claim on Suno's reads. Two live copies of suno-watch can sit
- * in one tab in different worlds (Safari), where they share the page's DOM
- * but not `window`, so the claim is a DOM attribute: `<copy>:<time>`. The
- * owner renews it on every read; another copy takes over only once the
- * owner has been silent for `holdMs` (a cut-off owner stops renewing).
- * Returns the new attribute value, or null when another copy holds it.
- */
-export function claimSharedRead(current: string | null, copy: string, now: number, holdMs: number): string | null {
-  const [owner, at] = (current ?? '').split(':');
-  const since = Number(at);
-  const held = owner !== undefined && owner !== '' && owner !== copy && Number.isFinite(since) && now >= since && now - since < holdMs;
-  return held ? null : `${copy}:${now}`;
 }
 
 /** No/expired token: worth trying again soon. */

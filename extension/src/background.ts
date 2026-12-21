@@ -115,7 +115,13 @@ import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
 import { askPageReadersToReadNow, describePageReads } from './page-readers';
-import { checkStalePageReaders, pageReaderHeal, pageReadWaiters, probeAfterInstall } from './page-reader-background';
+import {
+  checkStalePageReaders,
+  continueInstallProbe,
+  pageReaderHeal,
+  pageReadWaiters,
+  startInstallProbe,
+} from './page-reader-background';
 import { isDuplicateReading } from './duplicate-readings';
 import { providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
@@ -205,9 +211,11 @@ browser.runtime.onInstalled.addListener(async () => {
   // Safari: content scripts in tabs open before this install or update are
   // cut off. Ask those tabs to read now; one that doesn't answer gets its
   // scripts back (page-reader-background.ts). No-op on Chrome and Edge.
-  void probeAfterInstall((summary, attempt) => {
-    if (__DIAGNOSTICS__) bootLine(`install probe ${attempt}: ${describePageReads(summary)}`);
-  }).catch((err) => reportCrash('probing page readers after install', err));
+  void startInstallProbe()
+    .then((summary) => {
+      if (__DIAGNOSTICS__ && summary) bootLine(`install probe: ${describePageReads(summary)}`);
+    })
+    .catch((err) => reportCrash('probing page readers after install', err));
   await scheduleAlarms();
   // Fires on install AND update, so a new consent version is asked for too.
   // Nothing is read until the user agrees on the consent screen.
@@ -280,18 +288,29 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
     // Safari: an open Gemini/Suno tab whose reading went stale is asked to
     // read now, and repaired if its script is cut off. Consent-gated here
     // because the heartbeat itself runs without consent.
-    if (__SAFARI_BUILD__) void checkStaleWithConsent();
+    if (__SAFARI_BUILD__) void probeOrCheckStale();
   }
 });
 
-async function checkStaleWithConsent(): Promise<void> {
+/**
+ * Safari, each heartbeat: for the first 10 minutes after an install or
+ * update, look again for the open page-reader tabs (Safari's tabs.query can
+ * miss them at first); otherwise the stale check, which is consent-gated
+ * because the heartbeat itself runs without consent.
+ */
+async function probeOrCheckStale(): Promise<void> {
   try {
+    const probe = await continueInstallProbe();
+    if (probe) {
+      if (__DIAGNOSTICS__) bootLine(`install probe (heartbeat): ${describePageReads(probe)}`);
+      return;
+    }
     if (!(await hasConsent())) return;
     for (const { reads } of await checkStalePageReaders()) {
       if (__DIAGNOSTICS__) bootLine(`stale check: ${describePageReads(reads)}`);
     }
   } catch (err) {
-    reportCrash('stale page-reader check', err);
+    reportCrash('page-reader probe or stale check', err);
   }
 }
 
@@ -381,16 +400,22 @@ browser.runtime.onMessage.addListener(
     // A page reader's answer to Refresh's "read now": status words only, no
     // user data, so it is matched before the consent gate.
     if (msg.kind === 'PAGE_READ_DONE') {
-      pageReadWaiters.settle(sender.tab?.id, sender.url, msg);
+      // Safari may leave out the frame's URL; the tab's is the next best.
+      const settled = pageReadWaiters.settle(sender.tab?.id, sender.url ?? sender.tab?.url, msg);
+      if (__DIAGNOSTICS__ && settled !== 'settled') {
+        const url = sender.url ? 'url' : sender.tab?.url ? 'tab url' : 'no url';
+        bootLine(`rejected PAGE_READ_DONE from tab ${sender.tab?.id ?? '?'}: ${settled} (${url})`);
+      }
       return { kind: 'ACK' };
     }
 
-    // Self-test builds: each page-reader copy says it started, so copies per
-    // tab can be counted in the log. Nothing else is done with it.
-    if (msg.kind === 'PAGE_READER_STARTED') {
+    // Self-test builds: each page-reader copy says when it starts, takes a
+    // page over or retires (page-copy.ts), so copies per tab can be counted.
+    if (msg.kind === 'PAGE_READER_STATUS') {
       if (__DIAGNOSTICS__) {
-        const copy = /^[a-z0-9]{1,12}$/.test(msg.copy) ? msg.copy : 'invalid';
-        bootLine(`page reader copy ${msg.site === 'suno' ? 'suno' : 'gemini'} ${copy} started in tab ${sender.tab?.id ?? '?'}`);
+        const copy = /^[a-z0-9]{1,16}$/.test(msg.copy) ? msg.copy : 'invalid';
+        const status = ['started', 'took over', 'retired'].includes(msg.status) ? msg.status : 'invalid';
+        bootLine(`page reader copy ${msg.site === 'suno' ? 'suno' : 'gemini'} ${copy} in tab ${sender.tab?.id ?? '?'}: ${status}`);
       }
       return { kind: 'ACK' };
     }

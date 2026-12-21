@@ -147,6 +147,13 @@ export const MAIN_HOP_TIMEOUT_MS = 3_000;
 export const SITE_FETCH_TIMEOUT_MS = 3_000;
 export const RELAY_TIMEOUT_MS = 2_000;
 
+/**
+ * How long re-attaching a silent tab may take. So a Refresh waits at most
+ * PAGE_READ_TIMEOUT_MS + HEAL_TIMEOUT_MS + PAGE_READ_TIMEOUT_MS (15 s) for a
+ * tab that needed repairing, and PAGE_READ_TIMEOUT_MS for any other.
+ */
+export const HEAL_TIMEOUT_MS = 3_000;
+
 /** Sends one reading to the background, bounded; reports how it went. Never rejects. */
 export async function relayToBackground(
   send: () => Promise<unknown>,
@@ -218,42 +225,14 @@ export function mayStartPageReader(win: { top: unknown; location: { hostname: st
 }
 
 /**
- * One live copy of an ISOLATED page-reader script per page and world. The
- * guard holds the running copy's liveness check (is its extension context
- * still connected?), not just `true`, so a copy cut off by an update no
- * longer blocks its replacement. A legacy `true`, or a check that fails,
- * counts as dead: take over. Returns whether this copy may start.
+ * Diagnostics builds only: what a content-script copy did when it started or
+ * stopped, so copies per tab can be counted in the log (see page-copy.ts).
  */
-export function claimPageReaderGuard(w: Record<string, unknown>, key: string, alive: () => boolean): boolean {
-  if (isAlive(w[key])) return false;
-  w[key] = alive;
-  return true;
-}
-
-/** Whether this copy still holds the guard and its extension is still there. */
-export function isCurrentCopy(w: Record<string, unknown>, key: string, alive: () => boolean): boolean {
-  return w[key] === alive && isAlive(alive);
-}
-
-function isAlive(check: unknown): boolean {
-  if (typeof check !== 'function') return false;
-  try {
-    return (check as () => unknown)() === true;
-  } catch {
-    return false;
-  }
-}
-
-/** A short id for one content-script copy (diagnostics lines). */
-export function newCopyId(): string {
-  return Math.random().toString(36).slice(2, 10) || 'copy';
-}
-
-/** Diagnostics builds only: a content-script copy announces itself, so copies per tab can be counted. */
-export interface PageReaderStarted {
-  kind: 'PAGE_READER_STARTED';
+export interface PageReaderStatus {
+  kind: 'PAGE_READER_STATUS';
   site: PageReadOutcome['site'];
   copy: string;
+  status: 'started' | 'took over' | 'retired';
 }
 
 // ── Background side ─────────────────────────────────────────────────────────
@@ -266,10 +245,13 @@ export interface PageReaderTab {
   id?: number;
   incognito?: boolean;
   discarded?: boolean;
+  /** Present only for tabs the extension has access to. */
+  url?: string;
 }
 
 export interface PageReaderTabsApi {
-  query(query: { url: string }): Promise<PageReaderTab[]>;
+  /** `{ url }` for one site, `{}` for every tab (the fallback below). */
+  query(query: { url?: string }): Promise<PageReaderTab[]>;
   /** Delivery only: its reply is ignored (see the file comment). */
   sendMessage(tabId: number, message: PageReadRequest): Promise<unknown>;
 }
@@ -283,10 +265,16 @@ export interface PageReadWaiters {
   /** Resolves with the outcome, or null after `timeoutMs`. `pattern`: the site asked. */
   wait(tabId: number, id: string, timeoutMs: number, pattern: string): Promise<PageReadOutcome | null>;
   /**
-   * Settles the matching ask, only from the site that was asked (`senderUrl`,
-   * the sending frame's URL). False when nothing was waiting for it.
+   * Settles the matching ask, only from the site that was asked when the
+   * sender's URL is known (`senderUrl`: the frame's, else the tab's). Safari
+   * may leave both out; the random per-ask id and the tab id still have to
+   * match. Returns `settled` or why the answer was ignored.
    */
-  settle(tabId: number | undefined, senderUrl: string | undefined, done: { id?: unknown; outcome?: unknown }): boolean;
+  settle(
+    tabId: number | undefined,
+    senderUrl: string | undefined,
+    done: { id?: unknown; outcome?: unknown },
+  ): 'settled' | 'unknown-id' | 'wrong-site';
   /** Gives up on an ask (its send failed). */
   cancel(tabId: number, id: string): void;
 }
@@ -327,11 +315,13 @@ export function createPageReadWaiters(): PageReadWaiters {
       });
     },
     settle(tabId, senderUrl, done) {
-      if (typeof tabId !== 'number' || typeof done.id !== 'string') return false;
+      if (typeof tabId !== 'number' || typeof done.id !== 'string') return 'unknown-id';
       const key = keyOf(tabId, done.id);
       const entry = pending.get(key);
-      if (!entry || hostOfUrl(senderUrl) !== entry.host) return false;
-      return finish(key, sanitizeOutcome(done.outcome));
+      if (!entry) return 'unknown-id';
+      if (senderUrl !== undefined && hostOfUrl(senderUrl) !== entry.host) return 'wrong-site';
+      finish(key, sanitizeOutcome(done.outcome));
+      return 'settled';
     },
     cancel(tabId, id) {
       finish(keyOf(tabId, id), null);
@@ -344,6 +334,46 @@ export interface PageReaderQuery {
   pattern: PageReaderPattern;
   found: number;
   error?: string;
+  /**
+   * Set when the URL query came back empty and every tab was listed instead:
+   * how many tabs there were, and how many had a `url` (Safari leaves it out
+   * for sites without access). `found` then counts the matches among them.
+   */
+  fallback?: { total: number; withUrl: number };
+}
+
+/**
+ * The open tabs of one site. Safari's `tabs.query({ url })` has come back
+ * empty for a site with an open tab (seen live, 2026-12-21: 0, then 1, then
+ * 0 again a minute apart), so an empty answer is checked against every tab's
+ * own `url`. Never rejects.
+ */
+export async function findSiteTabs(
+  tabs: PageReaderTabsApi,
+  pattern: PageReaderPattern,
+): Promise<{ tabs: PageReaderTab[]; query: PageReaderQuery }> {
+  let byUrl: PageReaderTab[] = [];
+  let error: string | undefined;
+  try {
+    byUrl = await tabs.query({ url: pattern });
+  } catch (err) {
+    error = errorLabel(err);
+  }
+  if (byUrl.length > 0) return { tabs: byUrl, query: { pattern, found: byUrl.length } };
+  try {
+    const all = await tabs.query({});
+    const host = hostOfPattern(pattern);
+    const matching = all.filter((t) => hostOfUrl(t.url) === host);
+    const query: PageReaderQuery = {
+      pattern,
+      found: matching.length,
+      fallback: { total: all.length, withUrl: all.filter((t) => typeof t.url === 'string').length },
+    };
+    if (error !== undefined) query.error = error;
+    return { tabs: matching, query };
+  } catch (err) {
+    return { tabs: [], query: { pattern, found: 0, error: error ?? errorLabel(err) } };
+  }
 }
 
 /**
@@ -442,7 +472,9 @@ async function askTab(
   if (first.result === 'answered' || !heal) return { pattern, tabId, ...first };
   // No live script answered: its copy is missing or cut off (an extension
   // reload or update). Put it back and ask once more.
-  const healed = await heal(pattern, tabId);
+  const healed = await withTimeout('re-attach', HEAL_TIMEOUT_MS, () => heal(pattern, tabId)).catch(
+    (err: unknown): Awaited<ReturnType<PageReaderHeal>> => ({ attached: 'none', detail: errorLabel(err) }),
+  );
   const before = describeAsk(first);
   const reattach: ReattachNote = { before, attached: healed.attached, detail: healed.detail };
   if (healed.attached === 'none') return { pattern, tabId, ...first, reattach };
@@ -471,17 +503,9 @@ export async function askPageReadersToReadNow(
   { timeoutMs = PAGE_READ_TIMEOUT_MS, patterns = PAGE_READER_TAB_PATTERNS, newId = randomId, heal }: AskOptions = {},
 ): Promise<PageReadSummary> {
   const found = await Promise.all(
-    patterns.map(async (pattern) => {
-      try {
-        return { pattern, tabs: await tabs.query({ url: pattern }) };
-      } catch (err) {
-        return { pattern, tabs: [] as PageReaderTab[], error: errorLabel(err) };
-      }
-    }),
+    patterns.map(async (pattern) => ({ pattern, ...(await findSiteTabs(tabs, pattern)) })),
   );
-  const queries: PageReaderQuery[] = found.map(({ pattern, tabs: t, error }) =>
-    error === undefined ? { pattern, found: t.length } : { pattern, found: 0, error },
-  );
+  const queries: PageReaderQuery[] = found.map((f) => f.query);
   const skipped: PageReaderTabResult[] = [];
   const asking: Promise<PageReaderTabResult>[] = [];
   for (const { pattern, tabs: t } of found) {
@@ -528,8 +552,14 @@ export function describeTabResult(r: PageReaderTabResult): string {
 export function describePageReads(summary: PageReadSummary): string {
   return summary.queries
     .map((q) => {
-      const query = q.error !== undefined ? `query threw ${q.error}` : `query ${q.found} tab${q.found === 1 ? '' : 's'}`;
       const tabs = summary.tabs.filter((t) => t.pattern === q.pattern).map(describeTabResult);
+      let query = `query ${q.found} tab${q.found === 1 ? '' : 's'}`;
+      if (q.fallback) {
+        const by = q.error !== undefined ? `query threw ${q.error}` : 'url query 0';
+        query = `${by}; all tabs ${q.fallback.total}, ${q.fallback.withUrl} with url, ${q.found} on the site`;
+      } else if (q.error !== undefined) {
+        query = `query threw ${q.error}`;
+      }
       return [`${siteOf(q.pattern)}: ${query}`, ...tabs].join('; ');
     })
     .join(' | ');

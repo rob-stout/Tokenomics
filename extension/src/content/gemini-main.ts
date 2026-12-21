@@ -1,7 +1,7 @@
 import { watchActivity } from './after-activity';
 import { createConsentGate, gateSignal } from './consent-gate';
 import { readNowId } from './main-world-read';
-import { GEMINI_MAIN_VERSION, mainGuardStarts, takeoverVersion } from './main-guard';
+import { claimPageCopy } from './page-copy';
 import { TimeoutError, withTimeout } from '../timeout';
 import type { PageReadResult } from '../page-readers';
 /**
@@ -37,18 +37,31 @@ import type { PageReadResult } from '../page-readers';
 const TAG = '__tokenomics_gemini_msg__';
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15_000;
+/** Above any numbered window guard an older test build may have set. */
+const LEGACY_GUARD_VERSION = 3;
 
-// --- one running copy per page, newest wins (main-guard.ts) ---
+// --- one running copy per page, newest wins (page-copy.ts) ---
 // Top frame of gemini.google.com only: a re-attach injects by tab id, and the
 // tab can have navigated elsewhere in between.
-const GUARD_KEY = '__tokenomics_gemini_active__';
-const w = window as unknown as Record<string, unknown>;
 const onGemini = window.top === window && location.hostname === 'gemini.google.com';
-if (onGemini && mainGuardStarts(w[GUARD_KEY], GEMINI_MAIN_VERSION)) {
-  const takingOver = w[GUARD_KEY] !== undefined;
-  w[GUARD_KEY] = GEMINI_MAIN_VERSION;
-  // Set when a newer copy takes over: this one goes quiet for good.
+if (onGemini) {
+  const copy = claimPageCopy(document, 'data-tokenomics-gemini-main');
+  // Copies from before page-copy.ts: a window guard. `true` (released builds)
+  // can't be stopped and only duplicates readings, which the background
+  // stores once; a numbered one (test builds) stops on MAIN_TAKEOVER.
+  // Setting it keeps such an older copy, injected later, from starting.
+  (window as unknown as Record<string, unknown>).__tokenomics_gemini_active__ = LEGACY_GUARD_VERSION;
+  window.postMessage({ tag: TAG, kind: 'MAIN_TAKEOVER', version: LEGACY_GUARD_VERSION }, '*');
+  // Set once a newer copy has claimed the page: this one goes quiet for good.
   let retired = false;
+  /** False (and this copy stopped) once a newer copy holds the page. */
+  const stillCurrent = (): boolean => {
+    if (!retired && !copy.isCurrent()) {
+      retired = true;
+      window.clearInterval(timerId);
+    }
+    return !retired;
+  };
 
   // ── batchexecute helpers ────────────────────────────────────────────────────
   // Duplicated from src/gemini.ts — DO NOT import from there; this is a
@@ -174,7 +187,7 @@ if (onGemini && mainGuardStarts(w[GUARD_KEY], GEMINI_MAIN_VERSION)) {
   function fetchAndPost(): Promise<PageReadResult> {
     // Checked before sharing, so a gated call can't hand its answer to a read
     // that GO has just allowed.
-    if (retired || !gate.allowed) return Promise.resolve('gated');
+    if (!stillCurrent() || !gate.allowed) return Promise.resolve('gated');
     inFlight ??= readOnce().finally(() => {
       inFlight = null;
     });
@@ -188,7 +201,7 @@ if (onGemini && mainGuardStarts(w[GUARD_KEY], GEMINI_MAIN_VERSION)) {
    * request is bounded, so a hung one can't hold the shared read for ever.
    */
   async function readOnce(): Promise<PageReadResult> {
-    if (retired || !gate.allowed) return 'gated';
+    if (!stillCurrent() || !gate.allowed) return 'gated';
     try {
       const wiz = (window as unknown as Record<string, unknown>).WIZ_global_data as
         | Record<string, string>
@@ -260,13 +273,9 @@ if (onGemini && mainGuardStarts(w[GUARD_KEY], GEMINI_MAIN_VERSION)) {
   // ── consent gate ───────────────────────────────────────────────────────────
   const gate = createConsentGate();
   window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== window || retired) return;
-    const newer = takeoverVersion(event.data, TAG);
-    if (newer !== null && newer > GEMINI_MAIN_VERSION) {
-      retired = true;
-      window.clearInterval(timerId);
-      return;
-    }
+    if (event.source !== window) return;
+    // Only our tag's messages count, so the page's own traffic costs nothing.
+    if ((event.data as { tag?: unknown } | null)?.tag !== TAG || !stillCurrent()) return;
     const signal = gateSignal(event.data, TAG);
     if ((signal === 'GO' || signal === 'STOP') && gate.apply(signal)) startWhenReady(0);
     // Refresh in the popup (main-world-read.ts). fetchAndPost checks the gate
@@ -276,8 +285,6 @@ if (onGemini && mainGuardStarts(w[GUARD_KEY], GEMINI_MAIN_VERSION)) {
       void fetchAndPost().then((read) => window.postMessage({ tag: TAG, kind: 'READ_DONE', id: readId, read }, '*'));
     }
   });
-  // An older copy still running stops when it sees this (if it listens).
-  if (takingOver) window.postMessage({ tag: TAG, kind: 'MAIN_TAKEOVER', version: GEMINI_MAIN_VERSION }, '*');
   window.postMessage({ tag: TAG, kind: 'READY' }, '*');
 
   // Refresh right after you send a prompt (StreamGenerate).
