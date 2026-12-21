@@ -14,6 +14,12 @@ import {
   setTraceSink,
   startTrace,
   TRACE_REFRESH_MS,
+  isGateResult,
+  lastSeen,
+  touchTrace,
+  traceOutcomeKind,
+  traceRecords,
+  traceShape,
   type ReadTrace,
   type TraceStepName,
 } from './read-trace-core';
@@ -34,9 +40,11 @@ function trace(overrides: Partial<ReadTrace> = {}): ReadTrace {
     trigger: 'alarm',
     at: 1_700_000_040_000,
     ms: 300,
+    outcome: 'ok',
     ok: true,
     steps: [{ step: 'consent', result: 'ok' }, { step: 'usage', result: 'ok', ms: 120 }],
     ...overrides,
+    ...(overrides.ok === false && !overrides.outcome ? { outcome: 'failed' as const } : {}),
   };
 }
 
@@ -58,6 +66,7 @@ test('recorder: steps in order, ends once, hands the trace to the sink', () => {
       trigger: 'alarm',
       at: 1_700_000_040_000, // the end time (…060_090) rounded down to the minute
       ms: 100,
+      outcome: 'failed',
       ok: false,
       steps: [
         { step: 'consent', result: 'ok' },
@@ -224,16 +233,17 @@ test('formatter: one compact line naming the first failure', () => {
   });
   assert.equal(
     formatTraceLine(failed),
-    'trace claude (alarm): 1 consent ok · 2 access ok · 3 tab ok (2) · 4 usage http-403 (88 ms) ← first failure · 5 parse skipped · 6 store skipped (412 ms)',
+    'trace claude (alarm, failed): 1 consent ok · 2 access ok · 3 tab ok (2) · 4 usage http-403 (88 ms) ← first failure · 5 parse skipped · 6 store skipped (412 ms)',
   );
   assert.equal(firstFailureIndex(failed), 3);
 });
 
 test('formatter: an ok trace marks nothing, even with a tolerated failure', () => {
   const ok = trace({ provider: 'perplexity', steps: [{ step: 'quota', result: 'http-403' }, { step: 'sync', result: 'ok', detail: 'scheduled' }] });
-  assert.equal(formatTraceLine(ok), 'trace perplexity (alarm): 1 quota http-403 · 2 sync ok (scheduled) (300 ms)');
+  ok.steps[0] = { step: 'quota', result: 'http-403', tolerated: true };
+  assert.equal(formatTraceLine(ok), 'trace perplexity (alarm, ok): 1 quota http-403 (tolerated) · 2 sync ok (scheduled) (300 ms)');
   assert.equal(firstFailureIndex(ok), null);
-  assert.equal(formatTraceLine(trace({ steps: [], truncated: true })), 'trace claude (alarm): … (300 ms)');
+  assert.equal(formatTraceLine(trace({ steps: [], truncated: true })), 'trace claude (alarm, ok): … (300 ms)');
 });
 
 // ── Keeping the last traces ────────────────────────────────
@@ -277,6 +287,7 @@ test('bound: stays under the byte cap, dropping old failures first, then the old
     trace({ provider, at, ok, steps: Array.from({ length: MAX_TRACE_STEPS }, () => ({ step: 'request' as const, result: 'http-503' as const, ms: 12_345 })) });
   const stored = {
     last: { claude: big('claude', 3, true), grok: big('grok', 1, true), udio: big('udio', 2, true) },
+    attempt: {},
     failed: { claude: big('claude', 0, false), udio: big('udio', 5, false) },
   };
   const size = JSON.stringify(stored).length;
@@ -287,9 +298,83 @@ test('bound: stays under the byte cap, dropping old failures first, then the old
   assert.ok(JSON.stringify(tight).length <= Math.floor(size / 3));
   assert.equal(tight.last.grok, undefined, 'then the oldest last trace');
   // Every subject at the step cap still fits the default bound with room to spare.
-  const all = { last: {} as Record<string, ReadTrace>, failed: {} as Record<string, ReadTrace> };
+  const all = { last: {} as Record<string, ReadTrace>, attempt: {} as Record<string, ReadTrace>, failed: {} as Record<string, ReadTrace> };
   for (const p of ['claude', 'chatgpt', 'midjourney', 'grok', 'perplexity', 'udio', 'leonardo', 'elevenlabs', 'geminiConsumer', 'suno', 'mac-sync'] as const) {
     all.last[p] = big(p, 1, true);
   }
   assert.ok(JSON.stringify(boundTraces(all)).length <= MAX_TRACE_BYTES);
+});
+
+// ── Gates, tolerated failures, outcomes ────────────────────
+
+test('outcomes: a gate is not attempted, a tolerated failure is not a failure, a real one fails', () => {
+  const gate = startTrace('claude', 'alarm');
+  gate.step('consent', 'ok').step('tab', 'no-tab');
+  assert.equal(gate.end()?.outcome, 'not-attempted');
+  const tolerated = startTrace('perplexity', 'alarm');
+  tolerated.step('quota', 'http-403', undefined, 90, true).step('store', 'ok');
+  const t = tolerated.end();
+  assert.equal(t?.outcome, 'ok');
+  assert.equal(t && firstFailureIndex(t), null);
+  const real = startTrace('claude', 'alarm');
+  real.step('quota', 'http-403', undefined, undefined, true).step('usage', 'http-500').step('credentials', 'no-credentials');
+  const r = real.end();
+  assert.equal(r?.outcome, 'failed');
+  assert.equal(r && firstFailureIndex(r), 1, 'the tolerated step is never the first failure');
+  for (const result of ['no-consent', 'backoff', 'no-tab', 'tab-not-ready', 'no-access', 'no-credentials']) assert.equal(isGateResult(result), true, result);
+  for (const result of ['http-429', 'signed-out', 'key-store-error', 'timeout', 'ok', 'skipped']) assert.equal(isGateResult(result), false, result);
+  assert.equal(traceOutcomeKind({ outcome: 'not-attempted' }), 'not-attempted');
+  // `tolerated` survives storage only on a failure kind.
+  assert.deepEqual(sanitizeStep({ step: 'usage', result: 'ok', tolerated: true }), { step: 'usage', result: 'ok' });
+  assert.deepEqual(sanitizeStep({ step: 'quota', result: 'http-403', tolerated: 'yes' }), { step: 'quota', result: 'http-403' });
+});
+
+const gateTrace = (at: number, result: 'backoff' | 'no-tab') =>
+  trace({ at, outcome: 'not-attempted', ok: false, steps: [{ step: 'consent', result: 'ok' }, { step: result === 'backoff' ? 'backoff' : 'tab', result }] });
+
+test('scenario A: a 429 and then backoff skips — the 429 stays the last attempt and the failure', () => {
+  const t429 = trace({ at: 0, outcome: 'failed', ok: false, steps: [{ step: 'usage', result: 'http-429' }] });
+  let stored = mergeTrace(emptyTraces(), t429);
+  assert.ok(stored);
+  for (const at of [5, 10, 15].map((m) => m * 60_000)) {
+    stored = mergeTrace(stored, gateTrace(at, 'backoff')) ?? stored;
+  }
+  assert.equal(stored.last.claude?.outcome, 'not-attempted');
+  assert.equal(stored.attempt.claude, t429, 'the last real read is still known');
+  assert.equal(stored.failed.claude, undefined, 'kept once, as the attempt');
+  const records = traceRecords(stored).claude;
+  assert.equal(records?.failed, t429);
+  assert.equal(records?.attempt, t429);
+});
+
+test('scenario B: a 403 and then the tab closes — "no tab" never replaces the 403', () => {
+  const t403 = trace({ at: 0, outcome: 'failed', ok: false, steps: [{ step: 'usage', result: 'http-403' }] });
+  let stored = mergeTrace(emptyTraces(), t403);
+  assert.ok(stored);
+  stored = mergeTrace(stored, gateTrace(5 * 60_000, 'no-tab')) ?? stored;
+  stored = mergeTrace(stored, gateTrace(60 * 60_000, 'no-tab')) ?? stored;
+  assert.equal(traceRecords(stored).claude?.failed, t403);
+  // A later success moves the 403 into `failed`; a gate after that keeps both.
+  const ok = trace({ at: 70 * 60_000 });
+  stored = mergeTrace(stored, ok) ?? stored;
+  assert.equal(stored.failed.claude, t403);
+  assert.equal(stored.attempt.claude, undefined);
+  stored = mergeTrace(stored, gateTrace(75 * 60_000, 'no-tab')) ?? stored;
+  const records = traceRecords(stored).claude;
+  assert.equal(records?.attempt, ok, 'the last real read worked');
+  assert.equal(records?.failed, t403, 'and the earlier failure is still there');
+});
+
+test('repeats: only the seen time moves; Mac sync triggers alternate without defeating that', () => {
+  const first = trace({ provider: 'mac-sync', trigger: 'reading', at: 0 });
+  const stored = mergeTrace(emptyTraces(), first);
+  assert.ok(stored);
+  const repeat = trace({ provider: 'mac-sync', trigger: 'alarm', at: 4 * 60_000 });
+  assert.equal(mergeTrace(stored, repeat), null, 'reading/alarm alternation is the same shape for mac-sync');
+  const touched = touchTrace(stored, repeat);
+  assert.equal(touched?.last['mac-sync']?.seen, 4 * 60_000);
+  assert.equal(touched && lastSeen(touched.last['mac-sync'] as ReadTrace), 4 * 60_000);
+  assert.equal(touched && touchTrace(touched, repeat), null, 'nothing new');
+  // Providers keep the trigger in the shape.
+  assert.notEqual(traceShape(trace({ trigger: 'alarm' })), traceShape(trace({ trigger: 'refresh' })));
 });

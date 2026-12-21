@@ -38,14 +38,15 @@ test('gemini: a read-now that landed is an ok trace built from the tab’s outco
   assert.deepEqual(line(gemini), ['tabs ok (1)', 'ask ok', 'page-consent ok', 'main-world ok', 'read ok', 'relay ok']);
 });
 
-test('gemini: no tab open is not a failure — `tabs skipped (0)`, trace ok', () => {
+test('gemini: no tab open is not a failure — `tabs no-tab`, not attempted (the cookie readers’ rule)', () => {
   const [gemini] = traced({ asked: 0, answered: 0, queries: [{ pattern: GEMINI, found: 0 }], tabs: [] });
-  assert.equal(gemini?.ok, true);
-  assert.deepEqual(line(gemini), ['tabs skipped (0)']);
+  assert.equal(gemini?.outcome, 'not-attempted');
+  assert.deepEqual(line(gemini), ['tabs no-tab']);
+  assert.equal(firstFailure(gemini), undefined);
   // Also when Safari's URL query came back empty and the all-tabs fallback found none.
   const [fallback] = traced({ asked: 0, answered: 0, queries: [{ pattern: GEMINI, found: 0, fallback: { total: 4, withUrl: 2 } }], tabs: [] });
-  assert.deepEqual(line(fallback), ['tabs skipped (0)']);
-  assert.equal(fallback?.ok, true);
+  assert.deepEqual(line(fallback), ['tabs no-tab']);
+  assert.equal(fallback?.outcome, 'not-attempted');
 });
 
 test('gemini: a lookup that threw with no fallback is a failure; a fallback that found the tab is not', () => {
@@ -99,8 +100,8 @@ test('privacy: a private tab leaves no trace of itself — no count, no step, no
   };
   const summary = await askPageReadersToReadNow(tabs, createPageReadWaiters(), { timeoutMs: 10, patterns: [SUNO] });
   const [suno] = traced(summary);
-  assert.equal(suno?.ok, true);
-  assert.deepEqual(line(suno), ['tabs skipped (0)']);
+  assert.equal(suno?.outcome, 'not-attempted');
+  assert.deepEqual(line(suno), ['tabs no-tab']);
   assert.ok(!JSON.stringify(suno).includes('incognito'));
   assert.equal(sanitizeStep({ step: 'tab', result: 'skipped', detail: 'incognito' })?.detail, undefined, 'not an allowed label any more');
 });
@@ -170,4 +171,26 @@ test('read words map to the trace vocabulary; anything unknown is `error`', () =
   assert.equal(readWordResult('parse-empty'), 'bad-shape');
   assert.equal(readWordResult('invalid'), 'error');
   assert.equal(readWordResult('person@example.com'), 'error');
+});
+
+test('gemini: a read-now that timed out after its reading was stored worked; the late answer is only noted', () => {
+  clearHeldReadings();
+  holdForReadNow('gemini', 7, [
+    { step: 'consent', result: 'ok' },
+    { step: 'store', result: 'ok' },
+    { step: 'sync', result: 'ok', detail: 'scheduled' },
+  ]);
+  const [gemini] = traced({
+    asked: 1,
+    answered: 0,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [{ pattern: GEMINI, tabId: 7, result: 'timeout' }],
+  });
+  assert.equal(gemini?.outcome, 'ok');
+  assert.deepEqual(line(gemini), ['tabs ok (1)', 'ask timeout', 'store ok', 'sync ok (scheduled)']);
+  assert.equal(gemini?.steps[1]?.tolerated, true);
+  // Without a stored reading the same timeout is a failure.
+  const [plain] = traced({ asked: 1, answered: 0, queries: [{ pattern: GEMINI, found: 1 }], tabs: [{ pattern: GEMINI, tabId: 7, result: 'timeout' }] });
+  assert.equal(plain?.outcome, 'failed');
+  assert.equal(firstFailure(plain), 'ask');
 });

@@ -129,7 +129,7 @@ import { clearSiteTabState, noteSiteTabState, siteAccessFor, type SiteAccess } f
 import type { TabReadProvider } from './site-requests';
 import type { ReadOutcome } from './read-outcome';
 import { formatTraceLine, startTrace, type TraceRecorder, type TraceTrigger } from './read-trace-core';
-import { traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
+import { OPTIONAL_ENDPOINTS, traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
 import { installTraceStore, onTraceStorageChange, resetTraceStore } from './read-trace-store';
 import { holdForReadNow, tracePageReads } from './page-read-trace';
 import { lastTabTrace } from './tab-fetch';
@@ -812,7 +812,7 @@ async function tracedAccess(provider: TabReadProvider, t: TraceRecorder): Promis
     const result = access.ok ? 'ok' : access.state === 'no-tab' ? 'no-tab' : 'tab-not-ready';
     t.step('tab', result, lastTabTrace(provider)?.tabs);
   }
-  return access.ok ? { ok: true, siteFetch: tracedFetch(t, access.siteFetch) } : access;
+  return access.ok ? { ok: true, siteFetch: tracedFetch(t, access.siteFetch, { optional: OPTIONAL_ENDPOINTS[provider] }) } : access;
 }
 
 /**
@@ -822,9 +822,10 @@ async function tracedAccess(provider: TabReadProvider, t: TraceRecorder): Promis
  */
 async function endTrace(t: TraceRecorder, provider: ProviderId): Promise<void> {
   try {
-    // Only when the site was actually tried: a skipped read (no consent, backoff) proves nothing.
-    const failed = t.firstFailure();
-    if (__SAFARI_BUILD__ && failed && failed.step !== 'consent' && failed.step !== 'backoff') {
+    // Only for a real failure, or no usable tab (which a missing grant can
+    // cause). Not for a skipped read (consent, backoff) or a tolerated 403.
+    const noTab = t.steps().some((s) => s.step === 'tab' && (s.result === 'no-tab' || s.result === 'tab-not-ready'));
+    if (__SAFARI_BUILD__ && (t.hasFailure() || noTab)) {
       const missing = await missingOrigins(provider, browser.permissions);
       t.step('access', missing.length > 0 ? 'no-access' : 'ok', missing.length > 0 ? missing.length : undefined);
     }
@@ -840,6 +841,15 @@ async function withTrace<T>(provider: ProviderId, why: TraceTrigger, read: (t: T
   const t = startTrace(provider, why);
   try {
     return await read(t);
+  } catch (err) {
+    // Thrown where the reader didn't record why (before its own try, or
+    // after its steps all said ok): the trace must not end as a success.
+    if (!t.hasFailure()) {
+      if (t.last()?.step === 'parse') t.step('store', 'store-failed');
+      else t.step('read', 'error');
+    }
+    t.outcome(false);
+    throw err;
   } finally {
     await endTrace(t, provider);
   }
@@ -1356,10 +1366,18 @@ async function readChatGPT(t: TraceRecorder): Promise<ReadOutcome> {
     return 'fresh';
   }
 
-  // No exact reading: a failed request already says why; answers that
-  // couldn't be read say it here. Either way the read didn't get its numbers.
-  t.step('parse', t.hasFailure() ? 'skipped' : 'bad-shape');
-  t.outcome(false);
+  // No exact reading. Three cases:
+  // - a request the exact path needs failed (session error, network): a
+  //   failed read, even though the estimate below still runs;
+  // - an allowance endpoint answered 2xx but couldn't be read: bad shape,
+  //   failed;
+  // - the allowance endpoints were refused (tolerated, e.g. a plan without
+  //   them): the estimate is this user's normal reading, so the read worked.
+  const steps = t.steps();
+  const unreadable = steps.some((s) => (s.step === 'codex-usage' || s.step === 'chat-limits') && s.result === 'ok');
+  const exactFailed = t.hasFailure() || unreadable;
+  t.step('parse', unreadable ? 'bad-shape' : 'skipped');
+  t.outcome(!exactFailed);
   // Fallback: local-counter estimate (token/endpoint unavailable).
   const [events, plan] = await Promise.all([getChatGPTEvents(), getChatGPTPlanEffective()]);
   if (events.length === 0 && plan === 'unknown') {

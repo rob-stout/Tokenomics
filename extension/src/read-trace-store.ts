@@ -10,7 +10,7 @@
  */
 
 import { hasConsent, setProviderData } from './storage';
-import { boundTraces, mergeTrace, setTraceSink, type ReadTrace, type StoredTraces } from './read-trace-core';
+import { boundTraces, mergeTrace, setTraceSink, touchTrace, type ReadTrace, type StoredTraces } from './read-trace-core';
 import { loadStoredTraces, READ_TRACES_KEY } from './read-trace';
 
 /** After the last trace of a batch; shorter than any read. */
@@ -20,6 +20,16 @@ let pending: ReadTrace[] = [];
 let cache: StoredTraces | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 let flushing: Promise<void> = Promise.resolve();
+/** When the traces were last written (this background start), and whether a repeat's time is waiting. */
+let lastWriteAt = 0;
+let seenPending = false;
+
+/**
+ * A repeat of the stored trace only moves its `seen` time; that alone is
+ * written at most this often, so the report's age stays close without a
+ * write per poll.
+ */
+export const SEEN_WRITE_MS = 5 * 60_000;
 
 async function writeBatch(batch: readonly ReadTrace[]): Promise<void> {
   // Nothing is kept before the user agrees (or after they delete their data),
@@ -35,10 +45,19 @@ async function writeBatch(batch: readonly ReadTrace[]): Promise<void> {
     if (next) {
       stored = next;
       changed = true;
+      continue;
+    }
+    const touched = touchTrace(stored, trace);
+    if (touched) {
+      stored = touched;
+      seenPending = true;
     }
   }
   cache = stored;
-  if (!changed) return;
+  const now = Date.now();
+  if (!changed && !(seenPending && now - lastWriteAt >= SEEN_WRITE_MS)) return;
+  lastWriteAt = now;
+  seenPending = false;
   const bounded = boundTraces(stored);
   cache = bounded;
   // Consent-gated: no trace is written before the user agrees, or after they delete their data.
@@ -78,6 +97,7 @@ export function resetTraceStore(): void {
   timer = null;
   pending = [];
   cache = null;
+  seenPending = false;
 }
 
 /** Storage changed: if the traces key was removed (or everything was cleared), drop the cache. */

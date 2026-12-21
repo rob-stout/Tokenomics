@@ -119,7 +119,8 @@ test('chrome claude: a rate-limit backoff ends the read at the backoff gate', as
   const { trace, outcome } = await traceOf(claudeSite(() => json(USAGE)), () => bg.pollClaude('alarm'));
   assert.equal(outcome, 'backoff');
   assert.deepEqual(steps(trace), ['consent ok', 'backoff backoff']);
-  assert.equal(firstFailure(trace), 'backoff');
+  assert.equal(trace.outcome, 'not-attempted', 'a gate, not a failure');
+  assert.equal(firstFailure(trace), undefined);
 });
 
 // ── ElevenLabs with a pasted API key ───────────────────────
@@ -170,4 +171,49 @@ test('api key elevenlabs: a key that no longer decrypts is `key-store-error`, an
   assert.equal(requests, 0);
   assert.deepEqual(steps(trace), ['consent ok', 'backoff ok', 'key key-store-error', 'credentials no-credentials']);
   assert.equal(firstFailure(trace), 'key');
+});
+
+// ── Throws the reader didn't record ────────────────────────
+
+test('chrome claude: a throw before the reader’s own try still ends the trace as failed', async () => {
+  resetMockBrowser();
+  const get = mockLocal.get;
+  mockLocal.get = async (keys) => {
+    if ([keys].flat().includes('claudeBackoff')) throw new Error('storage broke');
+    return get(keys);
+  };
+  try {
+    const { trace, outcome } = await traceOf(claudeSite(() => json(USAGE)), () => bg.pollClaude('alarm'));
+    assert.ok(outcome instanceof Error);
+    assert.equal(trace.outcome, 'failed');
+    assert.deepEqual(steps(trace), ['consent ok', 'read error']);
+    assert.equal(firstFailure(trace), 'read');
+  } finally {
+    mockLocal.get = get;
+  }
+});
+
+// ── ChatGPT: the estimate is a normal reading for some plans ───────
+
+const TOKEN_SESSION = { accessToken: 'fake-access-token-0000' };
+
+test('chatgpt: allowance endpoints refused (tolerated) → the estimate is the reading, and the read worked', async () => {
+  resetMockBrowser();
+  const { trace, outcome } = await traceOf(
+    (url) => (url.endsWith('/api/auth/session') ? json(TOKEN_SESSION) : json({}, 403)),
+    () => bg.recomputeChatGPTSnapshot('alarm'),
+  );
+  assert.equal(outcome, 'estimate');
+  assert.equal(trace.outcome, 'ok');
+  assert.equal(firstFailure(trace), undefined);
+  assert.ok(steps(trace).includes('parse skipped'));
+  assert.ok(trace.steps.some((s) => s.step === 'codex-usage' && s.tolerated));
+});
+
+test('chatgpt: the session endpoint failing is a real failure even though the estimate still runs', async () => {
+  resetMockBrowser();
+  const { trace, outcome } = await traceOf(() => json({}, 502), () => bg.recomputeChatGPTSnapshot('alarm'));
+  assert.equal(outcome, 'estimate');
+  assert.equal(trace.outcome, 'failed');
+  assert.equal(firstFailure(trace), 'session');
 });

@@ -3,7 +3,7 @@ import { mockLocal, resetMockBrowser } from './__mocks__/browser';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { startTrace } from './read-trace-core';
-import { flushTraces, installTraceStore, onTraceStorageChange, resetTraceStore } from './read-trace-store';
+import { flushTraces, installTraceStore, onTraceStorageChange, resetTraceStore, SEEN_WRITE_MS } from './read-trace-store';
 import { getLastFailedTraces, getLastTraces, READ_TRACES_KEY } from './read-trace';
 
 installTraceStore();
@@ -94,4 +94,29 @@ test('store: deleting the data (storage cleared) is not undone by the in-memory 
   await flushTraces();
   const last = await getLastTraces();
   assert.deepEqual(Object.keys(last), ['grok'], 'the deleted claude trace did not come back');
+});
+
+test('store: a repeat only moves its seen time, written at most every few minutes', async () => {
+  resetMockBrowser();
+  resetTraceStore();
+  const writes = countWrites();
+  const realNow = Date.now;
+  let clock = 1_700_000_000_000;
+  Date.now = () => clock;
+  try {
+    read('claude', true, 1_700_000_000_000);
+    await flushTraces();
+    read('claude', true, 1_700_000_120_000);
+    await flushTraces();
+    assert.equal(writes.count, 1, 'two minutes later: not written');
+    assert.equal((await getLastTraces()).claude?.seen, undefined);
+    clock += SEEN_WRITE_MS;
+    read('claude', true, 1_700_000_360_000);
+    await flushTraces();
+    assert.equal(writes.count, 2, 'past the interval: the seen time goes out');
+    assert.equal((await getLastTraces()).claude?.seen, Math.floor(1_700_000_360_000 / 60_000) * 60_000);
+  } finally {
+    Date.now = realNow;
+    writes.restore();
+  }
 });

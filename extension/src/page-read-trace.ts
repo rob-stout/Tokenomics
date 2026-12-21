@@ -11,7 +11,7 @@
  */
 
 import type { PageReaderPattern, PageReaderQuery, PageReaderTabResult, PageReadOutcome, PageReadSummary } from './page-readers';
-import { isFailure, startTrace, type TraceRecorder, type TraceResult, type TraceStep, type TraceTrigger } from './read-trace-core';
+import { startTrace, stepFails, type TraceRecorder, type TraceResult, type TraceStep, type TraceTrigger } from './read-trace-core';
 
 type Site = PageReadOutcome['site'];
 
@@ -102,8 +102,8 @@ function traceOutcome(t: TraceRecorder, o: PageReadOutcome, folded: readonly Tra
   const read = readWordResult(o.read);
   t.step('read', read);
   t.step('relay', relayResult(o.relay));
-  for (const s of folded) t.step(s.step, s.result, s.detail, s.ms);
-  return read === 'ok' && o.relay === 'ok' && !folded.some((s) => isFailure(s.result));
+  for (const s of folded) t.step(s.step, s.result, s.detail, s.ms, s.tolerated);
+  return read === 'ok' && o.relay === 'ok' && !folded.some(stepFails);
 }
 
 /** Steps for one tab; true when its reading reached the background and was kept. */
@@ -123,13 +123,14 @@ function traceTab(t: TraceRecorder, site: Site, r: PageReaderTabResult): boolean
     }
     t.step('reattach', 'ok', attached === 'some' ? 'partial' : undefined);
   }
-  if (r.result === 'timeout') {
-    t.step('ask', 'timeout');
-    return false;
-  }
-  if (r.result === 'send-failed') {
-    t.step('ask', 'no-answer');
-    return false;
+  if (r.result === 'timeout' || r.result === 'send-failed') {
+    // Its reading may still have arrived (stored while we waited, the answer
+    // itself late or lost): then the read worked, and the missing answer is
+    // only noted.
+    const late = folded.length > 0;
+    t.step('ask', r.result === 'timeout' ? 'timeout' : 'no-answer', undefined, undefined, late);
+    for (const s of folded) t.step(s.step, s.result, s.detail, s.ms, s.tolerated);
+    return late && !folded.some(stepFails);
   }
   t.step('ask', 'ok');
   return traceOutcome(t, r.outcome, folded);
@@ -137,9 +138,10 @@ function traceTab(t: TraceRecorder, site: Site, r: PageReaderTabResult): boolean
 
 /**
  * The tab lookup. Tabs found (directly, or by the all-tabs fallback after an
- * empty or failed URL query) is `ok (<count>)`. None open is `skipped (0)`:
- * nothing to read is not a failed read, so people who don't use the site
- * never see one. A lookup that failed with no fallback is `error`.
+ * empty or failed URL query) is `ok (<count>)`. None open is `no-tab`, a
+ * gate: the read was not attempted, the same rule as the cookie readers'
+ * Safari tab, so it is never a failure and never replaces one. A lookup
+ * that failed with no fallback is `error`.
  */
 function traceQuery(t: TraceRecorder, q: PageReaderQuery): 'tabs' | 'none' | 'failed' {
   if (q.found > 0) {
@@ -150,15 +152,15 @@ function traceQuery(t: TraceRecorder, q: PageReaderQuery): 'tabs' | 'none' | 'fa
     t.step('tabs', 'error');
     return 'failed';
   }
-  t.step('tabs', 'skipped', 0);
+  t.step('tabs', 'no-tab');
   return 'none';
 }
 
 /**
  * One trace per page-reader site asked in `summary`: the tab lookup, then
  * each tab's hops, then (when its reading arrived during the ask) the
- * reading's store and sync. The read worked when any tab's reading was kept,
- * or when there was no tab to read.
+ * reading's store and sync. The read worked when any tab's reading was
+ * kept; with no tab to ask it was not attempted.
  */
 export function tracePageReads(summary: PageReadSummary, trigger: TraceTrigger, startedAt: number, now: () => number = Date.now): void {
   for (const query of summary.queries) {
@@ -171,8 +173,8 @@ export function tracePageReads(summary: PageReadSummary, trigger: TraceTrigger, 
       if (traceTab(t, site.site, tab)) delivered = true;
     }
     const asked = summary.tabs.some((r) => r.pattern === query.pattern && r.result !== 'skipped');
-    // No tab to ask (none open, or only private ones) is not a failed read; a failed lookup is.
-    t.outcome(delivered || (!asked && lookup !== 'failed'));
+    // No tab to ask (none open, or only discarded ones) is not a failed read; a failed lookup is.
+    t.outcome(delivered ? 'ok' : !asked && lookup !== 'failed' ? 'not-attempted' : 'failed');
     t.end();
   }
 }

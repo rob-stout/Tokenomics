@@ -87,13 +87,14 @@ test('safari claude: a good read through the open tab', async () => {
   assert.equal(trace.steps[2]?.detail, 2, 'how many tabs of the site were open');
 });
 
-test('safari claude: no tab open is the first failure; the site is granted', async () => {
+test('safari claude: no tab open is a gate: not attempted, no first failure; the site is granted', async () => {
   resetMockBrowser();
   resetSafari([], claudeSite());
   const { trace, outcome } = await traceOf(() => bg.pollClaude('alarm'));
   assert.equal(outcome, 'no-tab');
   assert.deepEqual(steps(trace), ['consent ok', 'backoff ok', 'tab no-tab', 'access ok']);
-  assert.equal(firstFailure(trace), 'tab');
+  assert.equal(trace.outcome, 'not-attempted');
+  assert.equal(firstFailure(trace), undefined);
 });
 
 test('safari claude: a tab Safari won’t script until it reloads, with the site not granted', async () => {
@@ -105,7 +106,7 @@ test('safari claude: a tab Safari won’t script until it reloads, with the site
     assert.equal(outcome, 'needs-reload');
     assert.deepEqual(steps(trace), ['consent ok', 'backoff ok', 'tab tab-not-ready', 'access no-access']);
     assert.equal(trace.steps[3]?.detail, 1, 'how many of the site’s hosts are missing, never which');
-    assert.equal(firstFailure(trace), 'tab');
+    assert.equal(trace.outcome, 'not-attempted');
   } finally {
     g.browser.permissions.contains = realContains;
   }
