@@ -273,3 +273,44 @@ test('gemini-main READ_NOW after GO reads once, posts the usage, then READ_DONE 
   assert.equal(fromPage.shortWindow.utilization, 5);
   assert.equal(fromPage.longWindow.utilization, 5);
 });
+
+/** Runs gemini-main in a fake page, opens the gate, sends READ_NOW and returns READ_DONE's `read`. */
+async function geminiReadNow(
+  extra: Record<string, unknown>,
+  { go = true }: { go?: boolean } = {},
+): Promise<{ read: unknown; posted: Record<string, unknown>[] }> {
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage(extra);
+  runInNewContext(code, p.page);
+  if (go) p.send({ tag: GEMINI_TAG, kind: 'GO' });
+  await ticks();
+  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'r' });
+  await ticks();
+  const done = p.posted.find((m) => m.kind === 'READ_DONE' && m.id === 'r');
+  return { read: done?.read, posted: p.posted };
+}
+
+const TOKENS = { WIZ_global_data: { SNlM0e: 'at', FdrFJe: 'sid', cfb2h: 'bl' } };
+
+test('gemini-main READ_DONE says why a read did or did not happen (status words only)', async () => {
+  assert.equal((await geminiReadNow(TOKENS, { go: false })).read, 'gated');
+  assert.equal((await geminiReadNow({})).read, 'no-tokens');
+  assert.equal(
+    (await geminiReadNow({ ...TOKENS, fetch: async () => new Response('', { status: 400 }) })).read,
+    'http-400',
+  );
+  assert.equal(
+    (await geminiReadNow({ ...TOKENS, fetch: async () => Promise.reject(new TypeError('Load failed')) })).read,
+    'network-error',
+  );
+  // 200 with no jSf9Qc entry (the default fake response, or another rpc's).
+  assert.equal((await geminiReadNow(TOKENS)).read, 'no-rpc-entry');
+  const other = `)]}'\n\n${JSON.stringify([['wrb.fr', 'other', '[]', null]])}\n`;
+  assert.equal((await geminiReadNow({ ...TOKENS, fetch: async () => new Response(other) })).read, 'no-rpc-entry');
+  const broken = `)]}'\n\n${JSON.stringify([['wrb.fr', 'jSf9Qc', 'not json', null]])}\n`;
+  const r = await geminiReadNow({ ...TOKENS, fetch: async () => new Response(broken) });
+  assert.equal(r.read, 'parse-empty');
+  assert.equal(r.posted.filter((m) => m.kind === 'GEMINI_USAGE').length, 0, 'nothing posted without a payload');
+  const good = `)]}'\n\n${JSON.stringify([['wrb.fr', 'jSf9Qc', JSON.stringify([1, [], false]), null]])}\n`;
+  assert.equal((await geminiReadNow({ ...TOKENS, fetch: async () => new Response(good) })).read, 'ok');
+});

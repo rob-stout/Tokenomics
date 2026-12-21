@@ -22,7 +22,13 @@ import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { pickBilling, readSessionToken } from '../suno';
-import { isPageReadRequest, type PageReadDone } from '../page-readers';
+import {
+  isPageReadRequest,
+  relayToBackground,
+  type PageReadDone,
+  type PageReadResult,
+  type RelayReport,
+} from '../page-readers';
 
 const BILLING_URL = 'https://studio-api.prod.suno.com/api/billing/info/';
 // Under 5 min so the Mac app's per-provider freshness window stays satisfied.
@@ -32,6 +38,18 @@ const MIN_GAP_MS = 60 * 1000;
 const RETRY_DELAYS_MS = [5_000, 20_000];
 
 const GUARD_KEY = '__tokenomics_suno_active__';
+
+/** How one read ended (status words only), for "read now" to report back. */
+interface SunoRead extends RelayReport {
+  consent: boolean;
+  read: PageReadResult;
+}
+
+/** No/expired token: worth trying again soon. */
+function worthRetrying(read: PageReadResult): boolean {
+  return read === 'no-token' || read === 'http-401' || read === 'http-403';
+}
+
 const w = window as unknown as Record<string, unknown>;
 if (!w[GUARD_KEY]) {
   w[GUARD_KEY] = true;
@@ -39,46 +57,50 @@ if (!w[GUARD_KEY]) {
   let lastRunAt = 0;
   // Shared by overlapping callers, so a Refresh that lands mid-read waits for
   // that read instead of answering before it has reached the background.
-  let running: Promise<boolean> | null = null;
+  let running: Promise<SunoRead> | null = null;
 
-  function fetchAndSend(): Promise<boolean> {
+  function fetchAndSend(): Promise<SunoRead> {
     running ??= readAndSend().finally(() => {
       running = null;
     });
     return running;
   }
 
-  /** Returns false when worth retrying soon (no/expired token). */
-  async function readAndSend(): Promise<boolean> {
+  /** Never rejects: every ending is a status (see worthRetrying). */
+  async function readAndSend(): Promise<SunoRead> {
+    const skipped = { relay: 'skipped' } as const;
     try {
-      if (!(await hasConsent())) return true;
+      if (!(await hasConsent())) return { consent: false, read: 'no-consent', ...skipped };
       // Signed out (or Clerk hasn't set the cookie yet): stay silent.
       const token = readSessionToken(document.cookie);
-      if (!token) return false;
+      if (!token) return { consent: true, read: 'no-token', ...skipped };
 
       lastRunAt = Date.now();
-      const res = await fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` } });
-      if (res.status === 401 || res.status === 403) return false;
-      if (!res.ok) return true;
+      let res: Response;
+      try {
+        res = await fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` } });
+      } catch {
+        return { consent: true, read: 'network-error', ...skipped };
+      }
+      if (!res.ok) return { consent: true, read: `http-${res.status}`, ...skipped };
 
       const message: ExtensionMessage = {
         kind: 'SUNO_BILLING',
         billing: pickBilling(await res.json()),
       };
-      await browser.runtime.sendMessage(message).catch(() => {
-        // SW asleep — the next tick retries.
-      });
-      return true;
+      // A failure (background asleep) waits for the next tick.
+      const relay = await relayToBackground(() => browser.runtime.sendMessage(message));
+      return { consent: true, read: 'ok', ...relay };
     } catch {
       // Silent observer: never surface errors to the page.
-      return true;
+      return { consent: true, read: 'script-error', ...skipped };
     }
   }
 
   function startWithRetries(attempt: number): void {
-    void fetchAndSend().then((ok) => {
+    void fetchAndSend().then(({ read }) => {
       const delay = RETRY_DELAYS_MS[attempt];
-      if (!ok && delay !== undefined) window.setTimeout(() => startWithRetries(attempt + 1), delay);
+      if (worthRetrying(read) && delay !== undefined) window.setTimeout(() => startWithRetries(attempt + 1), delay);
     });
   }
 
@@ -97,10 +119,10 @@ if (!w[GUARD_KEY]) {
 
   // Refresh in the popup: read now instead of waiting for the timer, which the
   // browser throttles in background tabs. fetchAndSend checks consent, and
-  // answers once the reading has reached the background.
+  // answers once the reading has reached the background, with how it went.
   browser.runtime.onMessage.addListener((message: unknown) => {
     if (!isPageReadRequest(message)) return undefined;
-    return fetchAndSend().then((): PageReadDone => ({ kind: 'PAGE_READ_DONE' }));
+    return fetchAndSend().then((r): PageReadDone => ({ kind: 'PAGE_READ_DONE', outcome: { site: 'suno', ...r } }));
   });
 
   // Stop for good only when the page is really going away. A page put in the

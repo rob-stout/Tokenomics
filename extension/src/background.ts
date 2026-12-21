@@ -1,6 +1,6 @@
 // Must stay the first import: in --diagnostics builds it reports this start
 // before any other module runs (see diagnostics/boot.ts).
-import { reportCrash } from './diagnostics/boot';
+import { bootLine, reportCrash } from './diagnostics/boot';
 import browser from 'webextension-polyfill';
 import {
   AuthError as ChatGPTAuthError,
@@ -28,6 +28,7 @@ const LEONARDO_DAILY_TOKENS = 150;
 import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import { collectDiagnostics } from './diagnostics/checks';
+import { describeError } from './diagnostics/report';
 import { maybeRunAutoSelfTest, scheduleAutoSelfTest, SELF_TEST_ALARM } from './diagnostics/auto-run';
 import { registerSelfTestReader } from './diagnostics/read-checks';
 import type { ProviderUsageSnapshot } from './snapshot';
@@ -113,7 +114,7 @@ import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
-import { askPageReadersToReadNow } from './page-readers';
+import { askPageReadersToReadNow, describePageReads } from './page-readers';
 import { providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
 import type { TabReadProvider } from './site-requests';
@@ -354,15 +355,26 @@ browser.runtime.onMessage.addListener(
       return { kind: 'ACK' };
     }
 
+    // Self-test builds: say a page reader's reading arrived (never its values).
+    const received = (outcome: string) =>
+      bootLine(`received ${msg.kind} from tab ${sender.tab?.id ?? '?'}; ${outcome}`);
+
     // Before consent, drop anything that carries user data (tokens, usage).
     // CHATGPT_SET_PLAN is a plain user preference from the options page.
     if (msg.kind !== 'CHATGPT_SET_PLAN' && !(await hasConsent())) {
+      if (__DIAGNOSTICS__ && (msg.kind === 'GEMINI_USAGE' || msg.kind === 'SUNO_BILLING')) received('dropped: no consent');
       return { kind: 'ACK' };
     }
 
     if (msg.kind === 'GEMINI_USAGE') {
       // Snapshot was parsed in the content script and relayed here.
-      await setGeminiConsumerSnapshot(msg.snapshot);
+      try {
+        await setGeminiConsumerSnapshot(msg.snapshot);
+      } catch (err) {
+        if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
+        throw err;
+      }
+      if (__DIAGNOSTICS__) received('stored');
       scheduleBridgeSend('snapshot');
       await updateBadge();
       console.log('[tokenomics] gemini consumer snapshot received', msg.snapshot);
@@ -391,6 +403,7 @@ browser.runtime.onMessage.addListener(
       // Billing numbers were fetched inside the suno.com page (no token reaches
       // us). The API sends no reset date, so learn it from the refill.
       if (!hasSunoBillingNumbers(msg.billing)) {
+        if (__DIAGNOSTICS__) received('dropped: no credit numbers');
         console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
         return { kind: 'ACK' };
       }
@@ -402,7 +415,13 @@ browser.runtime.onMessage.addListener(
         await setRenewal('suno', renewal);
         snapshot = applyRenewal(poll, renewal, now);
       }
-      await setSunoSnapshot(snapshot);
+      try {
+        await setSunoSnapshot(snapshot);
+      } catch (err) {
+        if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
+        throw err;
+      }
+      if (__DIAGNOSTICS__) received('stored');
       scheduleBridgeSend('snapshot');
       await updateBadge();
       console.log('[tokenomics] suno snapshot received', snapshot);
@@ -481,6 +500,7 @@ browser.runtime.onMessage.addListener(
       // closed or sleeping tab isn't a failed read.
       const pageReads = askPageReadersToReadNow(browser.tabs).then((r) => {
         if (r.asked > 0) console.log(`[tokenomics] page readers: ${r.answered} of ${r.asked} tab(s) answered`);
+        if (__DIAGNOSTICS__) bootLine(`refresh page reads: ${describePageReads(r)}`);
       });
       const [claudeBackoff, mjBackoff, elBackoff, grokBackoff, pxBackoff, leoBackoff, udioBackoff] =
         await Promise.all([

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { readDoneId, readNowId, readThroughMainWorld, type MessageWindow } from './main-world-read';
+import { readDoneId, readDoneResult, readNowId, readThroughMainWorld, type MessageWindow } from './main-world-read';
 
 const TAG = '__tag__';
 
@@ -27,12 +27,16 @@ function fakeWindow(main: (data: Record<string, unknown>, post: (d: unknown) => 
 }
 
 const answersDone = (data: Record<string, unknown>, post: (d: unknown) => void) => {
-  if (data.kind === 'READ_NOW') post({ tag: TAG, kind: 'READ_DONE', id: data.id });
+  if (data.kind === 'READ_NOW') post({ tag: TAG, kind: 'READ_DONE', id: data.id, read: 'http-500' });
 };
 
 test('read now (ISOLATED): without consent the MAIN script is never asked', async () => {
   const f = fakeWindow(answersDone);
-  assert.equal(await readThroughMainWorld(f.win, TAG, async () => false, 1_000), false);
+  assert.deepEqual(await readThroughMainWorld(f.win, TAG, async () => false, 1_000), {
+    consent: false,
+    mainWorld: 'not-asked',
+    read: 'none',
+  });
   assert.equal(f.posted.length, 0, 'no READ_NOW before the user agreed');
   assert.equal(f.listeners.size, 0);
 });
@@ -40,13 +44,17 @@ test('read now (ISOLATED): without consent the MAIN script is never asked', asyn
 test('read now (ISOLATED): a consent check that throws counts as no consent', async () => {
   const f = fakeWindow(answersDone);
   const failing = () => Promise.reject(new Error('storage unavailable'));
-  assert.equal(await readThroughMainWorld(f.win, TAG, failing, 1_000), false);
+  assert.equal((await readThroughMainWorld(f.win, TAG, failing, 1_000)).consent, false);
   assert.equal(f.posted.length, 0);
 });
 
 test('read now (ISOLATED): with consent it asks MAIN and resolves on its READ_DONE', async () => {
   const f = fakeWindow(answersDone);
-  assert.equal(await readThroughMainWorld(f.win, TAG, async () => true, 1_000), true);
+  assert.deepEqual(await readThroughMainWorld(f.win, TAG, async () => true, 1_000), {
+    consent: true,
+    mainWorld: 'answered',
+    read: 'http-500',
+  });
   assert.equal(f.posted.length, 1);
   assert.equal(f.posted[0]?.kind, 'READ_NOW');
   assert.equal(typeof f.posted[0]?.id, 'string');
@@ -56,7 +64,11 @@ test('read now (ISOLATED): with consent it asks MAIN and resolves on its READ_DO
 test('read now (ISOLATED): no MAIN script → false after the timeout, listener removed', async () => {
   const f = fakeWindow();
   const started = Date.now();
-  assert.equal(await readThroughMainWorld(f.win, TAG, async () => true, 30), false);
+  assert.deepEqual(await readThroughMainWorld(f.win, TAG, async () => true, 30), {
+    consent: true,
+    mainWorld: 'timeout',
+    read: 'none',
+  });
   assert.ok(Date.now() - started < 1_000);
   assert.equal(f.listeners.size, 0);
 });
@@ -71,7 +83,7 @@ test('read now (ISOLATED): a READ_DONE with another id, tag or source does not e
   const waiting = readThroughMainWorld(f.win, TAG, async () => true, 50);
   await new Promise((resolve) => setTimeout(resolve, 5));
   f.deliver({ tag: TAG, kind: 'READ_DONE', id: f.posted[0]?.id }, stranger);
-  assert.equal(await waiting, false);
+  assert.equal((await waiting).mainWorld, 'timeout');
 });
 
 test('read now: message parsing only accepts our tag, kind and a string id', () => {
@@ -82,4 +94,7 @@ test('read now: message parsing only accepts our tag, kind and a string id', () 
   assert.equal(readDoneId({ tag: TAG, kind: 'READ_DONE', id: 'a' }, TAG), 'a');
   assert.equal(readDoneId({ tag: TAG, kind: 'READ_NOW', id: 'a' }, TAG), null);
   assert.equal(readDoneId(null, TAG), null);
+  assert.equal(readDoneResult({ read: 'no-tokens' }), 'no-tokens');
+  assert.equal(readDoneResult({ read: 42 }), 'none', 'an older MAIN script sends no status');
+  assert.equal(readDoneResult(null), 'none');
 });

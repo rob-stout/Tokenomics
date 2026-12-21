@@ -1,6 +1,7 @@
 import { watchActivity } from './after-activity';
 import { createConsentGate, gateSignal } from './consent-gate';
 import { readNowId } from './main-world-read';
+import type { PageReadResult } from '../page-readers';
 /**
  * MAIN-world content script for Gemini consumer usage.
  *
@@ -26,7 +27,8 @@ import { readNowId } from './main-world-read';
  *   4. Post { tag, kind: 'GEMINI_USAGE', snapshot } via window.postMessage('*').
  *   5. Re-poll every 5 min while the tab is alive; clear on pagehide.
  *   6. On READ_NOW from the relay (the popup's Refresh), read once more
- *      (still gated) and post READ_DONE with the same id.
+ *      (still gated) and post READ_DONE with the same id and how the read
+ *      ended (a status word only — no body, token or account data).
  */
 
 // --- constants shared with gemini-watch.ts (must match exactly) ---
@@ -43,8 +45,12 @@ if (!w[GUARD_KEY]) {
   // Duplicated from src/gemini.ts — DO NOT import from there; this is a
   // MAIN-world IIFE with no module system available at runtime.
 
-  /** Strip the batchexecute envelope; return the decoded inner payload for rpcid. */
-  function extractRpc(text: string, rpcid: string): unknown | null {
+  /**
+   * Strip the batchexecute envelope; return the decoded inner payload for
+   * rpcid. `undefined` when the response has no entry for rpcid at all, null
+   * when it has one whose payload doesn't decode.
+   */
+  function extractRpc(text: string, rpcid: string): unknown | null | undefined {
     for (const line of text.split('\n')) {
       if (!line.startsWith('[["wrb.fr"')) continue;
       let outer: unknown;
@@ -69,7 +75,7 @@ if (!w[GUARD_KEY]) {
         }
       }
     }
-    return null;
+    return undefined;
   }
 
   /** Safely coerce an unknown value to a finite number; returns 0 otherwise. */
@@ -153,8 +159,13 @@ if (!w[GUARD_KEY]) {
 
   // ── RPC replay ──────────────────────────────────────────────────────────────
 
-  async function fetchAndPost(): Promise<void> {
-    if (!gate.allowed) return;
+  /**
+   * Reads once and posts the usage. Returns how it ended as a status word
+   * (see PageReadResult in page-readers.ts), which READ_DONE carries back for
+   * the self-test build's log. Never throws and never logs to the page.
+   */
+  async function fetchAndPost(): Promise<PageReadResult> {
+    if (!gate.allowed) return 'gated';
     try {
       const wiz = (window as unknown as Record<string, unknown>).WIZ_global_data as
         | Record<string, string>
@@ -162,7 +173,7 @@ if (!w[GUARD_KEY]) {
 
       // If session tokens are absent the user is likely logged out — skip
       // silently rather than firing a 400 at the batchexecute endpoint.
-      if (!wiz.SNlM0e && !wiz.FdrFJe) return;
+      if (!wiz.SNlM0e && !wiz.FdrFJe) return 'no-tokens';
 
       const params = new URLSearchParams({
         rpcids: 'jSf9Qc',
@@ -178,25 +189,33 @@ if (!w[GUARD_KEY]) {
       body.set('f.req', JSON.stringify([[['jSf9Qc', '[]', null, 'generic']]]));
       if (wiz.SNlM0e) body.set('at', wiz.SNlM0e);
 
-      const res = await fetch(
-        '/_/BardChatUi/data/batchexecute?' + params.toString(),
-        {
-          method: 'POST',
-          credentials: 'include',
-          headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-          body: body.toString(),
-        },
-      );
-
-      if (!res.ok) return;
-      const text = await res.text();
+      let res: Response;
+      let text: string;
+      try {
+        res = await fetch(
+          '/_/BardChatUi/data/batchexecute?' + params.toString(),
+          {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+            body: body.toString(),
+          },
+        );
+        if (!res.ok) return `http-${res.status}`;
+        text = await res.text();
+      } catch {
+        return 'network-error';
+      }
       const inner = extractRpc(text, 'jSf9Qc');
-      if (!inner) return;
+      if (inner === undefined) return 'no-rpc-entry';
+      if (!inner) return 'parse-empty';
 
       const snapshot = mapToSnapshot(inner, Date.now());
       window.postMessage({ tag: TAG, kind: 'GEMINI_USAGE', snapshot }, '*');
+      return 'ok';
     } catch {
-      // Never surface fetch errors to the page — we are a silent observer.
+      // Never surface errors to the page — we are a silent observer.
+      return 'script-error';
     }
   }
 
@@ -225,7 +244,7 @@ if (!w[GUARD_KEY]) {
     // itself; DONE is posted either way so the relay isn't left waiting.
     const readId = readNowId(event.data, TAG);
     if (readId !== null) {
-      void fetchAndPost().then(() => window.postMessage({ tag: TAG, kind: 'READ_DONE', id: readId }, '*'));
+      void fetchAndPost().then((read) => window.postMessage({ tag: TAG, kind: 'READ_DONE', id: readId, read }, '*'));
     }
   });
   window.postMessage({ tag: TAG, kind: 'READY' }, '*');

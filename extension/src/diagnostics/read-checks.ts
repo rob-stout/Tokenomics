@@ -13,6 +13,7 @@ import { isTabReadProvider } from '../site-requests';
 import { hostOf, missingOrigins } from '../site-access';
 import { lastTabTrace, type TabTrace } from '../tab-fetch';
 import { getGeminiConsumerSnapshot, getSunoSnapshot } from '../storage';
+import { askPageReadersToReadNow, describePageReads, type PageReaderPattern } from '../page-readers';
 import type { ProviderId } from '../types';
 import { describeError, type CheckResult } from './report';
 
@@ -39,8 +40,11 @@ export const READ_PROVIDERS: readonly ProviderId[] = [
   'suno',
 ];
 
-/** Read from their own page by a content script: nothing to start from here. */
-const PAGE_READERS: Partial<Record<ProviderId, { pattern: string; snapshot: () => Promise<{ capturedAt: number } | null> }>> = {
+/**
+ * Read from their own page by a content script: the self-test asks the open
+ * tab to read now, the same route as the popup's Refresh, and reports each hop.
+ */
+const PAGE_READERS: Partial<Record<ProviderId, { pattern: PageReaderPattern; snapshot: () => Promise<{ capturedAt: number } | null> }>> = {
   geminiConsumer: { pattern: 'https://gemini.google.com/*', snapshot: getGeminiConsumerSnapshot },
   suno: { pattern: 'https://suno.com/*', snapshot: getSunoSnapshot },
 };
@@ -95,18 +99,24 @@ function age(ms: number): string {
   return minutes < 1 ? 'under a minute ago' : `${minutes} min ago`;
 }
 
+/**
+ * Longer than Refresh's limit: the self-test wants the tab's own answer
+ * (including a relay that has to wake the background), not just "timeout".
+ */
+export const SELF_TEST_PAGE_READ_TIMEOUT_MS = 15_000;
+
 async function pageReaderResult(provider: ProviderId, started: number): Promise<CheckResult> {
   const page = PAGE_READERS[provider];
   const name = `read.${provider}`;
   if (!page) return { name, status: 'skip', detail: 'no reader', ms: 0 };
-  const [tabs, snapshot] = await Promise.all([browser.tabs.query({ url: page.pattern }), page.snapshot()]);
+  const reads = await askPageReadersToReadNow(browser.tabs, SELF_TEST_PAGE_READ_TIMEOUT_MS, [page.pattern]);
+  // Read after the page read, so its age shows whether that read landed.
+  const snapshot = await page.snapshot();
   const reading = snapshot ? `last reading ${age(Date.now() - snapshot.capturedAt)}` : 'no reading yet';
-  // Private windows aren't counted: they are never read from.
-  const counted = tabs.filter((t) => !t.incognito).length;
   return {
     name,
     status: 'ok',
-    detail: `read in its own page; tabs ${counted}; ${reading}`,
+    detail: `read in its own page; ${describePageReads(reads)}; ${reading}`,
     ms: Math.round(performance.now() - started),
   };
 }
