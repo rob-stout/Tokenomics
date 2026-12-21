@@ -8,7 +8,7 @@ import type { ProviderUsageSnapshot } from './snapshot';
 import type { SunoBilling } from './suno';
 import type { KeyStoreFailure } from './secrets';
 import type { CheckResult } from './diagnostics/report';
-import type { PageReadDone } from './page-readers';
+import type { PageReadDone, PageReaderStarted } from './page-readers';
 
 export type ExtensionMessage =
   | { kind: 'REFRESH_REQUESTED' }
@@ -40,6 +40,8 @@ export type ExtensionMessage =
   | { kind: 'SUNO_BILLING'; billing: SunoBilling }
   /** A page reader's answer to PAGE_READ_NOW (status words only; see page-readers.ts). */
   | PageReadDone
+  /** `--diagnostics` builds only: a page-reader content-script copy started (for counting copies). */
+  | PageReaderStarted
   /** Self-test page (`--diagnostics` builds only): run the checks in the background. */
   | { kind: 'DIAGNOSTICS_RUN'; phase: 'main' | 'keystore'; runId: string };
 

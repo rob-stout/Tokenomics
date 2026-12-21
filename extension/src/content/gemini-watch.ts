@@ -18,21 +18,32 @@ import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { relayConsentToMainWorld } from './consent-relay';
 import { createGeminiRelay } from './gemini-relay';
-import { isTopFrame, pageReadListener } from '../page-readers';
+import { claimPageReaderGuard, mayStartPageReader, newCopyId, pageReadListener } from '../page-readers';
+
+// Build define (build.mjs): true only in self-test builds.
+declare const __DIAGNOSTICS__: boolean;
 
 // Must match the TAG constant in gemini-main.ts exactly.
 const TAG = '__tokenomics_gemini_msg__';
 
-// One live relay per page: the background re-attaches this script to tabs
-// that were open before an install or update (reattach.ts), and a page the
-// browser already injected must not get a second copy relaying everything
-// twice. An orphaned copy from before an update has its own (dead) world.
+// One live relay per page (per world): the background re-attaches this
+// script to a tab that stopped answering (reattach.ts). The guard holds this
+// copy's liveness check, so a copy cut off by an update doesn't block its
+// replacement, and a live one isn't doubled.
 const GUARD_KEY = '__tokenomics_gemini_relay_active__';
 const w = window as unknown as Record<string, unknown>;
-if (!w[GUARD_KEY] && isTopFrame(window)) {
-  w[GUARD_KEY] = true;
+const alive = (): boolean => {
+  try {
+    return Boolean(browser.runtime?.id);
+  } catch {
+    return false;
+  }
+};
 
-  // gemini-main.ts makes its usage request only after this says the user agreed.
+if (mayStartPageReader(window, 'gemini.google.com') && claimPageReaderGuard(w, GUARD_KEY, alive)) {
+  // gemini-main.ts makes its usage request only after this says the user
+  // agreed. A fresh relay also tells an older MAIN copy still in the page
+  // the current consent, so a STOP the cut-off relay could not pass reaches it.
   relayConsentToMainWorld(TAG);
 
   const relay = createGeminiRelay({
@@ -56,4 +67,9 @@ if (!w[GUARD_KEY] && isTopFrame(window)) {
       return browser.runtime.sendMessage(message);
     }),
   );
+
+  if (__DIAGNOSTICS__) {
+    const started: ExtensionMessage = { kind: 'PAGE_READER_STARTED', site: 'gemini', copy: newCopyId() };
+    void browser.runtime.sendMessage(started).catch(() => undefined);
+  }
 }

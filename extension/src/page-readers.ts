@@ -168,17 +168,22 @@ export async function relayToBackground(
  * reacts to PAGE_READ_NOW only and never replies through the listener (it
  * returns undefined for every message, so it can't claim or race a reply it
  * doesn't own). The answer goes out as its own PAGE_READ_DONE message, and a
- * read that throws still answers, naming the error.
+ * read that throws still answers, naming the error. A read that returns
+ * null leaves the answer to another copy.
  */
 export function pageReadListener(
   site: PageReadOutcome['site'],
-  read: () => Promise<Omit<PageReadOutcome, 'site'>>,
+  read: () => Promise<Omit<PageReadOutcome, 'site'> | null>,
   send: (done: PageReadDone) => Promise<unknown>,
 ): (message: unknown) => undefined {
   const answer = async (id: string): Promise<void> => {
     let outcome: PageReadOutcome;
     try {
-      outcome = { ...(await read()), site };
+      const result = await read();
+      // null: another copy of this script in the page is doing this read and
+      // answers for it (see suno-watch.ts), so this copy stays quiet.
+      if (result === null) return;
+      outcome = { ...result, site };
     } catch (err) {
       outcome = { site, consent: null, read: 'script-error', relay: 'skipped', error: errorLabel(err) };
     }
@@ -201,6 +206,54 @@ export function pageReadListener(
  */
 export function isTopFrame(win: { top: unknown }): boolean {
   return win.top === win;
+}
+
+/**
+ * Whether a page reader may start here: the top frame of its own site. A
+ * re-attach injects into a tab by id, and the tab can navigate between the
+ * query and the injection.
+ */
+export function mayStartPageReader(win: { top: unknown; location: { hostname: string } }, host: string): boolean {
+  return isTopFrame(win) && win.location.hostname === host;
+}
+
+/**
+ * One live copy of an ISOLATED page-reader script per page and world. The
+ * guard holds the running copy's liveness check (is its extension context
+ * still connected?), not just `true`, so a copy cut off by an update no
+ * longer blocks its replacement. A legacy `true`, or a check that fails,
+ * counts as dead: take over. Returns whether this copy may start.
+ */
+export function claimPageReaderGuard(w: Record<string, unknown>, key: string, alive: () => boolean): boolean {
+  if (isAlive(w[key])) return false;
+  w[key] = alive;
+  return true;
+}
+
+/** Whether this copy still holds the guard and its extension is still there. */
+export function isCurrentCopy(w: Record<string, unknown>, key: string, alive: () => boolean): boolean {
+  return w[key] === alive && isAlive(alive);
+}
+
+function isAlive(check: unknown): boolean {
+  if (typeof check !== 'function') return false;
+  try {
+    return (check as () => unknown)() === true;
+  } catch {
+    return false;
+  }
+}
+
+/** A short id for one content-script copy (diagnostics lines). */
+export function newCopyId(): string {
+  return Math.random().toString(36).slice(2, 10) || 'copy';
+}
+
+/** Diagnostics builds only: a content-script copy announces itself, so copies per tab can be counted. */
+export interface PageReaderStarted {
+  kind: 'PAGE_READER_STARTED';
+  site: PageReadOutcome['site'];
+  copy: string;
 }
 
 // ── Background side ─────────────────────────────────────────────────────────
@@ -227,16 +280,35 @@ export interface PageReaderTabsApi {
  * another tab, or a late one for an ask that already timed out, is ignored.
  */
 export interface PageReadWaiters {
-  /** Resolves with the outcome, or null after `timeoutMs`. */
-  wait(tabId: number, id: string, timeoutMs: number): Promise<PageReadOutcome | null>;
-  /** Settles the matching ask. False when nothing was waiting for it. */
-  settle(tabId: number | undefined, done: { id?: unknown; outcome?: unknown }): boolean;
+  /** Resolves with the outcome, or null after `timeoutMs`. `pattern`: the site asked. */
+  wait(tabId: number, id: string, timeoutMs: number, pattern: string): Promise<PageReadOutcome | null>;
+  /**
+   * Settles the matching ask, only from the site that was asked (`senderUrl`,
+   * the sending frame's URL). False when nothing was waiting for it.
+   */
+  settle(tabId: number | undefined, senderUrl: string | undefined, done: { id?: unknown; outcome?: unknown }): boolean;
   /** Gives up on an ask (its send failed). */
   cancel(tabId: number, id: string): void;
 }
 
+function hostOfPattern(pattern: string): string {
+  return pattern.replace(/^https:\/\//, '').replace(/\/.*$/, '');
+}
+
+function hostOfUrl(url: string | undefined): string | null {
+  try {
+    const u = new URL(url ?? '');
+    return u.protocol === 'https:' ? u.hostname : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createPageReadWaiters(): PageReadWaiters {
-  const pending = new Map<string, { resolve: (o: PageReadOutcome | null) => void; timer: ReturnType<typeof setTimeout> }>();
+  const pending = new Map<
+    string,
+    { resolve: (o: PageReadOutcome | null) => void; timer: ReturnType<typeof setTimeout>; host: string }
+  >();
   const keyOf = (tabId: number, id: string) => `${tabId}:${id}`;
   const finish = (key: string, outcome: PageReadOutcome | null): boolean => {
     const entry = pending.get(key);
@@ -247,16 +319,19 @@ export function createPageReadWaiters(): PageReadWaiters {
     return true;
   };
   return {
-    wait(tabId, id, timeoutMs) {
+    wait(tabId, id, timeoutMs, pattern) {
       const key = keyOf(tabId, id);
       return new Promise((resolve) => {
         const timer = setTimeout(() => finish(key, null), timeoutMs);
-        pending.set(key, { resolve, timer });
+        pending.set(key, { resolve, timer, host: hostOfPattern(pattern) });
       });
     },
-    settle(tabId, done) {
+    settle(tabId, senderUrl, done) {
       if (typeof tabId !== 'number' || typeof done.id !== 'string') return false;
-      return finish(keyOf(tabId, done.id), sanitizeOutcome(done.outcome));
+      const key = keyOf(tabId, done.id);
+      const entry = pending.get(key);
+      if (!entry || hostOfUrl(senderUrl) !== entry.host) return false;
+      return finish(key, sanitizeOutcome(done.outcome));
     },
     cancel(tabId, id) {
       finish(keyOf(tabId, id), null);
@@ -271,11 +346,44 @@ export interface PageReaderQuery {
   error?: string;
 }
 
+/**
+ * A tab that didn't answer had its scripts injected again (`heal`): how the
+ * first ask ended, and whether the injection worked. The result is then the
+ * second ask's (or the first's, if injecting failed).
+ */
+export interface ReattachNote {
+  before: string;
+  /** Which of the site's scripts went in. */
+  attached: 'all' | 'some' | 'none';
+  /** What was injected, or why nothing was (`no access`). */
+  detail: string;
+}
+
+type AskResult =
+  | { result: 'answered'; outcome: PageReadOutcome }
+  | { result: 'timeout' }
+  | { result: 'send-failed'; error: string };
+
 export type PageReaderTabResult =
-  | { pattern: PageReaderPattern; tabId: number; result: 'answered'; outcome: PageReadOutcome }
-  | { pattern: PageReaderPattern; tabId: number; result: 'timeout' }
-  | { pattern: PageReaderPattern; tabId: number; result: 'send-failed'; error: string }
+  | ({ pattern: PageReaderPattern; tabId: number; reattach?: ReattachNote } & AskResult)
   | { pattern: PageReaderPattern; tabId: number | null; result: 'skipped'; reason: 'incognito' | 'discarded' | 'no-id' };
+
+/** Injects a page reader's scripts into one tab again. Never rejects. */
+export type PageReaderHeal = (
+  pattern: PageReaderPattern,
+  tabId: number,
+) => Promise<{ attached: 'all' | 'some' | 'none'; detail: string }>;
+
+export interface AskOptions {
+  timeoutMs?: number;
+  patterns?: readonly PageReaderPattern[];
+  newId?: () => string;
+  /**
+   * Safari: re-attach a tab that timed out or had no listener, then ask once
+   * more (another `timeoutMs` at most). Absent on Chrome and Edge.
+   */
+  heal?: PageReaderHeal;
+}
 
 export interface PageReadSummary {
   /** Tabs asked to read. */
@@ -291,6 +399,36 @@ export function randomId(): string {
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+async function askOnce(
+  tabs: PageReaderTabsApi,
+  waiters: PageReadWaiters,
+  pattern: PageReaderPattern,
+  tabId: number,
+  timeoutMs: number,
+  newId: () => string,
+): Promise<AskResult> {
+  const id = newId();
+  // Waiting before sending: the answer can arrive before sendMessage settles.
+  const answer = waiters.wait(tabId, id, timeoutMs, pattern);
+  try {
+    await withTimeout('page read', timeoutMs, () => tabs.sendMessage(tabId, { kind: 'PAGE_READ_NOW', id }));
+  } catch (err) {
+    // A send that only timed out may still have been delivered: keep waiting.
+    if (!(err instanceof TimeoutError)) {
+      waiters.cancel(tabId, id);
+      return { result: 'send-failed', error: errorLabel(err) };
+    }
+  }
+  const outcome = await answer;
+  return outcome ? { result: 'answered', outcome } : { result: 'timeout' };
+}
+
+function describeAsk(r: AskResult): string {
+  if (r.result === 'answered') return describeOutcome(r.outcome);
+  if (r.result === 'timeout') return 'timeout';
+  return `send-failed: ${r.error}`;
+}
+
 async function askTab(
   tabs: PageReaderTabsApi,
   waiters: PageReadWaiters,
@@ -298,21 +436,19 @@ async function askTab(
   tabId: number,
   timeoutMs: number,
   newId: () => string,
+  heal: PageReaderHeal | undefined,
 ): Promise<PageReaderTabResult> {
-  const id = newId();
-  // Waiting before sending: the answer can arrive before sendMessage settles.
-  const answer = waiters.wait(tabId, id, timeoutMs);
-  try {
-    await withTimeout('page read', timeoutMs, () => tabs.sendMessage(tabId, { kind: 'PAGE_READ_NOW', id }));
-  } catch (err) {
-    // A send that only timed out may still have been delivered: keep waiting.
-    if (!(err instanceof TimeoutError)) {
-      waiters.cancel(tabId, id);
-      return { pattern, tabId, result: 'send-failed', error: errorLabel(err) };
-    }
-  }
-  const outcome = await answer;
-  return outcome ? { pattern, tabId, result: 'answered', outcome } : { pattern, tabId, result: 'timeout' };
+  const first = await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId);
+  if (first.result === 'answered' || !heal) return { pattern, tabId, ...first };
+  // No live script answered: its copy is missing or cut off (an extension
+  // reload or update). Put it back and ask once more.
+  const healed = await heal(pattern, tabId);
+  const before = describeAsk(first);
+  const reattach: ReattachNote = { before, attached: healed.attached, detail: healed.detail };
+  if (healed.attached === 'none') return { pattern, tabId, ...first, reattach };
+  // A partial injection (e.g. only the relay went in) is still worth asking.
+  const second = await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId);
+  return { pattern, tabId, ...second, reattach };
 }
 
 function skipReason(tab: PageReaderTab): 'incognito' | 'discarded' | 'no-id' | null {
@@ -332,9 +468,7 @@ function skipReason(tab: PageReaderTab): 'incognito' | 'discarded' | 'no-id' | n
 export async function askPageReadersToReadNow(
   tabs: PageReaderTabsApi,
   waiters: PageReadWaiters,
-  timeoutMs: number = PAGE_READ_TIMEOUT_MS,
-  patterns: readonly PageReaderPattern[] = PAGE_READER_TAB_PATTERNS,
-  newId: () => string = randomId,
+  { timeoutMs = PAGE_READ_TIMEOUT_MS, patterns = PAGE_READER_TAB_PATTERNS, newId = randomId, heal }: AskOptions = {},
 ): Promise<PageReadSummary> {
   const found = await Promise.all(
     patterns.map(async (pattern) => {
@@ -354,7 +488,7 @@ export async function askPageReadersToReadNow(
     for (const tab of t) {
       const reason = skipReason(tab);
       if (reason !== null) skipped.push({ pattern, tabId: tab.id ?? null, result: 'skipped', reason });
-      else asking.push(askTab(tabs, waiters, pattern, tab.id as number, timeoutMs, newId));
+      else asking.push(askTab(tabs, waiters, pattern, tab.id as number, timeoutMs, newId, heal));
     }
   }
   const asked = await Promise.all(asking);
@@ -383,10 +517,11 @@ export function describeOutcome(outcome: PageReadOutcome): string {
 
 export function describeTabResult(r: PageReaderTabResult): string {
   const head = `tab ${r.tabId ?? '?'}`;
-  if (r.result === 'answered') return `${head}: ${describeOutcome(r.outcome)}`;
-  if (r.result === 'timeout') return `${head}: timeout`;
-  if (r.result === 'send-failed') return `${head}: send-failed: ${r.error}`;
-  return `${head}: skipped (${r.reason})`;
+  if (r.result === 'skipped') return `${head}: skipped (${r.reason})`;
+  if (!r.reattach) return `${head}: ${describeAsk(r)}`;
+  const verdict = { all: 'reattached', some: 'partly reattached', none: 'reattach failed' }[r.reattach.attached];
+  const note = `${r.reattach.before}; ${verdict} (${r.reattach.detail})`;
+  return r.reattach.attached === 'none' ? `${head}: ${note}` : `${head}: ${note}, then: ${describeAsk(r)}`;
 }
 
 /** `gemini.google.com: query 1 tab; tab 12: consent yes, … | suno.com: query 0 tabs`. */

@@ -115,8 +115,8 @@ import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
 import { askPageReadersToReadNow, describePageReads } from './page-readers';
-import { pageReadWaiters } from './page-read-waiters';
-import { describeReattach, reattachOncePerSession, reattachPageReaders, type ReattachApi, type SessionLike } from './reattach';
+import { checkStalePageReaders, pageReaderHeal, pageReadWaiters, probeAfterInstall } from './page-reader-background';
+import { isDuplicateReading } from './duplicate-readings';
 import { providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
 import type { TabReadProvider } from './site-requests';
@@ -190,29 +190,6 @@ if (__SAFARI_MAIN_WORLD_SCRIPTS__) {
   );
 }
 
-// Safari only (the one build with the `scripting` permission): content
-// scripts in tabs that were open before an install, update or reload are cut
-// off, and nothing reads them until the tab reloads. Put the page readers
-// back into those tabs (reattach.ts). Chrome and Edge would need `scripting`.
-function reattachApi(): ReattachApi {
-  return {
-    tabs: browser.tabs as unknown as ReattachApi['tabs'],
-    permissions: browser.permissions,
-    scripting: browser.scripting as unknown as ReattachApi['scripting'],
-  };
-}
-
-function logReattach(trigger: string, results: Awaited<ReturnType<typeof reattachPageReaders>> | null): void {
-  if (__DIAGNOSTICS__ && results) bootLine(`reattach (${trigger}): ${describeReattach(results)}`);
-}
-
-if (__SAFARI_BUILD__) {
-  const session = (browser.storage as unknown as { session?: SessionLike }).session ?? null;
-  void reattachOncePerSession(session, () => reattachPageReaders(reattachApi()))
-    .then((results) => logReattach('start', results))
-    .catch((err) => reportCrash('re-attaching page readers', err));
-}
-
 function startAllReaders(): void {
   detach(pollClaude('install'));
   detach(pollMidjourney('install'));
@@ -225,11 +202,12 @@ function startAllReaders(): void {
 }
 
 browser.runtime.onInstalled.addListener(async () => {
-  if (__SAFARI_BUILD__) {
-    void reattachPageReaders(reattachApi())
-      .then((results) => logReattach('installed', results))
-      .catch((err) => reportCrash('re-attaching page readers', err));
-  }
+  // Safari: content scripts in tabs open before this install or update are
+  // cut off. Ask those tabs to read now; one that doesn't answer gets its
+  // scripts back (page-reader-background.ts). No-op on Chrome and Edge.
+  void probeAfterInstall((summary, attempt) => {
+    if (__DIAGNOSTICS__) bootLine(`install probe ${attempt}: ${describePageReads(summary)}`);
+  }).catch((err) => reportCrash('probing page readers after install', err));
   await scheduleAlarms();
   // Fires on install AND update, so a new consent version is asked for too.
   // Nothing is read until the user agrees on the consent screen.
@@ -299,8 +277,23 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
     // A window can reset with no new reading (Gemini/Suno read only while their
     // tab is open); re-evaluating each minute drops it from the badge.
     void updateBadge();
+    // Safari: an open Gemini/Suno tab whose reading went stale is asked to
+    // read now, and repaired if its script is cut off. Consent-gated here
+    // because the heartbeat itself runs without consent.
+    if (__SAFARI_BUILD__) void checkStaleWithConsent();
   }
 });
+
+async function checkStaleWithConsent(): Promise<void> {
+  try {
+    if (!(await hasConsent())) return;
+    for (const { reads } of await checkStalePageReaders()) {
+      if (__DIAGNOSTICS__) bootLine(`stale check: ${describePageReads(reads)}`);
+    }
+  } catch (err) {
+    reportCrash('stale page-reader check', err);
+  }
+}
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
@@ -388,7 +381,17 @@ browser.runtime.onMessage.addListener(
     // A page reader's answer to Refresh's "read now": status words only, no
     // user data, so it is matched before the consent gate.
     if (msg.kind === 'PAGE_READ_DONE') {
-      pageReadWaiters.settle(sender.tab?.id, msg);
+      pageReadWaiters.settle(sender.tab?.id, sender.url, msg);
+      return { kind: 'ACK' };
+    }
+
+    // Self-test builds: each page-reader copy says it started, so copies per
+    // tab can be counted in the log. Nothing else is done with it.
+    if (msg.kind === 'PAGE_READER_STARTED') {
+      if (__DIAGNOSTICS__) {
+        const copy = /^[a-z0-9]{1,12}$/.test(msg.copy) ? msg.copy : 'invalid';
+        bootLine(`page reader copy ${msg.site === 'suno' ? 'suno' : 'gemini'} ${copy} started in tab ${sender.tab?.id ?? '?'}`);
+      }
       return { kind: 'ACK' };
     }
 
@@ -404,6 +407,12 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'GEMINI_USAGE') {
+      // Two copies of the page's scripts (possible in Safari) send the same
+      // reading within moments: store it once.
+      if (isDuplicateReading(`gemini:${sender.tab?.id}`, msg.snapshot)) {
+        if (__DIAGNOSTICS__) received('duplicate, not stored again');
+        return { kind: 'ACK' };
+      }
       // Snapshot was parsed in the content script and relayed here.
       try {
         await setGeminiConsumerSnapshot(msg.snapshot);
@@ -439,6 +448,10 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'SUNO_BILLING') {
       // Billing numbers were fetched inside the suno.com page (no token reaches
       // us). The API sends no reset date, so learn it from the refill.
+      if (isDuplicateReading(`suno:${sender.tab?.id}`, msg.billing)) {
+        if (__DIAGNOSTICS__) received('duplicate, not stored again');
+        return { kind: 'ACK' };
+      }
       if (!hasSunoBillingNumbers(msg.billing)) {
         if (__DIAGNOSTICS__) received('dropped: no credit numbers');
         console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
@@ -535,7 +548,7 @@ browser.runtime.onMessage.addListener(
       // geminiConsumer and suno read inside their own tabs: ask those tabs to
       // read now. Bounded and never rejects; not counted in `failed`, since a
       // closed or sleeping tab isn't a failed read.
-      const pageReads = askPageReadersToReadNow(browser.tabs, pageReadWaiters).then((r) => {
+      const pageReads = askPageReadersToReadNow(browser.tabs, pageReadWaiters, { heal: pageReaderHeal() }).then((r) => {
         if (r.asked > 0) console.log(`[tokenomics] page readers: ${r.answered} of ${r.asked} tab(s) answered`);
         if (__DIAGNOSTICS__) bootLine(`refresh page reads: ${describePageReads(r)}`);
       });

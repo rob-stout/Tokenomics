@@ -135,7 +135,7 @@ async function bundle(entry: string): Promise<string> {
 }
 
 /** A page window just big enough for the MAIN scripts; messages are delivered by hand. */
-function fakePage(extra: Record<string, unknown> = {}) {
+function fakePage(extra: Record<string, unknown> = {}, hostname = 'gemini.google.com') {
   const listeners: ((e: unknown) => void)[] = [];
   const posted: Record<string, unknown>[] = [];
   const fetches: string[] = [];
@@ -149,15 +149,20 @@ function fakePage(extra: Record<string, unknown> = {}) {
     },
     postMessage: (data: Record<string, unknown>) => posted.push(data),
     setTimeout: () => 0,
+    clearTimeout: () => undefined,
+    AbortController,
     setInterval: (fn: () => void) => intervals.push(fn),
     clearInterval: () => undefined,
     fetch: async (input: unknown) => {
       fetches.push(String(input instanceof Request ? input.url : input));
       return new Response('');
     },
+    location: { hostname },
     ...extra,
   };
   page.window = page;
+  // The top frame: `window.top === window` inside the vm.
+  runInNewContext('window.top = window', page);
   // Inside the vm, `window` is the context's global, not `page` itself, and
   // the scripts only accept messages whose source is their own window.
   const send = (data: unknown) => {
@@ -313,4 +318,67 @@ test('gemini-main READ_DONE says why a read did or did not happen (status words 
   assert.equal(r.posted.filter((m) => m.kind === 'GEMINI_USAGE').length, 0, 'nothing posted without a payload');
   const good = `)]}'\n\n${JSON.stringify([['wrb.fr', 'jSf9Qc', JSON.stringify([1, [], false]), null]])}\n`;
   assert.equal((await geminiReadNow({ ...TOKENS, fetch: async () => new Response(good) })).read, 'ok');
+});
+
+// ── gemini-main: only on its own site; newest copy wins ──────────────────────
+
+test('gemini-main does nothing on another site (a tab that navigated before a re-attach)', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage({}, 'example.com');
+  runInNewContext(code, p.page);
+  assert.equal(p.listeners.length, 0);
+  assert.equal(p.intervals.length, 0);
+});
+
+test('gemini-main takes over from a copy that predates versioning, and announces itself', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage(TOKENS);
+  p.page.__tokenomics_gemini_active__ = true; // a legacy copy is running
+  runInNewContext(code, p.page);
+  assert.equal(p.listeners.length, 1, 'the new copy starts');
+  assert.ok(p.posted.some((m) => m.kind === 'MAIN_TAKEOVER' && m.version === 2));
+  assert.equal(p.page.__tokenomics_gemini_active__, 2);
+});
+
+test('gemini-main: a same-or-newer copy already running keeps the new one from starting', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  const p = fakePage(TOKENS);
+  p.page.__tokenomics_gemini_active__ = 99;
+  runInNewContext(code, p.page);
+  assert.equal(p.listeners.length, 0);
+});
+
+test('gemini-main retires when a newer copy announces itself: no more reads, no READ_DONE', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  let fetched = 0;
+  const p = fakePage({ ...TOKENS, fetch: async () => (fetched += 1, new Response('')) });
+  let cleared = 0;
+  p.page.clearInterval = () => void (cleared += 1);
+  runInNewContext(code, p.page);
+  p.send({ tag: GEMINI_TAG, kind: 'GO' });
+  await ticks();
+  const before = fetched;
+  p.send({ tag: GEMINI_TAG, kind: 'MAIN_TAKEOVER', version: 3 });
+  assert.equal(cleared, 1, 'its timer stops');
+  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'late' });
+  p.intervals.forEach((fn) => fn());
+  await ticks();
+  assert.equal(fetched, before);
+  assert.equal(p.posted.filter((m) => m.kind === 'READ_DONE').length, 0, 'the newer copy answers instead');
+  p.send({ tag: GEMINI_TAG, kind: 'MAIN_TAKEOVER', version: 1 });
+});
+
+test('gemini-main: two READ_NOWs at once (two live relays) share one request', async () => {
+  const code = await bundle('src/content/gemini-main.ts');
+  let fetched = 0;
+  const p = fakePage({ ...TOKENS, fetch: async () => (fetched += 1, new Response('')) });
+  runInNewContext(code, p.page);
+  p.send({ tag: GEMINI_TAG, kind: 'GO' });
+  await ticks();
+  const before = fetched;
+  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'a' });
+  p.send({ tag: GEMINI_TAG, kind: 'READ_NOW', id: 'b' });
+  await ticks();
+  assert.equal(fetched, before + 1);
+  assert.deepEqual(p.posted.filter((m) => m.kind === 'READ_DONE').map((m) => m.id).sort(), ['a', 'b']);
 });

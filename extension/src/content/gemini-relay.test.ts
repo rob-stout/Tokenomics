@@ -110,3 +110,12 @@ test('gemini relay: the page’s own posts (timer reads) are relayed only with c
   assert.equal(yes.sends.length, 1);
   assert.equal(no.sends.length, 0);
 });
+
+test('gemini relay: an old MAIN copy from before READ_NOW still gets its timer readings through; Refresh degrades to main timeout', async () => {
+  // The old copy ignores READ_NOW; its 5-minute timer posts on its own.
+  const r = relayFor(() => undefined);
+  r.relay.onWindowMessage({ source: r.win, data: { tag: TAG, kind: 'GEMINI_USAGE', snapshot: SNAPSHOT } } as MessageEvent);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(r.sends, [SNAPSHOT], 'the timer reading reaches the background through the new relay');
+  assert.deepEqual(await r.relay.readNow(), { consent: true, mainWorld: 'timeout', read: 'none', relay: 'skipped' });
+});

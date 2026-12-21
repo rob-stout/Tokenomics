@@ -3,6 +3,9 @@ import { strict as assert } from 'node:assert';
 import {
   allowedReadWord,
   askPageReadersToReadNow,
+  claimPageReaderGuard,
+  isCurrentCopy,
+  mayStartPageReader,
   createPageReadWaiters,
   describePageReads,
   isPageReadRequest,
@@ -23,7 +26,7 @@ import {
  * `no-receiver`: the send rejects; `empty-reply`: Safari's case, the send
  * resolves `undefined` straight away and the real answer follows as a message.
  */
-type Answer = 'done' | 'silent' | 'no-receiver' | 'empty-reply' | 'other-tab';
+type Answer = 'done' | 'silent' | 'no-receiver' | 'empty-reply' | 'other-tab' | 'other-site';
 
 const GEMINI_OUTCOME = {
   site: 'gemini',
@@ -40,8 +43,11 @@ function fakeTabs(byPattern: Record<string, PageReaderTab[]>, answers: Record<nu
   const waiters = createPageReadWaiters();
   const queried: string[] = [];
   const sent: { tabId: number; message: unknown }[] = [];
-  const answer = (tabId: number, id: string) =>
-    setTimeout(() => waiters.settle(tabId, { id, outcome: GEMINI_OUTCOME }), 1);
+  // The answering frame's URL: the tab's own site.
+  const urlOf = (tabId: number) =>
+    Object.entries(byPattern).find(([, tabs]) => tabs.some((t) => t.id === tabId))?.[0].replace('*', 'app') ?? 'https://example.com/';
+  const answer = (tabId: number, id: string, url = urlOf(tabId)) =>
+    setTimeout(() => waiters.settle(tabId, url, { id, outcome: GEMINI_OUTCOME }), 1);
   const api: PageReaderTabsApi = {
     async query({ url }) {
       queried.push(url);
@@ -53,15 +59,16 @@ function fakeTabs(byPattern: Record<string, PageReaderTab[]>, answers: Record<nu
       if (how === 'no-receiver') throw new Error('Could not establish connection. Receiving end does not exist.');
       if (how === 'done' || how === 'empty-reply') answer(tabId, message.id);
       if (how === 'other-tab') answer(tabId + 100, message.id);
+      if (how === 'other-site') answer(tabId, message.id, 'https://evil.example/');
       return undefined;
     },
   };
-  return { api, waiters, queried, sent };
+  return { api, waiters, queried, sent, answers };
 }
 
 test('page readers: Refresh asks every open Gemini and Suno tab to read now, each with its own id', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 1 }, { id: 2 }], [SUNO]: [{ id: 7 }] });
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 1_000);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000 });
   assert.deepEqual([...f.queried].sort(), [...PAGE_READER_TAB_PATTERNS].sort());
   assert.deepEqual(f.sent.map((s) => s.tabId).sort(), [1, 2, 7]);
   const ids = f.sent.map((s) => (s.message as { id: string }).id);
@@ -77,20 +84,20 @@ test('page readers: Refresh asks every open Gemini and Suno tab to read now, eac
 
 test('page readers: the answer comes from the PAGE_READ_DONE message, not the send reply (Safari answered undefined)', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 4 }] }, { 4: 'empty-reply' });
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 1_000);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000 });
   assert.deepEqual(summary.tabs, [{ pattern: GEMINI, tabId: 4, result: 'answered', outcome: GEMINI_OUTCOME }]);
 });
 
 test('page readers: an answer from another tab does not settle the ask', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 4 }] }, { 4: 'other-tab' });
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 40);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 40 });
   assert.deepEqual(summary.tabs, [{ pattern: GEMINI, tabId: 4, result: 'timeout' }]);
 });
 
 test('page readers: no tab open → nothing is sent and it resolves straight away', async () => {
   const f = fakeTabs({});
   const started = Date.now();
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 5_000);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 5_000 });
   assert.deepEqual([summary.asked, summary.answered, summary.tabs], [0, 0, []]);
   assert.deepEqual(summary.queries.map((q) => q.found), [0, 0]);
   assert.equal(f.sent.length, 0);
@@ -100,7 +107,7 @@ test('page readers: no tab open → nothing is sent and it resolves straight awa
 test('page readers: a tab that never answers is given up on after the timeout, without failing', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 1 }], [SUNO]: [{ id: 2 }] }, { 1: 'silent' });
   const started = Date.now();
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 30);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 30 });
   assert.ok(Date.now() - started < 1_000, 'a dead tab must not hold the spinner');
   assert.deepEqual([summary.asked, summary.answered], [2, 1]);
   assert.deepEqual(summary.tabs.find((t) => t.tabId === 1), { pattern: GEMINI, tabId: 1, result: 'timeout' });
@@ -108,7 +115,7 @@ test('page readers: a tab that never answers is given up on after the timeout, w
 
 test('page readers: a tab with no listener (loaded before the extension) does not reject', async () => {
   const f = fakeTabs({ [SUNO]: [{ id: 3 }] }, { 3: 'no-receiver' });
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 1_000);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000 });
   assert.deepEqual([summary.asked, summary.answered], [1, 0]);
   assert.deepEqual(summary.tabs, [
     { pattern: SUNO, tabId: 3, result: 'send-failed', error: 'Error: Could not establish connection. Receiving end does not exist.' },
@@ -121,7 +128,7 @@ test('page readers: a failing tabs.query does not reject or stop the other site'
     query: (q) => (q.url === GEMINI ? Promise.reject(new Error('boom')) : f.api.query(q)),
     sendMessage: f.api.sendMessage,
   };
-  const summary = await askPageReadersToReadNow(api, f.waiters, 1_000);
+  const summary = await askPageReadersToReadNow(api, f.waiters, { timeoutMs: 1_000 });
   assert.deepEqual([summary.asked, summary.answered], [1, 1]);
   assert.deepEqual(summary.queries, [
     { pattern: GEMINI, found: 0, error: 'Error: boom' },
@@ -133,7 +140,7 @@ test('page readers: private-window, discarded and id-less tabs are not asked', a
   const f = fakeTabs({
     [GEMINI]: [{ id: 1, incognito: true }, { id: 2, discarded: true }, {}, { id: 3 }],
   });
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 1_000);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000 });
   assert.deepEqual(f.sent.map((s) => s.tabId), [3]);
   assert.deepEqual([summary.asked, summary.answered], [1, 1]);
   assert.deepEqual(
@@ -144,7 +151,7 @@ test('page readers: private-window, discarded and id-less tabs are not asked', a
 
 test('page readers: patterns narrow the read to one site', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 1 }], [SUNO]: [{ id: 2 }] });
-  const summary = await askPageReadersToReadNow(f.api, f.waiters, 1_000, [SUNO]);
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000, patterns: [SUNO] });
   assert.deepEqual(f.queried, [SUNO]);
   assert.deepEqual(f.sent.map((s) => s.tabId), [2]);
   assert.equal(summary.queries.length, 1);
@@ -161,18 +168,92 @@ test('page readers: only PAGE_READ_NOW with an id is treated as a read request',
 
 // ── waiters ──────────────────────────────────────────────────────────────────
 
-test('waiters: settle only the matching tab + id, once; a late answer is ignored', async () => {
+test('waiters: settle only the matching tab + id + site, once; a late answer is ignored', async () => {
   const w: PageReadWaiters = createPageReadWaiters();
-  const waiting = w.wait(5, 'x', 1_000);
-  assert.equal(w.settle(6, { id: 'x', outcome: GEMINI_OUTCOME }), false);
-  assert.equal(w.settle(5, { id: 'y', outcome: GEMINI_OUTCOME }), false);
-  assert.equal(w.settle(undefined, { id: 'x', outcome: GEMINI_OUTCOME }), false);
-  assert.equal(w.settle(5, { id: 'x', outcome: GEMINI_OUTCOME }), true);
+  const url = 'https://gemini.google.com/app/123';
+  const waiting = w.wait(5, 'x', 1_000, GEMINI);
+  assert.equal(w.settle(6, url, { id: 'x', outcome: GEMINI_OUTCOME }), false);
+  assert.equal(w.settle(5, url, { id: 'y', outcome: GEMINI_OUTCOME }), false);
+  assert.equal(w.settle(undefined, url, { id: 'x', outcome: GEMINI_OUTCOME }), false);
+  // The tab navigated to another site, or a frame of another site answered.
+  assert.equal(w.settle(5, 'https://suno.com/', { id: 'x', outcome: GEMINI_OUTCOME }), false);
+  assert.equal(w.settle(5, 'http://gemini.google.com/', { id: 'x', outcome: GEMINI_OUTCOME }), false);
+  assert.equal(w.settle(5, undefined, { id: 'x', outcome: GEMINI_OUTCOME }), false);
+  assert.equal(w.settle(5, url, { id: 'x', outcome: GEMINI_OUTCOME }), true);
   assert.deepEqual(await waiting, GEMINI_OUTCOME);
-  assert.equal(w.settle(5, { id: 'x', outcome: GEMINI_OUTCOME }), false);
-  const timedOut = w.wait(5, 'z', 10);
+  assert.equal(w.settle(5, url, { id: 'x', outcome: GEMINI_OUTCOME }), false);
+  const timedOut = w.wait(5, 'z', 10, GEMINI);
   assert.equal(await timedOut, null);
-  assert.equal(w.settle(5, { id: 'z', outcome: GEMINI_OUTCOME }), false);
+  assert.equal(w.settle(5, url, { id: 'z', outcome: GEMINI_OUTCOME }), false);
+});
+
+test('page readers: an answer from another site in the asked tab does not settle the ask', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 4 }] }, { 4: 'other-site' });
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 40 });
+  assert.deepEqual(summary.tabs, [{ pattern: GEMINI, tabId: 4, result: 'timeout' }]);
+});
+
+// ── repairing a tab that doesn't answer (Safari) ─────────────────────────────
+
+test('repair: a tab that times out gets its scripts back and is asked again', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 1 }] }, { 1: 'silent' });
+  const healed: number[] = [];
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 30,
+    heal: async (pattern, tabId) => {
+      assert.equal(pattern, GEMINI);
+      healed.push(tabId);
+      f.answers[tabId] = 'done'; // the injected copy answers
+      return { attached: 'all', detail: 'gemini-main ok, gemini-watch ok' };
+    },
+  });
+  assert.deepEqual(healed, [1]);
+  assert.equal(f.sent.length, 2, 'asked once more after the repair');
+  assert.deepEqual(summary.tabs, [
+    {
+      pattern: GEMINI,
+      tabId: 1,
+      result: 'answered',
+      outcome: GEMINI_OUTCOME,
+      reattach: { before: 'timeout', attached: 'all', detail: 'gemini-main ok, gemini-watch ok' },
+    },
+  ]);
+  assert.equal(summary.answered, 1);
+  assert.equal(
+    describePageReads(summary),
+    'gemini.google.com: query 1 tab; tab 1: timeout; reattached (gemini-main ok, gemini-watch ok), then: ' +
+      'consent yes, main answered, read http-400, relay skipped | suno.com: query 0 tabs',
+  );
+});
+
+test('repair: a send with no receiver is repaired too; a failed injection is reported, not retried', async () => {
+  const f = fakeTabs({ [SUNO]: [{ id: 2 }] }, { 2: 'no-receiver' });
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 30,
+    heal: async () => ({ attached: 'none', detail: 'suno-watch failed (Error: Could not execute script on this tab.)' }),
+  });
+  assert.equal(f.sent.length, 1, 'no second ask when nothing went in');
+  assert.equal(
+    describePageReads(summary),
+    'gemini.google.com: query 0 tabs | suno.com: query 1 tab; tab 2: send-failed: Error: Could not establish connection. ' +
+      'Receiving end does not exist.; reattach failed (suno-watch failed (Error: Could not execute script on this tab.))',
+  );
+});
+
+test('repair: a partial injection is still asked again; a tab that answers is never repaired', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 1 }, { id: 2 }] }, { 1: 'silent' });
+  const healed: number[] = [];
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 30,
+    heal: async (_pattern, tabId) => {
+      healed.push(tabId);
+      return { attached: 'some', detail: 'gemini-main failed (TypeError: world), gemini-watch ok' };
+    },
+  });
+  assert.deepEqual(healed, [1]);
+  const tab1 = summary.tabs.find((t) => t.tabId === 1);
+  assert.equal(tab1?.result, 'timeout');
+  assert.match(describePageReads(summary), /tab 1: timeout; partly reattached \(gemini-main failed \(TypeError: world\), gemini-watch ok\), then: timeout/);
 });
 
 // ── page-controlled text never reaches a log line ────────────────────────────
@@ -213,7 +294,7 @@ test('outcomes from a message are rebuilt from known words and capped labels', (
 
 test('page readers: the self-test line names each site, its tab count and each hop', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 1 }, { id: 2, incognito: true }] });
-  const line = describePageReads(await askPageReadersToReadNow(f.api, f.waiters, 1_000));
+  const line = describePageReads(await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000 }));
   assert.equal(
     line,
     'gemini.google.com: query 2 tabs; tab 1: consent yes, main answered, read http-400, relay skipped; tab 2: skipped (incognito)' +
@@ -307,4 +388,37 @@ test('page readers stay idle in sub-frames', () => {
   top.top = top;
   assert.equal(isTopFrame(top), true);
   assert.equal(isTopFrame({ top }), false);
+});
+
+test('page readers start only in the top frame of their own site (a tab can navigate before an injection)', () => {
+  const top: { top: unknown; location: { hostname: string } } = { top: null, location: { hostname: 'suno.com' } };
+  top.top = top;
+  assert.equal(mayStartPageReader(top, 'suno.com'), true);
+  assert.equal(mayStartPageReader(top, 'gemini.google.com'), false);
+  assert.equal(mayStartPageReader({ top, location: { hostname: 'suno.com' } }, 'suno.com'), false, 'a sub-frame');
+});
+
+test('guard: a live copy blocks a second one; a cut-off or legacy copy is taken over', () => {
+  const w: Record<string, unknown> = {};
+  const first = () => true;
+  assert.equal(claimPageReaderGuard(w, 'k', first), true);
+  assert.equal(claimPageReaderGuard(w, 'k', () => true), false, 'the first copy is alive');
+  assert.equal(isCurrentCopy(w, 'k', first), true);
+
+  let connected = true;
+  const old = () => connected;
+  const page: Record<string, unknown> = {};
+  claimPageReaderGuard(page, 'k', old);
+  connected = false; // an extension update cut it off
+  const fresh = () => true;
+  assert.equal(claimPageReaderGuard(page, 'k', fresh), true, 'the replacement starts');
+  assert.equal(isCurrentCopy(page, 'k', old), false, 'the old copy sees it was superseded');
+  assert.equal(isCurrentCopy(page, 'k', fresh), true);
+
+  assert.equal(claimPageReaderGuard({ k: true }, 'k', fresh), true, 'a copy from before liveness checks');
+  const throwing = () => {
+    throw new Error('Extension context invalidated.');
+  };
+  assert.equal(claimPageReaderGuard({ k: throwing }, 'k', fresh), true);
+  assert.equal(isCurrentCopy({ k: throwing }, 'k', throwing), false);
 });

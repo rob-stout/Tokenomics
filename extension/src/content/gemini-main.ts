@@ -1,6 +1,8 @@
 import { watchActivity } from './after-activity';
 import { createConsentGate, gateSignal } from './consent-gate';
 import { readNowId } from './main-world-read';
+import { GEMINI_MAIN_VERSION, mainGuardStarts, takeoverVersion } from './main-guard';
+import { TimeoutError, withTimeout } from '../timeout';
 import type { PageReadResult } from '../page-readers';
 /**
  * MAIN-world content script for Gemini consumer usage.
@@ -34,12 +36,19 @@ import type { PageReadResult } from '../page-readers';
 // --- constants shared with gemini-watch.ts (must match exactly) ---
 const TAG = '__tokenomics_gemini_msg__';
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 15_000;
 
-// --- idempotency guard (soft-nav protection) ---
+// --- one running copy per page, newest wins (main-guard.ts) ---
+// Top frame of gemini.google.com only: a re-attach injects by tab id, and the
+// tab can have navigated elsewhere in between.
 const GUARD_KEY = '__tokenomics_gemini_active__';
 const w = window as unknown as Record<string, unknown>;
-if (!w[GUARD_KEY]) {
-  w[GUARD_KEY] = true;
+const onGemini = window.top === window && location.hostname === 'gemini.google.com';
+if (onGemini && mainGuardStarts(w[GUARD_KEY], GEMINI_MAIN_VERSION)) {
+  const takingOver = w[GUARD_KEY] !== undefined;
+  w[GUARD_KEY] = GEMINI_MAIN_VERSION;
+  // Set when a newer copy takes over: this one goes quiet for good.
+  let retired = false;
 
   // ── batchexecute helpers ────────────────────────────────────────────────────
   // Duplicated from src/gemini.ts — DO NOT import from there; this is a
@@ -159,13 +168,27 @@ if (!w[GUARD_KEY]) {
 
   // ── RPC replay ──────────────────────────────────────────────────────────────
 
+  // Overlapping callers (the timer, a READ_NOW from each live relay) share
+  // one request.
+  let inFlight: Promise<PageReadResult> | null = null;
+  function fetchAndPost(): Promise<PageReadResult> {
+    // Checked before sharing, so a gated call can't hand its answer to a read
+    // that GO has just allowed.
+    if (retired || !gate.allowed) return Promise.resolve('gated');
+    inFlight ??= readOnce().finally(() => {
+      inFlight = null;
+    });
+    return inFlight;
+  }
+
   /**
    * Reads once and posts the usage. Returns how it ended as a status word
    * (see PageReadResult in page-readers.ts), which READ_DONE carries back for
-   * the self-test build's log. Never throws and never logs to the page.
+   * the self-test build's log. Never throws and never logs to the page. The
+   * request is bounded, so a hung one can't hold the shared read for ever.
    */
-  async function fetchAndPost(): Promise<PageReadResult> {
-    if (!gate.allowed) return 'gated';
+  async function readOnce(): Promise<PageReadResult> {
+    if (retired || !gate.allowed) return 'gated';
     try {
       const wiz = (window as unknown as Record<string, unknown>).WIZ_global_data as
         | Record<string, string>
@@ -189,22 +212,22 @@ if (!w[GUARD_KEY]) {
       body.set('f.req', JSON.stringify([[['jSf9Qc', '[]', null, 'generic']]]));
       if (wiz.SNlM0e) body.set('at', wiz.SNlM0e);
 
-      let res: Response;
       let text: string;
       try {
-        res = await fetch(
-          '/_/BardChatUi/data/batchexecute?' + params.toString(),
-          {
+        const got = await withTimeout('gemini usage', REQUEST_TIMEOUT_MS, async (signal) => {
+          const res = await fetch('/_/BardChatUi/data/batchexecute?' + params.toString(), {
             method: 'POST',
             credentials: 'include',
             headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
             body: body.toString(),
-          },
-        );
-        if (!res.ok) return `http-${res.status}`;
-        text = await res.text();
-      } catch {
-        return 'network-error';
+            signal,
+          });
+          return res.ok ? { text: await res.text() } : { status: res.status };
+        });
+        if ('status' in got) return `http-${got.status}`;
+        text = got.text;
+      } catch (err) {
+        return err instanceof TimeoutError ? 'timeout' : 'network-error';
       }
       const inner = extractRpc(text, 'jSf9Qc');
       if (inner === undefined) return 'no-rpc-entry';
@@ -237,7 +260,13 @@ if (!w[GUARD_KEY]) {
   // ── consent gate ───────────────────────────────────────────────────────────
   const gate = createConsentGate();
   window.addEventListener('message', (event: MessageEvent) => {
-    if (event.source !== window) return;
+    if (event.source !== window || retired) return;
+    const newer = takeoverVersion(event.data, TAG);
+    if (newer !== null && newer > GEMINI_MAIN_VERSION) {
+      retired = true;
+      window.clearInterval(timerId);
+      return;
+    }
     const signal = gateSignal(event.data, TAG);
     if ((signal === 'GO' || signal === 'STOP') && gate.apply(signal)) startWhenReady(0);
     // Refresh in the popup (main-world-read.ts). fetchAndPost checks the gate
@@ -247,6 +276,8 @@ if (!w[GUARD_KEY]) {
       void fetchAndPost().then((read) => window.postMessage({ tag: TAG, kind: 'READ_DONE', id: readId, read }, '*'));
     }
   });
+  // An older copy still running stops when it sees this (if it listens).
+  if (takingOver) window.postMessage({ tag: TAG, kind: 'MAIN_TAKEOVER', version: GEMINI_MAIN_VERSION }, '*');
   window.postMessage({ tag: TAG, kind: 'READY' }, '*');
 
   // Refresh right after you send a prompt (StreamGenerate).

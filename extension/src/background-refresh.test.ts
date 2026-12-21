@@ -11,7 +11,7 @@ import type { ExtensionMessage, ExtensionResponse } from './messages';
  * driven end to end here: the other path also polls every cookie provider,
  * which needs the site-fetch stack this harness doesn't fake.
  */
-type Listener = (msg: unknown, sender?: { tab?: { id?: number } }) => Promise<ExtensionResponse | undefined>;
+type Listener = (msg: unknown, sender?: { tab?: { id?: number }; url?: string }) => Promise<ExtensionResponse | undefined>;
 const onMessage: Listener[] = [];
 const ignore = { addListener: () => undefined };
 const g = globalThis as any;
@@ -39,7 +39,7 @@ g.browser.tabs = {
       answered = true;
       void onMessage[0]?.(
         { kind: 'PAGE_READ_DONE', id: message.id, outcome: { site: 'gemini', consent: true, read: 'ok', relay: 'ok' } },
-        { tab: { id: tabId } },
+        { tab: { id: tabId }, url: 'https://gemini.google.com/app' },
       );
     }, 30);
     // Safari's empty reply: ignored.
@@ -53,7 +53,7 @@ async function loadWorker(): Promise<void> {
   await import('./background');
 }
 
-const send = (msg: ExtensionMessage, sender?: { tab?: { id?: number } }) => (onMessage[0] as Listener)(msg, sender);
+const send = (msg: ExtensionMessage, sender?: { tab?: { id?: number }; url?: string }) => (onMessage[0] as Listener)(msg, sender);
 
 test('worker: Refresh asks the open Gemini tab to read now and waits for its PAGE_READ_DONE (all backed off)', async () => {
   resetMockBrowser();
