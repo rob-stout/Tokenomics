@@ -107,6 +107,7 @@ import {
   setProviderData,
   clearSecrets,
   migrateSecrets,
+  lookupApiKey,
 } from './storage';
 import { keyStoreFailure } from './secrets';
 import { isConsentGranted } from './consent-state';
@@ -117,10 +118,16 @@ import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScri
 import { askPageReadersToReadNow, describePageReads } from './page-readers';
 import { checkStalePageReaders, pageReaderHeal, pageReadWaiters, probeAfterInstall } from './page-reader-background';
 import { isDuplicateReading } from './duplicate-readings';
-import { providersForOrigins } from './site-access';
-import { clearSiteTabState, noteSiteTabState, siteAccessFor } from './site-transport';
+import { missingOrigins, providersForOrigins } from './site-access';
+import { clearSiteTabState, noteSiteTabState, siteAccessFor, type SiteAccess } from './site-transport';
 import type { TabReadProvider } from './site-requests';
 import type { ReadOutcome } from './read-outcome';
+import { formatTraceLine, startTrace, type TraceRecorder, type TraceTrigger } from './read-trace-core';
+import { traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
+import { installTraceStore, onTraceStorageChange, resetTraceStore } from './read-trace-store';
+import { tracePageReads } from './page-read-trace';
+import { lastTabTrace } from './tab-fetch';
+import { directFetch } from './site-fetch';
 
 const CLAUDE_ALARM = 'claude-poll';
 const MIDJOURNEY_ALARM = 'midjourney-poll';
@@ -151,18 +158,22 @@ const BACKOFF_MAX_MS = 60 * 60_000;
 
 console.log('[tokenomics] service worker booted');
 
+// Every read leaves a status-only trace (read-trace-core.ts), kept per
+// provider for the diagnostics report. Self-test builds also log each one.
+installTraceStore(__DIAGNOSTICS__ ? (trace) => bootLine(formatTraceLine(trace)) : undefined);
+
 // Register the command handler so bridge.ts can trigger re-polls without
 // importing background.ts (which would create a circular dependency).
 registerRefreshWebProvidersHandler(async () => {
   if (!(await hasConsent())) return;
-  detach(pollClaude('manual'));
-  detach(pollMidjourney('manual'));
-  detach(pollElevenLabs('manual'));
-  detach(pollGrok('manual'));
-  detach(pollPerplexity('manual'));
-  detach(pollLeonardo('manual'));
-  detach(pollUdio('manual'));
-  detach(recomputeChatGPTSnapshot());
+  detach(pollClaude('manual', 'mac-request'));
+  detach(pollMidjourney('manual', 'mac-request'));
+  detach(pollElevenLabs('manual', 'mac-request'));
+  detach(pollGrok('manual', 'mac-request'));
+  detach(pollPerplexity('manual', 'mac-request'));
+  detach(pollLeonardo('manual', 'mac-request'));
+  detach(pollUdio('manual', 'mac-request'));
+  detach(recomputeChatGPTSnapshot('mac-request'));
   // geminiConsumer is content-script-driven — no manual re-fetch available.
   // leonardo re-fetches from cached creds (skips silently if none yet).
 });
@@ -190,22 +201,24 @@ if (__SAFARI_MAIN_WORLD_SCRIPTS__) {
   );
 }
 
-function startAllReaders(): void {
-  detach(pollClaude('install'));
-  detach(pollMidjourney('install'));
-  detach(pollElevenLabs('install'));
-  detach(pollGrok('install'));
-  detach(pollPerplexity('install'));
-  detach(pollLeonardo('install'));
-  detach(pollUdio('install'));
-  detach(redetectChatGPTPlan('install'));
+function startAllReaders(why: TraceTrigger): void {
+  detach(pollClaude('install', why));
+  detach(pollMidjourney('install', why));
+  detach(pollElevenLabs('install', why));
+  detach(pollGrok('install', why));
+  detach(pollPerplexity('install', why));
+  detach(pollLeonardo('install', why));
+  detach(pollUdio('install', why));
+  detach(redetectChatGPTPlan('install', why));
 }
 
 browser.runtime.onInstalled.addListener(async () => {
   // Safari: content scripts in tabs open before this install or update are
   // cut off. Ask those tabs to read now; one that doesn't answer gets its
   // scripts back (page-reader-background.ts). No-op on Chrome and Edge.
+  const probeStarted = Date.now();
   void probeAfterInstall((summary, attempt) => {
+    tracePageReads(summary, 'install', probeStarted);
     if (__DIAGNOSTICS__) bootLine(`install probe ${attempt}: ${describePageReads(summary)}`);
   }).catch((err) => reportCrash('probing page readers after install', err));
   await scheduleAlarms();
@@ -215,7 +228,7 @@ browser.runtime.onInstalled.addListener(async () => {
     void browser.runtime.openOptionsPage();
     return;
   }
-  startAllReaders();
+  startAllReaders('install');
 });
 
 /**
@@ -223,15 +236,15 @@ browser.runtime.onInstalled.addListener(async () => {
  * activity or a new site grant means there is something fresh to read.
  * Gemini and Suno are read from their own pages, so they have no entry.
  */
-const READ_NOW: Partial<Record<ProviderId, () => Promise<unknown>>> = {
-  chatgpt: () => recomputeChatGPTSnapshot(),
-  claude: () => pollClaude('activity'),
-  grok: () => pollGrok('activity'),
-  perplexity: () => pollPerplexity('activity'),
-  midjourney: () => pollMidjourney('activity'),
-  udio: () => pollUdio('activity'),
-  leonardo: () => pollLeonardo('activity'),
-  elevenlabs: () => pollElevenLabs('activity'),
+const READ_NOW: Partial<Record<ProviderId, (why: TraceTrigger) => Promise<unknown>>> = {
+  chatgpt: (why) => recomputeChatGPTSnapshot(why),
+  claude: (why) => pollClaude('activity', why),
+  grok: (why) => pollGrok('activity', why),
+  perplexity: (why) => pollPerplexity('activity', why),
+  midjourney: (why) => pollMidjourney('activity', why),
+  udio: (why) => pollUdio('activity', why),
+  leonardo: (why) => pollLeonardo('activity', why),
+  elevenlabs: (why) => pollElevenLabs('activity', why),
 };
 
 /**
@@ -239,9 +252,9 @@ const READ_NOW: Partial<Record<ProviderId, () => Promise<unknown>>> = {
  * the id comes from a message, and "constructor" or "toString" must not
  * reach Object.prototype.
  */
-function readNow(provider: string): void {
+function readNow(provider: string, why: TraceTrigger): void {
   if (!Object.prototype.hasOwnProperty.call(READ_NOW, provider)) return;
-  void READ_NOW[provider as ProviderId]?.().catch(() => undefined);
+  void READ_NOW[provider as ProviderId]?.(why).catch(() => undefined);
 }
 
 // Safari grants sites one at a time (see site-access.ts). When the user allows
@@ -251,7 +264,7 @@ if (SAFARI_BUILD) {
   browser.permissions.onAdded.addListener(async (added) => {
     if (!(await hasConsent())) return;
     for (const provider of providersForOrigins(added.origins ?? [])) {
-      readNow(provider);
+      readNow(provider, 'access-granted');
     }
   });
 }
@@ -271,7 +284,7 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
   else if (alarm.name === LEONARDO_ALARM) detach(pollLeonardo('alarm'));
   else if (alarm.name === UDIO_ALARM) detach(pollUdio('alarm'));
   else if (alarm.name === PLAN_REDETECT_ALARM) detach(redetectChatGPTPlan('alarm'));
-  else if (alarm.name === CHATGPT_ALARM) detach(recomputeChatGPTSnapshot());
+  else if (alarm.name === CHATGPT_ALARM) detach(recomputeChatGPTSnapshot('alarm'));
   else if (alarm.name === BRIDGE_HEARTBEAT_ALARM) {
     void sendBridgeBatch('heartbeat').catch(() => undefined);
     // A window can reset with no new reading (Gemini/Suno read only while their
@@ -287,7 +300,9 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
 async function checkStaleWithConsent(): Promise<void> {
   try {
     if (!(await hasConsent())) return;
+    const started = Date.now();
     for (const { reads } of await checkStalePageReaders()) {
+      tracePageReads(reads, 'stale-check', started);
       if (__DIAGNOSTICS__) bootLine(`stale check: ${describePageReads(reads)}`);
     }
   } catch (err) {
@@ -297,9 +312,12 @@ async function checkStaleWithConsent(): Promise<void> {
 
 browser.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
+  onTraceStorageChange(changes);
   // "Stop reading and delete my data" clears storage: drop the badge. (The Mac
   // was already told to forget this browser's readings — REVOKE_CONSENT below.)
   if ('consent' in changes && !isConsentGranted(changes['consent']?.newValue)) {
+    // Traces waiting to be written belong to the data being deleted.
+    resetTraceStore();
     void clearBadge();
     // The page that revoked cleared these too, but an in-memory fallback for
     // storage.session lives only here.
@@ -316,7 +334,7 @@ browser.storage.onChanged.addListener((changes, area) => {
     void updateBadge();
   }
   if ('chatgptPlanOverride' in changes || 'chatgptPlanAuto' in changes) {
-    detach(recomputeChatGPTSnapshot());
+    detach(recomputeChatGPTSnapshot('plan-change'));
   }
 });
 
@@ -331,14 +349,14 @@ if (__DIAGNOSTICS__) {
   // The self-test's read.<provider> lines run the same polls as the alarms
   // ('alarm': a rate-limit backoff is respected).
   const selfTestReads: Partial<Record<ProviderId, () => Promise<ReadOutcome>>> = {
-    claude: () => pollClaude('alarm'),
-    chatgpt: () => recomputeChatGPTSnapshot(),
-    midjourney: () => pollMidjourney('alarm'),
-    grok: () => pollGrok('alarm'),
-    perplexity: () => pollPerplexity('alarm'),
-    udio: () => pollUdio('alarm'),
-    leonardo: () => pollLeonardo('alarm'),
-    elevenlabs: () => pollElevenLabs('alarm'),
+    claude: () => pollClaude('alarm', 'self-test'),
+    chatgpt: () => recomputeChatGPTSnapshot('self-test'),
+    midjourney: () => pollMidjourney('alarm', 'self-test'),
+    grok: () => pollGrok('alarm', 'self-test'),
+    perplexity: () => pollPerplexity('alarm', 'self-test'),
+    udio: () => pollUdio('alarm', 'self-test'),
+    leonardo: () => pollLeonardo('alarm', 'self-test'),
+    elevenlabs: () => pollElevenLabs('alarm', 'self-test'),
   };
   registerSelfTestReader((provider) => selfTestReads[provider]?.() ?? null);
   void scheduleAutoSelfTest().catch((err) => {
@@ -374,7 +392,7 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'CONSENT_GRANTED') {
-      startAllReaders();
+      startAllReaders('consent-granted');
       return { kind: 'ACK' };
     }
 
@@ -402,7 +420,10 @@ browser.runtime.onMessage.addListener(
     // Before consent, drop anything that carries user data (tokens, usage).
     // CHATGPT_SET_PLAN is a plain user preference from the options page.
     if (msg.kind !== 'CHATGPT_SET_PLAN' && !(await hasConsent())) {
-      if (__DIAGNOSTICS__ && (msg.kind === 'GEMINI_USAGE' || msg.kind === 'SUNO_BILLING')) received('dropped: no consent');
+      if (msg.kind === 'GEMINI_USAGE' || msg.kind === 'SUNO_BILLING') {
+        startTrace(msg.kind === 'GEMINI_USAGE' ? 'geminiConsumer' : 'suno', 'page').step('consent', 'no-consent').end();
+        if (__DIAGNOSTICS__) received('dropped: no consent');
+      }
       return { kind: 'ACK' };
     }
 
@@ -414,14 +435,21 @@ browser.runtime.onMessage.addListener(
         return { kind: 'ACK' };
       }
       // Snapshot was parsed in the content script and relayed here.
+      const t = startTrace('geminiConsumer', 'page').step('consent', 'ok');
       try {
-        await setGeminiConsumerSnapshot(msg.snapshot);
-      } catch (err) {
-        if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
-        throw err;
+        try {
+          await setGeminiConsumerSnapshot(msg.snapshot);
+        } catch (err) {
+          t.step('store', 'store-failed');
+          if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
+          throw err;
+        }
+        if (__DIAGNOSTICS__) received('stored');
+        scheduleBridgeSend('snapshot');
+        traceStored(t);
+      } finally {
+        t.end();
       }
-      if (__DIAGNOSTICS__) received('stored');
-      scheduleBridgeSend('snapshot');
       await updateBadge();
       console.log('[tokenomics] gemini consumer snapshot received', msg.snapshot);
       return { kind: 'ACK' };
@@ -452,27 +480,37 @@ browser.runtime.onMessage.addListener(
         if (__DIAGNOSTICS__) received('duplicate, not stored again');
         return { kind: 'ACK' };
       }
-      if (!hasSunoBillingNumbers(msg.billing)) {
-        if (__DIAGNOSTICS__) received('dropped: no credit numbers');
-        console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
-        return { kind: 'ACK' };
-      }
-      const now = Date.now();
-      const poll = sunoRenewalPoll(msg.billing, now);
-      let snapshot = mapSunoSnapshot(msg.billing, now);
-      if (poll) {
-        const renewal = trackRenewal(await getRenewal('suno'), poll.balance, poll.purchased, now, SUNO_DAILY_CREDITS);
-        await setRenewal('suno', renewal);
-        snapshot = applyRenewal(poll, renewal, now);
-      }
+      const t = startTrace('suno', 'page').step('consent', 'ok');
+      let snapshot: ProviderUsageSnapshot;
       try {
-        await setSunoSnapshot(snapshot);
-      } catch (err) {
-        if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
-        throw err;
+        if (!hasSunoBillingNumbers(msg.billing)) {
+          t.step('parse', 'bad-shape').step('store', 'skipped').step('sync', 'skipped');
+          if (__DIAGNOSTICS__) received('dropped: no credit numbers');
+          console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
+          return { kind: 'ACK' };
+        }
+        t.step('parse', 'ok');
+        const now = Date.now();
+        const poll = sunoRenewalPoll(msg.billing, now);
+        snapshot = mapSunoSnapshot(msg.billing, now);
+        try {
+          if (poll) {
+            const renewal = trackRenewal(await getRenewal('suno'), poll.balance, poll.purchased, now, SUNO_DAILY_CREDITS);
+            await setRenewal('suno', renewal);
+            snapshot = applyRenewal(poll, renewal, now);
+          }
+          await setSunoSnapshot(snapshot);
+        } catch (err) {
+          t.step('store', 'store-failed');
+          if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
+          throw err;
+        }
+        if (__DIAGNOSTICS__) received('stored');
+        scheduleBridgeSend('snapshot');
+        traceStored(t);
+      } finally {
+        t.end();
       }
-      if (__DIAGNOSTICS__) received('stored');
-      scheduleBridgeSend('snapshot');
       await updateBadge();
       console.log('[tokenomics] suno snapshot received', snapshot);
       return { kind: 'ACK' };
@@ -484,14 +522,14 @@ browser.runtime.onMessage.addListener(
       // A private window's tab is never read through (tab-fetch.ts), so it
       // doesn't start a read either.
       if (sender.tab?.incognito) return { kind: 'ACK' };
-      readNow(msg.provider);
+      readNow(msg.provider, 'site-opened');
       return { kind: 'ACK' };
     }
 
     if (msg.kind === 'SITE_ACTIVITY') {
       // The content script already waited (5 s / 30 s / 90 s after the send), so
       // refresh now — unless the site is rate-limiting us ('activity' respects backoff).
-      readNow(msg.provider);
+      readNow(msg.provider, 'activity');
       return { kind: 'ACK' };
     }
 
@@ -502,7 +540,7 @@ browser.runtime.onMessage.addListener(
       // immediately trigger a usage poll with the fresh token.
       await setElevenLabsFirebaseToken(msg.token);
       console.log('[tokenomics] elevenlabs firebase token received — triggering poll');
-      detach(pollElevenLabs('manual'));
+      detach(pollElevenLabs('manual', 'token-captured'));
       return { kind: 'ACK' };
     }
 
@@ -511,7 +549,7 @@ browser.runtime.onMessage.addListener(
       // Cognito credentials from the leonardo-grab content script. Cache and poll.
       await setLeonardoCredentials(msg.idToken, msg.userSub);
       console.log('[tokenomics] leonardo cognito token received — triggering poll');
-      detach(pollLeonardo('manual'));
+      detach(pollLeonardo('manual', 'token-captured'));
       return { kind: 'ACK' };
     }
 
@@ -523,11 +561,11 @@ browser.runtime.onMessage.addListener(
     if (msg.kind === 'CHATGPT_SET_PLAN') {
       if (msg.plan === 'auto') {
         await setChatGPTPlanOverride(null);
-        await redetectChatGPTPlan('manual');
+        await redetectChatGPTPlan('manual', 'plan-change');
       } else {
         await setChatGPTPlanOverride(msg.plan);
       }
-      await recomputeChatGPTSnapshot();
+      await recomputeChatGPTSnapshot('plan-change');
       return { kind: 'ACK' };
     }
 
@@ -538,17 +576,19 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'SYNC_NOW') {
-      void sendBridgeBatch('settings').catch(() => undefined);
+      void sendBridgeBatch('settings', 'popup-open').catch(() => undefined);
       return { kind: 'ACK' };
     }
 
     if (msg.kind === 'REFRESH_REQUESTED') {
       // Refresh also forces a sync with the Mac (the manual fallback).
-      void sendBridgeBatch('settings').catch(() => undefined);
+      void sendBridgeBatch('settings', 'refresh').catch(() => undefined);
       // geminiConsumer and suno read inside their own tabs: ask those tabs to
       // read now. Bounded and never rejects; not counted in `failed`, since a
       // closed or sleeping tab isn't a failed read.
+      const pageReadsStarted = Date.now();
       const pageReads = askPageReadersToReadNow(browser.tabs, pageReadWaiters, { heal: pageReaderHeal() }).then((r) => {
+        tracePageReads(r, 'refresh', pageReadsStarted);
         if (r.asked > 0) console.log(`[tokenomics] page readers: ${r.answered} of ${r.asked} tab(s) answered`);
         if (__DIAGNOSTICS__) bootLine(`refresh page reads: ${describePageReads(r)}`);
       });
@@ -585,7 +625,7 @@ browser.runtime.onMessage.addListener(
         ['udio', () => pollUdio('manual')],
         ['chatgpt', async () => {
           await redetectChatGPTPlan('manual');
-          await recomputeChatGPTSnapshot();
+          await recomputeChatGPTSnapshot('refresh');
         }],
       ];
       const [results] = await Promise.all([Promise.allSettled(readers.map(([, read]) => read())), pageReads]);
@@ -615,21 +655,26 @@ async function scheduleAlarms(): Promise<void> {
 
 // ── Claude poll ─────────────────────────────────────────────
 
-export async function pollClaude(trigger: PollTrigger): Promise<ReadOutcome> {
+export function pollClaude(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<ReadOutcome> {
+  return withTrace('claude', why, (t) => readClaude(trigger, t));
+}
+
+async function readClaude(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   const existing = await getBackoff();
-  if (skipForBackoff(trigger, existing, Date.now())) {
+  if (backoffGate(t, skipForBackoff(trigger, existing, Date.now()))) {
     console.log(`[tokenomics] skipping claude ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return 'backoff';
   }
 
-  const access = await accessOrNote('claude');
+  const access = await accessOrNote('claude', t);
   if (!access.ok) return access.state;
 
   try {
     const snapshot = await fetchClaudeUsage(access.siteFetch);
+    traceReadOk(t);
     await setClaudeSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setClaudeAuth('authenticated');
@@ -637,8 +682,10 @@ export async function pollClaude(trigger: PollTrigger): Promise<ReadOutcome> {
     await updateBadge();
     console.log(`[tokenomics] claude poll ok (${trigger})`, snapshot);
     await clearSiteTabState('claude');
+    traceStored(t);
     return 'fresh';
   } catch (err) {
+    traceReadError(t, err, { isAuth: (e) => e instanceof AuthError, isRateLimit: (e) => e instanceof RateLimitError });
     if (err instanceof AuthError) {
       await setClaudeAuth('unauthenticated');
       await updateBadge();
@@ -671,13 +718,81 @@ function detach(read: Promise<unknown>): void {
  * (Safari only) the state is remembered for the popup and the reader is
  * skipped, so the last reading stays and nothing is marked signed out.
  */
-async function accessOrNote(provider: TabReadProvider) {
-  const access = await siteAccessFor(provider);
+async function accessOrNote(provider: TabReadProvider, t: TraceRecorder): Promise<SiteAccess> {
+  const access = await tracedAccess(provider, t);
   if (!access.ok) {
     await noteSiteTabState(provider, access.state);
     console.log(`[tokenomics] ${provider}: ${access.state === 'no-tab' ? 'no tab open' : 'tab needs a reload'}, keeping the last reading`);
   }
   return access;
+}
+
+// ── Read traces ─────────────────────────────────────────────
+
+const TRACE_TRIGGER: Record<PollTrigger, TraceTrigger> = {
+  install: 'install',
+  alarm: 'alarm',
+  manual: 'refresh',
+  activity: 'activity',
+};
+
+/** The consent gate, recorded. False: stop. */
+async function consentGate(t: TraceRecorder): Promise<boolean> {
+  const granted = await hasConsent();
+  t.step('consent', granted ? 'ok' : 'no-consent');
+  return granted;
+}
+
+/** The backoff gate, recorded. True: skip this read. */
+function backoffGate(t: TraceRecorder, skip: boolean): boolean {
+  t.step('backoff', skip ? 'backoff' : 'ok');
+  return skip;
+}
+
+/** siteAccessFor, with the tab it found (Safari) recorded. Chrome and Edge have no tab step. */
+async function tracedAccess(provider: TabReadProvider, t: TraceRecorder): Promise<SiteAccess> {
+  let access: SiteAccess;
+  try {
+    access = await siteAccessFor(provider);
+  } catch (err) {
+    if (__SAFARI_BUILD__) t.step('tab', 'inject-failed', lastTabTrace(provider)?.tabs);
+    throw err;
+  }
+  if (__SAFARI_BUILD__) {
+    const result = access.ok ? 'ok' : access.state === 'no-tab' ? 'no-tab' : 'tab-not-ready';
+    t.step('tab', result, lastTabTrace(provider)?.tabs);
+  }
+  return access.ok ? { ok: true, siteFetch: tracedFetch(t, access.siteFetch) } : access;
+}
+
+/**
+ * Ends a read's trace. Safari: a failed read also says whether the
+ * provider's sites are granted (Safari grants them one by one), which no
+ * request error can tell apart. Never throws.
+ */
+async function endTrace(t: TraceRecorder, provider: ProviderId): Promise<void> {
+  try {
+    // Only when the site was actually tried: a skipped read (no consent, backoff) proves nothing.
+    const failed = t.firstFailure();
+    if (__SAFARI_BUILD__ && failed && failed.step !== 'consent' && failed.step !== 'backoff') {
+      const missing = await missingOrigins(provider, browser.permissions);
+      t.step('access', missing.length > 0 ? 'no-access' : 'ok', missing.length > 0 ? missing.length : undefined);
+    }
+  } catch {
+    // The permission check is extra detail only.
+  } finally {
+    t.end();
+  }
+}
+
+/** Runs one read with its trace, ending the trace however the read ends. */
+async function withTrace<T>(provider: ProviderId, why: TraceTrigger, read: (t: TraceRecorder) => Promise<T>): Promise<T> {
+  const t = startTrace(provider, why);
+  try {
+    return await read(t);
+  } finally {
+    await endTrace(t, provider);
+  }
 }
 
 function nextBackoff(prev: { nextDelayMs: number } | null) {
@@ -690,21 +805,26 @@ function nextBackoff(prev: { nextDelayMs: number } | null) {
 
 // ── Midjourney poll ─────────────────────────────────────────
 
-export async function pollMidjourney(trigger: PollTrigger): Promise<ReadOutcome> {
+export function pollMidjourney(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<ReadOutcome> {
+  return withTrace('midjourney', why, (t) => readMidjourney(trigger, t));
+}
+
+async function readMidjourney(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   const existing = await getMidjourneyBackoff();
-  if (skipForBackoff(trigger, existing, Date.now())) {
+  if (backoffGate(t, skipForBackoff(trigger, existing, Date.now()))) {
     console.log(`[tokenomics] skipping midjourney ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return 'backoff';
   }
 
-  const access = await accessOrNote('midjourney');
+  const access = await accessOrNote('midjourney', t);
   if (!access.ok) return access.state;
 
   try {
     const snapshot = await fetchMidjourneyUsage(access.siteFetch);
+    traceReadOk(t);
     await setMidjourneySnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setMidjourneyAuth('authenticated');
@@ -712,8 +832,10 @@ export async function pollMidjourney(trigger: PollTrigger): Promise<ReadOutcome>
     await updateBadge();
     console.log(`[tokenomics] midjourney poll ok (${trigger})`, snapshot);
     await clearSiteTabState('midjourney');
+    traceStored(t);
     return 'fresh';
   } catch (err) {
+    traceReadError(t, err, { isAuth: (e) => e instanceof MJAuthError, isRateLimit: (e) => e instanceof MJRateLimitError });
     if (err instanceof MJAuthError) {
       await setMidjourneyAuth('unauthenticated');
       await updateBadge();
@@ -742,18 +864,35 @@ export async function pollMidjourney(trigger: PollTrigger): Promise<ReadOutcome>
  * poll is skipped (the content script will deliver one when the user visits
  * elevenlabs.io).
  */
-export async function pollElevenLabs(trigger: PollTrigger): Promise<ReadOutcome> {
+export function pollElevenLabs(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<ReadOutcome> {
+  return withTrace('elevenlabs', why, (t) => readElevenLabs(trigger, t));
+}
+
+/** The API-key lookup, recorded: `ok (api-key)`, `skipped` (none saved) or `key-store-error`. */
+async function tracedApiKey(provider: ApiKeyProvider, t: TraceRecorder): Promise<string | null> {
+  try {
+    const { key, state } = await lookupApiKey(provider);
+    t.step('key', state === 'ok' ? 'ok' : state === 'none' ? 'skipped' : 'key-store-error', state === 'ok' ? 'api-key' : undefined);
+    return key;
+  } catch (err) {
+    t.step('key', 'key-store-error');
+    throw err;
+  }
+}
+
+async function readElevenLabs(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   const existing = await getElevenLabsBackoff();
-  if (skipForBackoff(trigger, existing, Date.now())) {
+  if (backoffGate(t, skipForBackoff(trigger, existing, Date.now()))) {
     console.log(`[tokenomics] skipping elevenlabs ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return 'backoff';
   }
 
-  const apiKey = await getApiKey('elevenlabs');
+  const apiKey = await tracedApiKey('elevenlabs', t);
   const firebaseToken = apiKey ? null : await getElevenLabsFirebaseToken();
+  if (!apiKey) t.step('credentials', firebaseToken ? 'ok' : 'no-credentials', firebaseToken ? 'site-token' : undefined);
   if (!apiKey && !firebaseToken) {
     // No token yet — the content script hasn't run (user hasn't visited elevenlabs.io).
     console.log('[tokenomics] elevenlabs: no firebase token cached yet, skipping poll');
@@ -763,15 +902,23 @@ export async function pollElevenLabs(trigger: PollTrigger): Promise<ReadOutcome>
   try {
     const snapshot = await fetchElevenLabsUsage(
       apiKey ? { kind: 'apiKey', key: apiKey } : { kind: 'bearer', token: firebaseToken ?? '' },
+      tracedFetch(t, directFetch),
     );
+    traceReadOk(t);
     await setElevenLabsSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
     await setElevenLabsAuth('authenticated');
     await setElevenLabsBackoff(null);
     await updateBadge();
     console.log(`[tokenomics] elevenlabs poll ok (${trigger})`, snapshot);
+    traceStored(t);
     return 'fresh';
   } catch (err) {
+    traceReadError(t, err, {
+      isAuth: (e) => e instanceof ELAuthError,
+      isRateLimit: (e) => e instanceof ELRateLimitError,
+      usingApiKey: apiKey !== null,
+    });
     if (err instanceof ELAuthError) {
       // The captured site token lives ~1 h; once refused it never works again.
       // Drop it (the next elevenlabs.io visit captures a fresh one) instead of
@@ -795,21 +942,26 @@ export async function pollElevenLabs(trigger: PollTrigger): Promise<ReadOutcome>
 
 // ── Grok poll ───────────────────────────────────────────────
 
-export async function pollGrok(trigger: PollTrigger): Promise<ReadOutcome> {
+export function pollGrok(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<ReadOutcome> {
+  return withTrace('grok', why, (t) => readGrok(trigger, t));
+}
+
+async function readGrok(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   const existing = await getGrokBackoff();
-  if (skipForBackoff(trigger, existing, Date.now())) {
+  if (backoffGate(t, skipForBackoff(trigger, existing, Date.now()))) {
     console.log(`[tokenomics] skipping grok ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return 'backoff';
   }
 
-  const access = await accessOrNote('grok');
+  const access = await accessOrNote('grok', t);
   if (!access.ok) return access.state;
 
   try {
     const { snapshot, plan } = await fetchGrokUsage(await getPlanCache<GrokPlanInfo>('grok'), access.siteFetch);
+    traceReadOk(t);
     if (plan) await setPlanCache('grok', plan);
     await setGrokSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
@@ -818,8 +970,10 @@ export async function pollGrok(trigger: PollTrigger): Promise<ReadOutcome> {
     await updateBadge();
     console.log(`[tokenomics] grok poll ok (${trigger})`, snapshot);
     await clearSiteTabState('grok');
+    traceStored(t);
     return 'fresh';
   } catch (err) {
+    traceReadError(t, err, { isAuth: (e) => e instanceof GrokAuthError, isRateLimit: (e) => e instanceof GrokRateLimitError });
     if (err instanceof GrokAuthError) {
       await setGrokAuth('unauthenticated');
       await updateBadge();
@@ -840,17 +994,21 @@ export async function pollGrok(trigger: PollTrigger): Promise<ReadOutcome> {
 
 // ── Perplexity poll ─────────────────────────────────────────
 
-export async function pollPerplexity(trigger: PollTrigger): Promise<ReadOutcome> {
+export function pollPerplexity(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<ReadOutcome> {
+  return withTrace('perplexity', why, (t) => readPerplexity(trigger, t));
+}
+
+async function readPerplexity(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   const existing = await getPerplexityBackoff();
-  if (skipForBackoff(trigger, existing, Date.now())) {
+  if (backoffGate(t, skipForBackoff(trigger, existing, Date.now()))) {
     console.log(`[tokenomics] skipping perplexity ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return 'backoff';
   }
 
-  const access = await accessOrNote('perplexity');
+  const access = await accessOrNote('perplexity', t);
   if (!access.ok) return access.state;
 
   try {
@@ -860,6 +1018,7 @@ export async function pollPerplexity(trigger: PollTrigger): Promise<ReadOutcome>
       await getPlanCache<PerplexityPlan>('perplexity'),
       access.siteFetch,
     );
+    traceReadOk(t);
     await setPlanCache('perplexity', plan);
     await setPerplexityCaps(caps);
     await setPerplexitySnapshot(snapshot);
@@ -869,8 +1028,10 @@ export async function pollPerplexity(trigger: PollTrigger): Promise<ReadOutcome>
     await updateBadge();
     console.log(`[tokenomics] perplexity poll ok (${trigger})`, snapshot);
     await clearSiteTabState('perplexity');
+    traceStored(t);
     return 'fresh';
   } catch (err) {
+    traceReadError(t, err, { isAuth: (e) => e instanceof PxAuthError, isRateLimit: (e) => e instanceof PxRateLimitError });
     if (err instanceof PxAuthError) {
       await setPerplexityAuth('unauthenticated');
       await updateBadge();
@@ -891,22 +1052,27 @@ export async function pollPerplexity(trigger: PollTrigger): Promise<ReadOutcome>
 
 // ── Udio poll ───────────────────────────────────────────────
 
-export async function pollUdio(trigger: PollTrigger): Promise<ReadOutcome> {
+export function pollUdio(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<ReadOutcome> {
+  return withTrace('udio', why, (t) => readUdio(trigger, t));
+}
+
+async function readUdio(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   const existing = await getUdioBackoff();
-  if (skipForBackoff(trigger, existing, Date.now())) {
+  if (backoffGate(t, skipForBackoff(trigger, existing, Date.now()))) {
     console.log(`[tokenomics] skipping udio ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return 'backoff';
   }
 
-  const access = await accessOrNote('udio');
+  const access = await accessOrNote('udio', t);
   if (!access.ok) return access.state;
 
   try {
     const stored = await browser.storage.local.get('udioPool');
     const { snapshot, pool } = await fetchUdioUsage((stored.udioPool as MonthlyPool | undefined) ?? null, access.siteFetch);
+    traceReadOk(t);
     await setProviderData({ udioPool: pool });
     await setUdioSnapshot(snapshot);
     scheduleBridgeSend('snapshot');
@@ -915,8 +1081,10 @@ export async function pollUdio(trigger: PollTrigger): Promise<ReadOutcome> {
     await updateBadge();
     console.log(`[tokenomics] udio poll ok (${trigger})`, snapshot);
     await clearSiteTabState('udio');
+    traceStored(t);
     return 'fresh';
   } catch (err) {
+    traceReadError(t, err, { isAuth: (e) => e instanceof UdioAuthError, isRateLimit: (e) => e instanceof UdioRateLimitError });
     if (err instanceof UdioAuthError) {
       await setUdioAuth('unauthenticated');
       await updateBadge();
@@ -944,17 +1112,21 @@ export async function pollUdio(trigger: PollTrigger): Promise<ReadOutcome> {
  * delivers it via LEONARDO_TOKEN message. If no credentials are cached yet,
  * the poll is skipped.
  */
-export async function pollLeonardo(trigger: PollTrigger): Promise<ReadOutcome> {
+export function pollLeonardo(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<ReadOutcome> {
+  return withTrace('leonardo', why, (t) => readLeonardo(trigger, t));
+}
+
+async function readLeonardo(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   const existing = await getLeonardoBackoff();
-  if (skipForBackoff(trigger, existing, Date.now())) {
+  if (backoffGate(t, skipForBackoff(trigger, existing, Date.now()))) {
     console.log(`[tokenomics] skipping leonardo ${trigger} poll, backoff until`, new Date(existing?.until ?? 0));
     return 'backoff';
   }
 
-  const apiKey = await getApiKey('leonardo');
+  const apiKey = await tracedApiKey('leonardo', t);
   // Session endpoint first (fresh token; in Safari read through an open
   // app.leonardo.ai tab, see site-transport.ts); credentials captured by the
   // content script are the fallback. The balance itself is read from the
@@ -963,13 +1135,14 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<ReadOutcome> {
   let accessError: unknown = null;
   const access = apiKey
     ? null
-    : await siteAccessFor('leonardo').catch((err: unknown) => {
+    : await tracedAccess('leonardo', t).catch((err: unknown) => {
         accessError = err;
         return null;
       });
   const sessionCreds = access?.ok ? await fetchLeonardoSessionCredentials(access.siteFetch) : null;
   const capturedCreds = apiKey || sessionCreds ? null : await getLeonardoCredentials();
   const creds = sessionCreds ?? capturedCreds;
+  if (!apiKey) t.step('credentials', creds ? 'ok' : 'no-credentials', sessionCreds ? 'session' : capturedCreds ? 'captured' : undefined);
   if (!apiKey && !creds) {
     if (accessError) {
       console.error('[tokenomics] leonardo poll failed', accessError);
@@ -987,9 +1160,11 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<ReadOutcome> {
   }
 
   try {
+    const fetchFn = tracedFetch(t, directFetch);
     const poll = apiKey
-      ? await fetchLeonardoUsageWithApiKey(apiKey)
-      : await fetchLeonardoUsage(creds?.idToken ?? '', creds?.userSub ?? '');
+      ? await fetchLeonardoUsageWithApiKey(apiKey, fetchFn)
+      : await fetchLeonardoUsage(creds?.idToken ?? '', creds?.userSub ?? '', fetchFn);
+    traceReadOk(t);
     const now = Date.now();
     const renewal = trackRenewal(await getRenewal('leonardo'), poll.balance, poll.purchased, now, LEONARDO_DAILY_TOKENS);
     await setRenewal('leonardo', renewal);
@@ -1001,8 +1176,14 @@ export async function pollLeonardo(trigger: PollTrigger): Promise<ReadOutcome> {
     await updateBadge();
     console.log(`[tokenomics] leonardo poll ok (${trigger})`, snapshot);
     if (access?.ok) await clearSiteTabState('leonardo');
+    traceStored(t);
     return 'fresh';
   } catch (err) {
+    traceReadError(t, err, {
+      isAuth: (e) => e instanceof LeoAuthError,
+      isRateLimit: (e) => e instanceof LeoRateLimitError,
+      usingApiKey: apiKey !== null,
+    });
     if (err instanceof LeoAuthError) {
       // Refused captured credentials never recover; drop them rather than retry forever.
       if (capturedCreds) await clearLeonardoCredentials();
@@ -1064,10 +1245,10 @@ async function saveApiKey(provider: ApiKeyProvider, rawKey: string): Promise<Ext
   // Clear stale state from the old credential source, then poll with the key.
   if (provider === 'elevenlabs') {
     await setElevenLabsBackoff(null);
-    void pollElevenLabs('manual').catch(() => undefined);
+    void pollElevenLabs('manual', 'key-saved').catch(() => undefined);
   } else {
     await setLeonardoBackoff(null);
-    void pollLeonardo('manual').catch(() => undefined);
+    void pollLeonardo('manual', 'key-saved').catch(() => undefined);
   }
   return { kind: 'API_KEY_RESULT', ok: true };
 }
@@ -1080,18 +1261,22 @@ async function recordChatGPTMessage(model: string | null, ts: number): Promise<v
   const next = pruneEvents([...existing, event], Date.now());
   await setChatGPTEvents(next);
   console.log(`[tokenomics] chatgpt message observed (model=${model ?? 'unknown'})`);
-  await recomputeChatGPTSnapshot();
+  await recomputeChatGPTSnapshot('message');
 }
 
-export async function recomputeChatGPTSnapshot(): Promise<ReadOutcome> {
+export function recomputeChatGPTSnapshot(why: TraceTrigger = 'refresh'): Promise<ReadOutcome> {
+  return withTrace('chatgpt', why, (t) => readChatGPT(t));
+}
+
+async function readChatGPT(t: TraceRecorder): Promise<ReadOutcome> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return 'no-consent';
+  if (!(await consentGate(t))) return 'no-consent';
   // Exact first: chat limits (conversation/init) + Codex allowance (/wham/usage)
   // via the web session token.
   // Safari with no usable chatgpt.com tab: keep whatever is stored (exact or
   // estimate). The estimate only changes when a tab reports a message anyway.
-  const access = await accessOrNote('chatgpt');
+  const access = await accessOrNote('chatgpt', t);
   if (!access.ok) return access.state;
   const stored = await browser.storage.local.get('chatgptCaps');
   const prior = (stored.chatgptCaps as ChatGPTCaps | undefined) ?? {};
@@ -1099,6 +1284,7 @@ export async function recomputeChatGPTSnapshot(): Promise<ReadOutcome> {
   try {
     exactReading = await fetchExactChatGPTReading(prior, Date.now(), access.siteFetch);
   } catch (err) {
+    traceReadError(t, err, { isAuth: (e) => e instanceof ChatGPTAuthError, isRateLimit: () => false });
     if (!(err instanceof ChatGPTAuthError)) throw err;
     // Signed out: no estimate either (it would count against a plan we can't see).
     await setChatGPTAuth('unauthenticated');
@@ -1109,19 +1295,26 @@ export async function recomputeChatGPTSnapshot(): Promise<ReadOutcome> {
   }
   await clearSiteTabState('chatgpt');
   if (exactReading) {
+    traceReadOk(t);
     await setChatGPTAuth('authenticated');
     await setProviderData({ chatgptCaps: exactReading.caps });
     const exact = exactReading.snapshot;
     await setChatGPTSnapshot(exact);
     scheduleBridgeSend('snapshot');
     await updateBadge();
+    traceStored(t);
     return 'fresh';
   }
 
+  // No exact reading: a failed request already says why; answers that
+  // couldn't be read say it here. Either way the read didn't get its numbers.
+  t.step('parse', t.hasFailure() ? 'skipped' : 'bad-shape');
+  t.outcome(false);
   // Fallback: local-counter estimate (token/endpoint unavailable).
   const [events, plan] = await Promise.all([getChatGPTEvents(), getChatGPTPlanEffective()]);
   if (events.length === 0 && plan === 'unknown') {
     // Nothing observed yet and no plan known — leave the empty state alone.
+    t.step('estimate', 'skipped');
     return 'estimate';
   }
   const snapshot = deriveSnapshot(events, plan);
@@ -1132,27 +1325,48 @@ export async function recomputeChatGPTSnapshot(): Promise<ReadOutcome> {
     if (stored?.estimated) await clearChatGPTSnapshot();
     scheduleBridgeSend('snapshot');
     await updateBadge();
+    t.step('estimate', 'skipped');
     return 'estimate';
   }
   await setChatGPTSnapshot(snapshot);
   scheduleBridgeSend('snapshot');
   await updateBadge();
+  t.step('estimate', 'ok', 'estimate');
+  t.step('store', 'ok');
   return 'estimate';
 }
 
-async function redetectChatGPTPlan(trigger: PollTrigger): Promise<void> {
+async function redetectChatGPTPlan(trigger: PollTrigger, why: TraceTrigger = TRACE_TRIGGER[trigger]): Promise<void> {
+  const t = startTrace('chatgpt', why);
+  let detected = false;
+  try {
+    detected = await detectPlan(trigger, t);
+  } finally {
+    // Ended before the recompute below starts its own trace.
+    await endTrace(t, 'chatgpt');
+  }
+  // As before tracing: a failed recompute here is logged, not thrown.
+  if (detected) await recomputeChatGPTSnapshot(why).catch((err: unknown) => console.warn('[tokenomics] chatgpt plan detect failed', err));
+}
+
+/** True when a plan was found (the snapshot is then recomputed with it). */
+async function detectPlan(trigger: PollTrigger, t: TraceRecorder): Promise<boolean> {
   // Re-checked here, at the fetch, not only by callers: every path (alarm, site
   // activity, Mac command, plan change) must stop reading once consent is gone.
-  if (!(await hasConsent())) return;
-  const access = await accessOrNote('chatgpt');
-  if (!access.ok) return;
+  if (!(await consentGate(t))) return false;
+  const access = await accessOrNote('chatgpt', t);
+  if (!access.ok) return false;
   try {
     const plan = await detectChatGPTPlan(access.siteFetch);
+    t.step('plan', plan === 'unknown' ? 'skipped' : 'ok');
     await setChatGPTPlanAuto(plan);
+    t.step('store', 'ok');
     console.log(`[tokenomics] chatgpt plan auto-detected as '${plan}' (${trigger})`);
-    if (plan !== 'unknown') await recomputeChatGPTSnapshot();
+    return plan !== 'unknown';
   } catch (err) {
+    t.step(t.last()?.step === 'plan' ? 'store' : 'plan', t.last()?.step === 'plan' ? 'store-failed' : 'error');
     console.warn('[tokenomics] chatgpt plan detect failed', err);
+    return false;
   }
 }
 

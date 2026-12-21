@@ -38,6 +38,7 @@
 import { isRecord, ShapeError } from './shape-error';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 import { nextMonthlyReset } from './snapshot';
+import { directFetch, type SiteFetch } from './site-fetch';
 
 const SUBSCRIPTION_URL = 'https://api.us.elevenlabs.io/v1/user/subscription';
 const THIRTY_DAY_SEC = 30 * 24 * 3600;
@@ -103,8 +104,8 @@ export function authHeaders(credential: ElevenLabsCredential): Record<string, st
  *
  * @param credential - Firebase ID token (captured) or the user's pasted API key.
  */
-async function fetchSubscription(credential: ElevenLabsCredential): Promise<SubscriptionResponse> {
-  const res = await fetch(SUBSCRIPTION_URL, { headers: authHeaders(credential) });
+async function fetchSubscription(credential: ElevenLabsCredential, fetchFn: SiteFetch): Promise<SubscriptionResponse> {
+  const res = await fetchFn(SUBSCRIPTION_URL, { headers: authHeaders(credential) });
 
   if (res.status === 401 || res.status === 403 || (res.status === 400 && (await isInvalidKeyResponse(res)))) {
     throw new AuthError(res.status, credential.kind === 'apiKey');
@@ -145,11 +146,13 @@ async function isInvalidKeyResponse(res: Response): Promise<boolean> {
  * endpoint) is preferred by the caller over the captured Firebase token.
  *
  * @param credential - API key, or the access token from the elevenlabs-grab content script.
+ * @param fetchFn - The background's fetch (a read trace wraps it to record the request).
  */
 export async function fetchElevenLabsUsage(
   credential: ElevenLabsCredential,
+  fetchFn: SiteFetch = directFetch,
 ): Promise<ProviderUsageSnapshot> {
-  const raw = await fetchSubscription(credential);
+  const raw = await fetchSubscription(credential, fetchFn);
   return mapToSnapshot(raw, Date.now());
 }
 
