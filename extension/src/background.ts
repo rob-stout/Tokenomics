@@ -115,15 +115,16 @@ import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
-import { askPageReadersToReadNow, describePageReads } from './page-readers';
+import { askPageReadersToReadNow, describePageReads, settlePong } from './page-readers';
 import {
   checkStalePageReaders,
   continueInstallProbe,
+  forgetRepairs,
   pageReaderHeal,
   pageReadWaiters,
   startInstallProbe,
 } from './page-reader-background';
-import { isDuplicateReading } from './duplicate-readings';
+import { isDuplicateReading, rememberReading } from './duplicate-readings';
 import { missingOrigins, providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor, type SiteAccess } from './site-transport';
 import type { TabReadProvider } from './site-requests';
@@ -218,12 +219,14 @@ function startAllReaders(why: TraceTrigger): void {
   detach(redetectChatGPTPlan('install', why));
 }
 
-browser.runtime.onInstalled.addListener(async () => {
-  // Safari: content scripts in tabs open before this install or update are
-  // cut off. Ask those tabs to read now; one that doesn't answer gets its
-  // scripts back (page-reader-background.ts). No-op on Chrome and Edge.
+browser.runtime.onInstalled.addListener(async (details) => {
+  // Content scripts in tabs open before this install or update are cut off
+  // (or were never there). Ask those tabs to read now; one with no live copy
+  // gets its scripts back (page-reader-background.ts). Not for a browser
+  // update (Chrome's `chrome_update`), where every tab keeps its copy.
   const probeStarted = Date.now();
-  void startInstallProbe()
+  const ownChange = details.reason === 'install' || details.reason === 'update';
+  if (ownChange) void startInstallProbe()
     .then((summary) => {
       if (summary) tracePageReads(summary, 'install', probeStarted);
       if (__DIAGNOSTICS__ && summary) bootLine(`install probe: ${describePageReads(summary)}`);
@@ -298,16 +301,16 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
     // A window can reset with no new reading (Gemini/Suno read only while their
     // tab is open); re-evaluating each minute drops it from the badge.
     void updateBadge();
-    // Safari: an open Gemini/Suno tab whose reading went stale is asked to
-    // read now, and repaired if its script is cut off. Consent-gated here
-    // because the heartbeat itself runs without consent.
-    if (__SAFARI_BUILD__) void probeOrCheckStale();
+    // An open Gemini/Suno tab whose reading went stale is asked to read now,
+    // and repaired if its script is cut off. Consent-gated here because the
+    // heartbeat itself runs without consent.
+    void probeOrCheckStale();
   }
 });
 
 /**
- * Safari, each heartbeat: for the first 10 minutes after an install or
- * update, look again for the open page-reader tabs (Safari's tabs.query can
+ * Each heartbeat: for the first 10 minutes after an install or update, look
+ * again for the open page-reader tabs not found yet (Safari's tabs.query can
  * miss them at first); otherwise the stale check, which is consent-gated
  * because the heartbeat itself runs without consent.
  */
@@ -417,6 +420,15 @@ browser.runtime.onMessage.addListener(
       return { kind: 'ACK' };
     }
 
+    // A page reader's live copy answering a liveness ping (status only): the
+    // tab needs no repair, and its repair count starts afresh.
+    if (msg.kind === 'PAGE_READER_PONG') {
+      if (settlePong(pageReadWaiters, sender.tab?.id, sender.url ?? sender.tab?.url, msg) === 'settled') {
+        void forgetRepairs(sender.tab?.id);
+      }
+      return { kind: 'ACK' };
+    }
+
     // A page reader's answer to Refresh's "read now": status words only, no
     // user data, so it is matched before the consent gate.
     if (msg.kind === 'PAGE_READ_DONE') {
@@ -433,7 +445,7 @@ browser.runtime.onMessage.addListener(
     // page over or retires (page-copy.ts), so copies per tab can be counted.
     if (msg.kind === 'PAGE_READER_STATUS') {
       if (__DIAGNOSTICS__) {
-        const copy = /^[a-z0-9]{1,16}$/.test(msg.copy) ? msg.copy : 'invalid';
+        const copy = /^[a-z0-9]{1,24}$/.test(msg.copy) ? msg.copy : 'invalid';
         const status = ['started', 'took over', 'retired'].includes(msg.status) ? msg.status : 'invalid';
         bootLine(`page reader copy ${msg.site === 'suno' ? 'suno' : 'gemini'} ${copy} in tab ${sender.tab?.id ?? '?'}: ${status}`);
       }
@@ -471,6 +483,7 @@ browser.runtime.onMessage.addListener(
           if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
           throw err;
         }
+        rememberReading(`gemini:${sender.tab?.id}`, msg.snapshot);
         if (__DIAGNOSTICS__) received('stored');
         scheduleBridgeSend('snapshot');
         traceStored(t);
@@ -532,6 +545,7 @@ browser.runtime.onMessage.addListener(
           if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
           throw err;
         }
+        rememberReading(`suno:${sender.tab?.id}`, msg.billing);
         if (__DIAGNOSTICS__) received('stored');
         scheduleBridgeSend('snapshot');
         traceStored(t);

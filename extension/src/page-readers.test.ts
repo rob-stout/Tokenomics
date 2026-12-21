@@ -12,7 +12,9 @@ import {
   PAGE_READER_TAB_PATTERNS,
   relayToBackground,
   sanitizeOutcome,
+  settlePong,
   type PageReadDone,
+  type PageReaderPong,
   type PageReaderTab,
   type PageReaderTabsApi,
   type PageReadWaiters,
@@ -56,6 +58,11 @@ function fakeTabs(byPattern: Record<string, PageReaderTab[]>, answers: Record<nu
       sent.push({ tabId, message });
       const how = answers[tabId] ?? 'done';
       if (how === 'no-receiver') throw new Error('Could not establish connection. Receiving end does not exist.');
+      if (message.kind === 'PAGE_READER_PING') {
+        // A live copy answers at once; a silent tab has none.
+        if (how === 'done' || how === 'empty-reply') setTimeout(() => settlePong(waiters, tabId, urlOf(tabId), { id: message.id, site: 'gemini' }), 1);
+        return undefined;
+      }
       if (how === 'done' || how === 'empty-reply') answer(tabId, message.id);
       if (how === 'other-tab') answer(tabId + 100, message.id);
       if (how === 'other-site') answer(tabId, message.id, 'https://evil.example/');
@@ -200,7 +207,7 @@ test('page readers: an answer from another site in the asked tab does not settle
 
 // ── repairing a tab that doesn't answer (Safari) ─────────────────────────────
 
-test('repair: a tab that times out gets its scripts back and is asked again', async () => {
+test('repair: a tab with no live copy (no ping answer) gets its scripts back and is asked to read', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 1 }] }, { 1: 'silent' });
   const healed: number[] = [];
   const summary = await askPageReadersToReadNow(f.api, f.waiters, {
@@ -213,21 +220,25 @@ test('repair: a tab that times out gets its scripts back and is asked again', as
     },
   });
   assert.deepEqual(healed, [1]);
-  assert.equal(f.sent.length, 2, 'asked once more after the repair');
+  assert.deepEqual(
+    f.sent.map((s) => (s.message as { kind: string }).kind),
+    ['PAGE_READER_PING', 'PAGE_READ_NOW'],
+    'pinged, repaired, then asked to read once',
+  );
   assert.deepEqual(summary.tabs, [
     {
       pattern: GEMINI,
       tabId: 1,
       result: 'answered',
       outcome: GEMINI_OUTCOME,
-      reattach: { before: 'timeout', attached: 'all', detail: 'gemini-main ok, gemini-watch ok' },
+      reattach: { before: 'no ping answer', attached: 'all', detail: 'gemini-main ok, gemini-watch ok' },
     },
   ]);
   assert.equal(summary.answered, 1);
   assert.equal(
     describePageReads(summary),
-    'gemini.google.com: query 1 tab; tab 1: timeout; reattached (gemini-main ok, gemini-watch ok), then: ' +
-      'consent yes, main answered, read http-400, relay skipped | suno.com: url query 0; all tabs 1, 0 with url, 0 on the site',
+    'gemini.google.com: query 1 tab; tab 1: no ping answer; reattached (gemini-main ok, gemini-watch ok), then: ' +
+      'consent yes, main answered, read http-400, relay skipped | suno.com: query 0 tabs',
   );
 });
 
@@ -237,10 +248,10 @@ test('repair: a send with no receiver is repaired too; a failed injection is rep
     timeoutMs: 30,
     heal: async () => ({ attached: 'none', detail: 'suno-watch failed (Error: Could not execute script on this tab.)' }),
   });
-  assert.equal(f.sent.length, 1, 'no second ask when nothing went in');
+  assert.equal(f.sent.length, 1, 'only the ping: no read ask when nothing went in');
   assert.equal(
     describePageReads(summary),
-    'gemini.google.com: url query 0; all tabs 1, 0 with url, 0 on the site | suno.com: query 1 tab; tab 2: send-failed: Error: Could not establish connection. ' +
+    'gemini.google.com: query 0 tabs | suno.com: query 1 tab; tab 2: send-failed: Error: Could not establish connection. ' +
       'Receiving end does not exist.; reattach failed (suno-watch failed (Error: Could not execute script on this tab.))',
   );
 });
@@ -258,7 +269,7 @@ test('repair: a partial injection is still asked again; a tab that answers is ne
   assert.deepEqual(healed, [1]);
   const tab1 = summary.tabs.find((t) => t.tabId === 1);
   assert.equal(tab1?.result, 'timeout');
-  assert.match(describePageReads(summary), /tab 1: timeout; partly reattached \(gemini-main failed \(TypeError: world\), gemini-watch ok\), then: timeout/);
+  assert.match(describePageReads(summary), /tab 1: no ping answer; partly reattached \(gemini-main failed \(TypeError: world\), gemini-watch ok\), then: timeout/);
 });
 
 // ── page-controlled text never reaches a log line ────────────────────────────
@@ -303,7 +314,7 @@ test('page readers: the self-test line names each site, its tab count and each h
   assert.equal(
     line,
     'gemini.google.com: query 2 tabs; tab 1: consent yes, main answered, read http-400, relay skipped; tab 2: skipped (incognito)' +
-      ' | suno.com: url query 0; all tabs 2, 0 with url, 0 on the site',
+      ' | suno.com: query 0 tabs',
   );
   assert.equal(
     describePageReads({
@@ -345,8 +356,8 @@ test('relay to background: ok, failed with the error label, or timeout; never re
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 
 function capture() {
-  const sent: PageReadDone[] = [];
-  return { sent, send: async (done: PageReadDone) => void sent.push(done) };
+  const sent: (PageReadDone | PageReaderPong)[] = [];
+  return { sent, send: async (done: PageReadDone | PageReaderPong) => void sent.push(done) };
 }
 
 test('page-read listener: reacts to PAGE_READ_NOW only and never claims a reply', async () => {
@@ -403,49 +414,58 @@ test('page readers start only in the top frame of their own site (a tab can navi
   assert.equal(mayStartPageReader({ top, location: { hostname: 'suno.com' } }, 'suno.com'), false, 'a sub-frame');
 });
 
-// ── Safari's tabs.query({ url }) coming back empty ───────────────────────────
-
-test('tabs: an empty URL query falls back to every tab, matched on its own url', async () => {
-  const waiters = createPageReadWaiters();
-  const sent: number[] = [];
-  const all = [
-    { id: 1, url: 'https://gemini.google.com/app/abc' },
-    { id: 2, url: 'https://suno.com/create' },
-    { id: 3 }, // a site without access: no url
-    { id: 4, url: 'https://gemini.google.com.evil.example/' },
-  ];
-  const api: PageReaderTabsApi = {
-    query: async ({ url }) => (url === undefined ? all : []),
-    async sendMessage(tabId, message) {
-      sent.push(tabId);
-      setTimeout(() => waiters.settle(tabId, undefined, { id: message.id, outcome: GEMINI_OUTCOME }), 1);
-    },
-  };
-  const summary = await askPageReadersToReadNow(api, waiters, { timeoutMs: 1_000 });
-  assert.deepEqual(sent.sort(), [1, 2]);
-  assert.deepEqual(summary.queries, [
-    { pattern: GEMINI, found: 1, fallback: { total: 4, withUrl: 3 } },
-    { pattern: SUNO, found: 1, fallback: { total: 4, withUrl: 3 } },
-  ]);
-  assert.match(describePageReads(summary), /^gemini\.google\.com: url query 0; all tabs 4, 3 with url, 1 on the site; tab 1: /);
-});
-
-test('tabs: a URL query that throws also falls back, and says so', async () => {
-  const api: PageReaderTabsApi = {
-    query: async ({ url }) => {
-      if (url !== undefined) throw new Error('no');
-      return [];
-    },
-    sendMessage: async () => undefined,
-  };
-  const summary = await askPageReadersToReadNow(api, createPageReadWaiters(), { timeoutMs: 10, patterns: [SUNO] });
-  assert.equal(describePageReads(summary), 'suno.com: query threw Error: no; all tabs 0, 0 with url, 0 on the site');
-});
-
 test('repair: an injection that hangs is given up on, so Refresh is bounded', async () => {
   const f = fakeTabs({ [GEMINI]: [{ id: 1 }] }, { 1: 'silent' });
   const started = Date.now();
   const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 20, heal: () => new Promise(() => undefined) });
-  assert.ok(Date.now() - started < 3_500 + 500);
-  assert.match(describePageReads(summary), /tab 1: timeout; reattach failed \(TimeoutError: re-attach took longer than 3000 ms\)/);
+  assert.ok(Date.now() - started < 1_000 + 3_000 + 500, 'ping + re-attach limit');
+  assert.match(describePageReads(summary), /tab 1: no ping answer; reattach failed \(TimeoutError: re-attach took longer than 3000 ms\)/);
+});
+
+test('repair: a live but slow tab answers the ping, so it is never repaired, just timed out', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 1 }] });
+  // Its copy answers the ping at once but takes too long to read.
+  const slow: PageReaderTabsApi = {
+    query: f.api.query,
+    async sendMessage(tabId, message) {
+      if (message.kind === 'PAGE_READ_NOW') return undefined;
+      return f.api.sendMessage(tabId, message);
+    },
+  };
+  let healed = 0;
+  const summary = await askPageReadersToReadNow(slow, f.waiters, { timeoutMs: 30, heal: async () => ((healed += 1), { attached: 'all', detail: 'x' }) });
+  assert.equal(healed, 0);
+  assert.deepEqual(summary.tabs, [{ pattern: GEMINI, tabId: 1, result: 'timeout' }]);
+});
+
+test('repair: a tab not loaded (restored at launch) or frozen is never injected into', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 1, status: 'unloaded' }, { id: 2, frozen: true, status: 'complete' }] }, { 1: 'silent', 2: 'silent' });
+  let healed = 0;
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 20, heal: async () => ((healed += 1), { attached: 'all', detail: 'x' }) });
+  assert.equal(healed, 0);
+  assert.match(describePageReads(summary), /tab 1: no ping answer; reattach failed \(tab not loaded\); tab 2: no ping answer; reattach failed \(tab frozen\)/);
+});
+
+test('page-read listener: only the current copy answers a ping, at once and without reading', async () => {
+  const c = capture();
+  let reads = 0;
+  let current = true;
+  const listener = pageReadListener('suno', async () => ((reads += 1), null), c.send, () => current);
+  listener({ kind: 'PAGE_READER_PING', id: 'p1' });
+  current = false;
+  listener({ kind: 'PAGE_READER_PING', id: 'p2' });
+  await tick();
+  assert.equal(reads, 0);
+  assert.deepEqual(c.sent, [{ kind: 'PAGE_READER_PONG', id: 'p1', site: 'suno' }]);
+});
+
+test('tabs (Chrome and Edge): an empty URL query is trusted, no listing of every tab', async () => {
+  const asked: (string | undefined)[] = [];
+  const api: PageReaderTabsApi = {
+    query: async ({ url }) => (asked.push(url), []),
+    sendMessage: async () => undefined,
+  };
+  const summary = await askPageReadersToReadNow(api, createPageReadWaiters(), { timeoutMs: 10, patterns: [SUNO] });
+  assert.deepEqual(asked, [SUNO]);
+  assert.equal(describePageReads(summary), 'suno.com: query 0 tabs');
 });

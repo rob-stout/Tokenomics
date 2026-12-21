@@ -28,55 +28,65 @@ declare const __DIAGNOSTICS__: boolean;
 const TAG = '__tokenomics_gemini_msg__';
 
 if (mayStartPageReader(window, 'gemini.google.com')) {
+  // Declared before the copy check below, which can retire this copy at once.
+  let onWindowMessage: ((event: MessageEvent) => void) | undefined;
+  let onRuntimeMessage: ((message: unknown) => undefined) | undefined;
+  let retired = false;
   // Newest copy wins (page-copy.ts): this relay takes the page over from any
-  // older one (cut off by an update, or a duplicate in another world), which
-  // stops relaying and answering once it sees the newer claim.
-  const copy = claimPageCopy(document, 'data-tokenomics-gemini-relay');
+  // older one (cut off by an update, or a copy in another world), which
+  // stops relaying and answering once it hears of this one.
+  const copy = claimPageCopy(document, 'gemini-relay');
   const status = (s: PageReaderStatus['status']) => {
     if (!__DIAGNOSTICS__) return;
     const message: ExtensionMessage = { kind: 'PAGE_READER_STATUS', site: 'gemini', copy: copy.token, status: s };
     void browser.runtime.sendMessage(message).catch(() => undefined);
   };
-  let retired = false;
-  const stillCurrent = (): boolean => {
-    if (!retired && !copy.isCurrent()) {
-      retired = true;
-      status('retired');
-    }
-    return !retired;
-  };
-
-  // gemini-main.ts makes its usage request only after this says the user
-  // agreed. A fresh relay also tells an older MAIN copy still in the page
-  // the current consent, so a STOP the cut-off relay could not pass reaches it.
-  relayConsentToMainWorld(TAG);
-
-  const relay = createGeminiRelay({
-    win: window,
-    tag: TAG,
-    hasConsent,
-    sendUsage: (snapshot) => {
-      const message: ExtensionMessage = { kind: 'GEMINI_USAGE', snapshot };
-      return browser.runtime.sendMessage(message);
-    },
+  copy.onRetire(() => {
+    retired = true;
+    if (onWindowMessage) window.removeEventListener('message', onWindowMessage);
+    if (onRuntimeMessage) browser.runtime.onMessage.removeListener(onRuntimeMessage);
+    status('retired');
   });
-  window.addEventListener('message', (event: MessageEvent) => {
-    if (stillCurrent()) relay.onWindowMessage(event);
-  });
+  const stillCurrent = (): boolean => !retired && copy.isCurrent();
 
-  // Refresh in the popup: read now instead of waiting for the page's timer,
-  // which the browser throttles in background tabs. The answer (how each hop
-  // went, status words only) goes back as its own PAGE_READ_DONE message
-  // once the reading has reached the background. A retired copy stays quiet.
-  const answer = pageReadListener(
-    'gemini',
-    async () => (stillCurrent() ? relay.readNow() : null),
-    (done) => {
-      const message: ExtensionMessage = done;
-      return browser.runtime.sendMessage(message);
-    },
-  );
-  browser.runtime.onMessage.addListener(answer);
+  if (!retired) {
+    // gemini-main.ts makes its usage request only after this says the user
+    // agreed. A fresh relay also tells an older MAIN copy still in the page
+    // the current consent, so a STOP the cut-off relay could not pass reaches
+    // it (a MAIN copy from released 1.1.5 has no consent gate to stop).
+    relayConsentToMainWorld(TAG);
 
-  status(copy.tookOver ? 'took over' : 'started');
+    const relay = createGeminiRelay({
+      win: window,
+      tag: TAG,
+      hasConsent,
+      sendUsage: (snapshot) => {
+        const message: ExtensionMessage = { kind: 'GEMINI_USAGE', snapshot };
+        return browser.runtime.sendMessage(message);
+      },
+    });
+    onWindowMessage = (event: MessageEvent) => {
+      // Only our tag's messages are worth a copy check.
+      if ((event.data as { tag?: unknown } | null)?.tag === TAG && stillCurrent()) relay.onWindowMessage(event);
+    };
+    window.addEventListener('message', onWindowMessage);
+
+    // Refresh in the popup: read now instead of waiting for the page's timer,
+    // which the browser throttles in background tabs. The answer (how each
+    // hop went, status words only) goes back as its own PAGE_READ_DONE
+    // message once the reading has reached the background. A retired copy
+    // stays quiet, and only the current copy answers a liveness ping.
+    onRuntimeMessage = pageReadListener(
+      'gemini',
+      async () => (stillCurrent() ? relay.readNow() : null),
+      (answer) => {
+        const message: ExtensionMessage = answer;
+        return browser.runtime.sendMessage(message);
+      },
+      stillCurrent,
+    );
+    browser.runtime.onMessage.addListener(onRuntimeMessage);
+
+    status(copy.tookOver ? 'took over' : 'started');
+  }
 }
