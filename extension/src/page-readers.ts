@@ -445,15 +445,14 @@ function notPrivate(tabs: readonly PageReaderTab[]): PageReaderTab[] {
 }
 
 /**
- * Private (incognito) windows are never read. Chrome and Edge always report
- * `incognito` on a tab (a required field of tabs.Tab), so there a tab without
- * it counts as private. Safari: not yet confirmed live that every listed tab
- * carries it (the self-test counts the flags: `tabs.incognito`), and if it
- * didn't, failing closed would stop every in-tab read; until confirmed only
- * `true` counts there. One rule for every page-reader path.
+ * Private (incognito) windows are never read. Every browser reports
+ * `incognito` on a listed tab (a required field of tabs.Tab in Chrome and
+ * Edge; confirmed live in Safari 27.2: 42 of 42 tabs, 0 missing, from the
+ * self-test's `tabs.incognito` line), so a tab without it counts as private.
+ * One rule for every page-reader path.
  */
 export function isPrivateTab(tab: { incognito?: boolean }): boolean {
-  return SAFARI_BUILD ? tab.incognito === true : tab.incognito !== false;
+  return tab.incognito !== false;
 }
 
 export async function findSiteTabs(

@@ -150,8 +150,9 @@ async function readOne(provider: ProviderId): Promise<CheckResult> {
 /** Every provider, one after another (caller gates on consent). */
 /**
  * `true 0, false 5, missing 0`: how many listed tabs say they are in a
- * private window, say they are not, or don't say. Counts only. Settles live
- * whether Safari always sets `incognito` (page-readers.ts isPrivateTab).
+ * private window, say they are not, or don't say. Counts only. Keeps an eye
+ * on page-readers.ts isPrivateTab's assumption that every listed tab says
+ * (Safari 27.2: always did), since a tab that doesn't is never read.
  */
 export function describeIncognitoFlags(tabs: readonly { incognito?: unknown }[]): string {
   const count = (test: (v: unknown) => boolean) => tabs.filter((t) => test(t.incognito)).length;

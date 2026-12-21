@@ -12,10 +12,10 @@ test('tabs: an empty URL query falls back to every tab, matched on its own url',
   const waiters = createPageReadWaiters();
   const sent: number[] = [];
   const all = [
-    { id: 1, url: 'https://gemini.google.com/app/abc' },
-    { id: 2, url: 'https://suno.com/create' },
-    { id: 3 }, // a site without access: no url
-    { id: 4, url: 'https://gemini.google.com.evil.example/' },
+    { id: 1, incognito: false, url: 'https://gemini.google.com/app/abc' },
+    { id: 2, incognito: false, url: 'https://suno.com/create' },
+    { id: 3, incognito: false }, // a site without access: no url
+    { id: 4, incognito: false, url: 'https://gemini.google.com.evil.example/' },
   ];
   const api: PageReaderTabsApi = {
     query: async ({ url }) => (url === undefined ? all : []),
