@@ -45,11 +45,13 @@ export interface RelayReport {
 
 export interface PageReadOutcome extends RelayReport {
   site: 'gemini' | 'suno';
-  /** The ISOLATED script's own consent check. */
-  consent: boolean;
+  /** The ISOLATED script's own consent check (null: the read threw before it said). */
+  consent: boolean | null;
   /** Gemini only: whether its MAIN-world script answered READ_NOW. */
   mainWorld?: 'answered' | 'timeout' | 'not-asked';
   read: PageReadResult;
+  /** `script-error` only: the error's name and first message line, capped. */
+  error?: string;
 }
 
 /** The content script's answer once its read (if any) has reached the background. */
@@ -145,6 +147,46 @@ function replyShape(reply: unknown): string {
   return typeof reply;
 }
 
+/**
+ * The `runtime.onMessage` listener for a page reader's content script. It
+ * answers PAGE_READ_NOW and nothing else (undefined for every other message,
+ * so it never claims a reply it doesn't own), and its answer never rejects: a
+ * read that throws still comes back as PAGE_READ_DONE naming the error. A
+ * rejected reply reaches the background as a bare `undefined` in Safari,
+ * which said nothing about where the read broke.
+ */
+export function pageReadListener(
+  site: PageReadOutcome['site'],
+  read: () => Promise<Omit<PageReadOutcome, 'site'>>,
+): (message: unknown) => Promise<PageReadDone> | undefined {
+  return (message) => {
+    if (!isPageReadRequest(message)) return undefined;
+    let reading: Promise<Omit<PageReadOutcome, 'site'>>;
+    try {
+      reading = read();
+    } catch (err) {
+      reading = Promise.reject(err);
+    }
+    return reading.then(
+      (outcome): PageReadDone => ({ kind: 'PAGE_READ_DONE', outcome: { ...outcome, site } }),
+      (err: unknown): PageReadDone => ({
+        kind: 'PAGE_READ_DONE',
+        outcome: { site, consent: null, read: 'script-error', relay: 'skipped', error: errorLabel(err) },
+      }),
+    );
+  };
+}
+
+/**
+ * Page readers run in the top frame only (manifest `all_frames` is off). A
+ * copy in a sub-frame (a browser that injects there anyway, or a re-attach)
+ * must stay idle: it can't see the page's MAIN-world script, so it would
+ * answer "read now" with a failure and could win the race for the reply.
+ */
+export function isTopFrame(win: { top: unknown }): boolean {
+  return win.top === win;
+}
+
 function isPageReadDone(value: unknown): value is PageReadDone {
   return (value as Partial<PageReadDone> | null | undefined)?.kind === 'PAGE_READ_DONE';
 }
@@ -228,9 +270,9 @@ function siteOf(pattern: PageReaderPattern): string {
 /** `consent yes, main answered, read http-400, relay skipped`. */
 export function describeOutcome(outcome: PageReadOutcome | null): string {
   if (!outcome) return 'answered without an outcome (older content script?)';
-  const parts = [`consent ${outcome.consent ? 'yes' : 'no'}`];
+  const parts = [`consent ${outcome.consent === null ? '?' : outcome.consent ? 'yes' : 'no'}`];
   if (outcome.mainWorld) parts.push(`main ${outcome.mainWorld}`);
-  parts.push(`read ${outcome.read}`);
+  parts.push(`read ${outcome.read}${outcome.error ? ` (${outcome.error})` : ''}`);
   parts.push(`relay ${outcome.relay}${outcome.relayError ? ` (${outcome.relayError})` : ''}`);
   return parts.join(', ');
 }

@@ -23,9 +23,9 @@ import type { ExtensionMessage } from '../messages';
 import { hasConsent } from '../storage';
 import { pickBilling, readSessionToken } from '../suno';
 import {
-  isPageReadRequest,
+  isTopFrame,
+  pageReadListener,
   relayToBackground,
-  type PageReadDone,
   type PageReadResult,
   type RelayReport,
 } from '../page-readers';
@@ -51,7 +51,8 @@ function worthRetrying(read: PageReadResult): boolean {
 }
 
 const w = window as unknown as Record<string, unknown>;
-if (!w[GUARD_KEY]) {
+// Top frame only (see isTopFrame); one copy per page (see reattach.ts).
+if (!w[GUARD_KEY] && isTopFrame(window)) {
   w[GUARD_KEY] = true;
 
   let lastRunAt = 0;
@@ -120,10 +121,7 @@ if (!w[GUARD_KEY]) {
   // Refresh in the popup: read now instead of waiting for the timer, which the
   // browser throttles in background tabs. fetchAndSend checks consent, and
   // answers once the reading has reached the background, with how it went.
-  browser.runtime.onMessage.addListener((message: unknown) => {
-    if (!isPageReadRequest(message)) return undefined;
-    return fetchAndSend().then((r): PageReadDone => ({ kind: 'PAGE_READ_DONE', outcome: { site: 'suno', ...r } }));
-  });
+  browser.runtime.onMessage.addListener(pageReadListener('suno', fetchAndSend));
 
   // Stop for good only when the page is really going away. A page put in the
   // back/forward cache (persisted) keeps its timer, which resumes on return;

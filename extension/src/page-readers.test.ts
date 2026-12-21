@@ -4,6 +4,8 @@ import {
   askPageReadersToReadNow,
   describePageReads,
   isPageReadRequest,
+  isTopFrame,
+  pageReadListener,
   relayToBackground,
   PAGE_READER_TAB_PATTERNS,
   type PageReaderTab,
@@ -197,4 +199,61 @@ test('page readers: only PAGE_READ_NOW is treated as a read request', () => {
   assert.equal(isPageReadRequest(null), false);
   assert.equal(isPageReadRequest(undefined), false);
   assert.equal(isPageReadRequest('PAGE_READ_NOW'), false);
+});
+
+// ── the content scripts' listener ────────────────────────────────────────────
+
+test('page-read listener: answers only PAGE_READ_NOW, so it never claims another message', () => {
+  let reads = 0;
+  const listener = pageReadListener('suno', async () => {
+    reads += 1;
+    return { consent: true, read: 'ok', relay: 'ok' };
+  });
+  for (const other of [{ kind: 'REFRESH_REQUESTED' }, { kind: 'GEMINI_USAGE' }, null, undefined, 'PAGE_READ_NOW']) {
+    assert.equal(listener(other), undefined);
+  }
+  assert.equal(reads, 0);
+});
+
+test('page-read listener: a read that throws or rejects still answers PAGE_READ_DONE naming the error', async () => {
+  // Safari turned a rejected reply into a bare `undefined` at the background.
+  const rejecting = pageReadListener('gemini', () => Promise.reject(new TypeError('crypto.randomUUID is not a function')));
+  assert.deepEqual(await rejecting({ kind: 'PAGE_READ_NOW' }), {
+    kind: 'PAGE_READ_DONE',
+    outcome: {
+      site: 'gemini',
+      consent: null,
+      read: 'script-error',
+      relay: 'skipped',
+      error: 'TypeError: crypto.randomUUID is not a function',
+    },
+  });
+  const throwing = pageReadListener('suno', () => {
+    throw new Error('sync');
+  });
+  assert.equal((await throwing({ kind: 'PAGE_READ_NOW' }))?.outcome?.error, 'Error: sync');
+  assert.equal(
+    describePageReads({
+      asked: 1,
+      answered: 1,
+      queries: [{ pattern: GEMINI, found: 1 }],
+      tabs: [{ pattern: GEMINI, tabId: 1, result: 'answered', outcome: (await rejecting({ kind: 'PAGE_READ_NOW' }))?.outcome ?? null }],
+    }),
+    'gemini.google.com: query 1 tab; tab 1: consent ?, read script-error (TypeError: crypto.randomUUID is not a function), relay skipped',
+  );
+});
+
+test('page-read listener: a good read answers with its outcome and the site', async () => {
+  const listener = pageReadListener('gemini', async () => ({ consent: true, mainWorld: 'answered', read: 'ok', relay: 'ok' }));
+  assert.deepEqual(await listener({ kind: 'PAGE_READ_NOW' }), {
+    kind: 'PAGE_READ_DONE',
+    outcome: { consent: true, mainWorld: 'answered', read: 'ok', relay: 'ok', site: 'gemini' },
+  });
+});
+
+test('page readers stay idle in sub-frames', () => {
+  const top: { top: unknown } = { top: null };
+  top.top = top;
+  assert.equal(isTopFrame(top), true);
+  assert.equal(isTopFrame({ top }), false);
 });
