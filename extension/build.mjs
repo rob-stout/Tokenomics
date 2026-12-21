@@ -2,6 +2,7 @@ import * as esbuild from 'esbuild';
 import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { safariStubs } from './build-safari.mjs';
 
 const watch = process.argv.includes('--watch');
 // Safari Web Extensions ship as a native-app resource bundle rather than a
@@ -97,6 +98,8 @@ const moduleCtx = await esbuild.context({
     ...(diagnostics ? { 'diagnostics/diagnostics': 'src/diagnostics/diagnostics.ts' } : {}),
   },
   format: 'esm',
+  // Safari: Buy Me a Coffee resolves to an empty stub (build-safari.mjs).
+  plugins: safari ? [safariStubs()] : [],
 });
 
 // Safari's background is a page that loads background.js with a classic
