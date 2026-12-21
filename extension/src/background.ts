@@ -30,6 +30,7 @@ import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSna
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import { collectDiagnostics } from './diagnostics/checks';
 import { describeOrphanProbe, orphanProbeInPage } from './diagnostics/orphan-probe';
+import { isPlausibleGeminiSnapshot } from './gemini';
 import { withTimeout } from './timeout';
 import { describeError } from './diagnostics/report';
 import { maybeRunAutoSelfTest, scheduleAutoSelfTest, SELF_TEST_ALARM } from './diagnostics/auto-run';
@@ -121,6 +122,7 @@ import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScri
 import { askPageReadersToReadNow, describePageReads, settlePong } from './page-readers';
 import {
   checkStalePageReaders,
+  clearOneShotSite,
   continueInstallProbe,
   pageReadWaiters,
   registerOneShotStores,
@@ -487,7 +489,8 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'GEMINI_USAGE') {
-      await storeGeminiReading(msg.snapshot, sender.tab, received);
+      // From a live content script: the site needs no one-shot cadence any more.
+      if (await storeGeminiReading(msg.snapshot, sender.tab, received)) await clearOneShotSite('https://gemini.google.com/*').catch(() => undefined);
       return { kind: 'ACK' };
     }
 
@@ -510,7 +513,7 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'SUNO_BILLING') {
-      await storeSunoReading(msg.billing, sender.tab, received);
+      if (await storeSunoReading(msg.billing, sender.tab, received)) await clearOneShotSite('https://suno.com/*').catch(() => undefined);
       return { kind: 'ACK' };
     }
 
@@ -747,9 +750,10 @@ type ReadingTab = { id?: number; incognito?: boolean } | undefined;
 // A one-shot read (one-shot.ts) stores through the same paths as a relayed
 // reading; its steps belong to the "read now" that ran it.
 registerOneShotStores({
-  gemini: (snapshot, tabId) =>
-    storeGeminiReading(snapshot, { id: tabId }, (o) => bootLine(`one-shot GEMINI_USAGE from tab ${tabId}; ${o}`), true),
-  suno: (billing, tabId) => storeSunoReading(billing, { id: tabId }, (o) => bootLine(`one-shot SUNO_BILLING from tab ${tabId}; ${o}`), true),
+  // The tab's privacy flag rides along, so endPageReading's backstop sees it.
+  gemini: (snapshot, tab) =>
+    storeGeminiReading(snapshot, tab, (o) => bootLine(`one-shot GEMINI_USAGE from tab ${tab.id}; ${o}`), true),
+  suno: (billing, tab) => storeSunoReading(billing, tab, (o) => bootLine(`one-shot SUNO_BILLING from tab ${tab.id}; ${o}`), true),
   probe: __DIAGNOSTICS__ ? probeSilentTab : undefined,
 });
 
@@ -773,6 +777,12 @@ type ReadingLog = (outcome: string) => void;
  * into that trace. Returns whether it was stored.
  */
 async function storeGeminiReading(snapshot: ProviderUsageSnapshot, tab: ReadingTab, log: ReadingLog, forReadNow = false): Promise<boolean> {
+  // Its numbers come from a page: nothing implausible reaches storage or the Mac.
+  if (!isPlausibleGeminiSnapshot(snapshot, Date.now())) {
+    if (!(tab?.incognito === true)) startTrace('geminiConsumer', 'page').step('consent', 'ok').step('parse', 'bad-shape').end();
+    if (__DIAGNOSTICS__) log('dropped: implausible numbers');
+    return false;
+  }
   // Two copies of the page's scripts (possible in Safari) send the same
   // reading within moments: store it once.
   if (isDuplicateReading(`gemini:${tab?.id}`, snapshot)) {

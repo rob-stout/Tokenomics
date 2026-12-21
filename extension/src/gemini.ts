@@ -165,3 +165,33 @@ function utilizationFraction(win: unknown): number {
 function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
 }
+
+// ── Plausibility (a reading from a page is untrusted) ────────────────────────
+
+/** Reset times outside this window around now are not a usage window's. */
+export const RESET_PAST_MS = 24 * 3600_000;
+export const RESET_FUTURE_MS = 8 * 24 * 3600_000;
+
+/**
+ * Whether a Gemini usage snapshot is fit to store and send to the Mac app:
+ * the right provider, utilizations 0–100, reset times empty or within a day
+ * back and eight days ahead, short labels. Its numbers come from a page (the
+ * content script's message, or a one-shot read in the page's own world),
+ * which the page itself could have tampered with. Pure; unit-tested.
+ */
+export function isPlausibleGeminiSnapshot(snapshot: unknown, now: number): snapshot is ProviderUsageSnapshot {
+  const s = snapshot as Partial<ProviderUsageSnapshot> | null | undefined;
+  if (!s || s.provider !== 'geminiConsumer' || !s.shortWindow) return false;
+  const windowOk = (w: unknown): boolean => {
+    const win = w as Partial<WindowUsage> | null;
+    if (!win || typeof win !== 'object') return false;
+    if (typeof win.utilization !== 'number' || !Number.isFinite(win.utilization) || win.utilization < 0 || win.utilization > 100) return false;
+    if (typeof win.label !== 'string' || win.label.length > 40) return false;
+    if (typeof win.windowDurationSec !== 'number' || !Number.isFinite(win.windowDurationSec) || win.windowDurationSec <= 0) return false;
+    if (win.resetsAt === '') return true;
+    if (typeof win.resetsAt !== 'string') return false;
+    const at = Date.parse(win.resetsAt);
+    return Number.isFinite(at) && at >= now - RESET_PAST_MS && at <= now + RESET_FUTURE_MS;
+  };
+  return windowOk(s.shortWindow) && (s.longWindow === null || s.longWindow === undefined || windowOk(s.longWindow));
+}

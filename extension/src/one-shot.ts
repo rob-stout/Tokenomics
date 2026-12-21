@@ -25,10 +25,10 @@
  * signed-out tab isn't read every minute.
  */
 
-import { extractRpc, mapToSnapshot } from './gemini';
+import { extractRpc, isPlausibleGeminiSnapshot, mapToSnapshot } from './gemini';
 import { fetchGeminiUsageInPage } from './content/gemini-usage-fetch';
 import { fetchSunoBillingInPage } from './content/suno-billing-fetch';
-import { allowedReadWord, errorLabel, ONE_SHOT_TIMEOUT_MS, type PageReaderOneShot, type PageReaderPattern, type PageReaderTab } from './page-readers';
+import { allowedReadWord, errorLabel, isPrivateTab, ONE_SHOT_TIMEOUT_MS, type PageReaderOneShot, type PageReaderPattern, type PageReaderTab } from './page-readers';
 import { hasBillingNumbers, pickBilling, SUNO_BILLING_FIELDS, SUNO_BILLING_URL, type SunoBilling } from './suno';
 import type { ProviderUsageSnapshot } from './snapshot';
 
@@ -37,8 +37,8 @@ const SUNO = 'https://suno.com/*';
 
 /** The in-page request's own limit: a little under the whole one-shot's. */
 const IN_PAGE_FETCH_MS = ONE_SHOT_TIMEOUT_MS - 1_000;
-/** The usage answer is a few KB; anything far larger is not it. */
-export const MAX_RESPONSE_CHARS = 200_000;
+export { MAX_GEMINI_RESPONSE_CHARS as MAX_RESPONSE_CHARS } from './content/gemini-usage-fetch';
+import { MAX_GEMINI_RESPONSE_CHARS as MAX_RESPONSE_CHARS } from './content/gemini-usage-fetch';
 
 /** Failed one-shots per tab within the window before it's left alone for a while. */
 export const ONE_SHOT_FAILURE_LIMIT = 3;
@@ -57,9 +57,9 @@ export interface OneShotDeps {
   scripting: ExecuteScriptApi;
   hasConsent: () => Promise<boolean>;
   hasAccess: (pattern: string) => Promise<boolean>;
-  /** The normal store paths (background.ts); reject when storing failed. */
-  storeGemini: (snapshot: ProviderUsageSnapshot, tabId: number) => Promise<unknown>;
-  storeSuno: (billing: SunoBilling, tabId: number) => Promise<unknown>;
+  /** The normal store paths (background.ts), given the tab (its id and privacy); reject when storing failed. */
+  storeGemini: (snapshot: ProviderUsageSnapshot, tab: { id: number; incognito?: boolean }) => Promise<unknown>;
+  storeSuno: (billing: SunoBilling, tab: { id: number; incognito?: boolean }) => Promise<unknown>;
   /** Failed one-shot times per tab id (storage.session in the background). */
   failures: { get(): Promise<Record<string, number[]>>; set(log: Record<string, number[]>): Promise<void> };
   now?: () => number;
@@ -88,9 +88,7 @@ export function geminiFromAnswer(raw: unknown, now: number): { snapshot: Provide
   if (inner === null || inner === undefined) return { read: text.includes('"jSf9Qc"') ? 'parse-empty' : 'no-rpc-entry' };
   try {
     const snapshot = mapToSnapshot(inner, now);
-    const windows = [snapshot.shortWindow, snapshot.longWindow].filter((w) => w !== null);
-    const sane = windows.every((w) => Number.isFinite(w.utilization) && w.utilization >= 0 && w.utilization <= 100);
-    return sane ? { snapshot } : { read: 'bad-shape' };
+    return isPlausibleGeminiSnapshot(snapshot, now) ? { snapshot } : { read: 'bad-shape' };
   } catch {
     // e.g. a reset time no Date can hold
     return { read: 'bad-shape' };
@@ -112,10 +110,22 @@ function recentFailures(log: Record<string, number[]>, tabId: number, now: numbe
 
 export function makeOneShot(deps: OneShotDeps): PageReaderOneShot {
   const now = deps.now ?? Date.now;
+  // The failure log is read-modify-written: one change at a time, so two
+  // one-shots starting together can't both see room under the limit.
+  let logQueue: Promise<unknown> = Promise.resolve();
+  const serialized = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = logQueue.then(work, work);
+    logQueue = next.catch(() => undefined);
+    return next;
+  };
 
-  async function noteFailure(tabId: number): Promise<void> {
+  /**
+   * Counts an attempt as failed BEFORE it runs, and takes it back once it
+   * reads: a one-shot that never settles (a tab that hangs) still counts
+   * toward the limit, so it isn't started again on every Refresh.
+   */
+  async function noteAttempt(tabId: number, at: number): Promise<void> {
     const log = await deps.failures.get().catch((): Record<string, number[]> => ({}));
-    const at = now();
     const next = { ...log, [String(tabId)]: [...recentFailures(log, tabId, at), at] };
     // Keep the most recently failed tabs only.
     const kept = Object.entries(next)
@@ -123,6 +133,18 @@ export function makeOneShot(deps: OneShotDeps): PageReaderOneShot {
       .sort((a, b) => Math.max(...a[1]) - Math.max(...b[1]))
       .slice(-32);
     await deps.failures.set(Object.fromEntries(kept)).catch(() => undefined);
+  }
+
+  async function forgetAttempt(tabId: number, at: number): Promise<void> {
+    const log = await deps.failures.get().catch((): Record<string, number[]> => ({}));
+    // Only this attempt's entry (two attempts can share a millisecond).
+    const times = [...(log[String(tabId)] ?? [])];
+    const index = times.indexOf(at);
+    if (index >= 0) times.splice(index, 1);
+    const next = { ...log };
+    if (times.length > 0) next[String(tabId)] = times;
+    else delete next[String(tabId)];
+    await deps.failures.set(next).catch(() => undefined);
   }
 
   async function run(pattern: PageReaderPattern, tab: PageReaderTab & { id: number }): Promise<ShotResult> {
@@ -143,20 +165,28 @@ export function makeOneShot(deps: OneShotDeps): PageReaderOneShot {
       );
     if (isGemini) {
       const got = geminiFromAnswer(answer, now());
-      return 'read' in got ? { read: got.read, relay: 'skipped' } : stored(deps.storeGemini(got.snapshot, tab.id));
+      return 'read' in got ? { read: got.read, relay: 'skipped' } : stored(deps.storeGemini(got.snapshot, tab));
     }
     const got = sunoFromAnswer(answer);
-    return 'read' in got ? { read: got.read, relay: 'skipped' } : stored(deps.storeSuno(got.billing, tab.id));
+    return 'read' in got ? { read: got.read, relay: 'skipped' } : stored(deps.storeSuno(got.billing, tab));
   }
 
   return async (pattern, tab) => {
-    // Private windows are never read; nothing runs in a page before consent.
-    if (tab.incognito === true) return { read: 'none', relay: 'skipped', detail: 'private window' };
+    // Private windows are never read (isPrivateTab: a tab that doesn't say,
+    // where the browser always says, counts as private); nothing runs in a
+    // page before consent.
+    if (isPrivateTab(tab)) return { read: 'none', relay: 'skipped', detail: 'private window' };
     if (pattern !== GEMINI && pattern !== SUNO) return { read: 'none', relay: 'skipped' };
     if (!(await deps.hasConsent().catch(() => false))) return { read: 'no-consent', relay: 'skipped' };
-    if (!(await deps.hasAccess(pattern).catch(() => false))) return { read: 'cannot-run', relay: 'skipped', detail: 'no access' };
-    const log = await deps.failures.get().catch((): Record<string, number[]> => ({}));
-    if (recentFailures(log, tab.id, now()).length >= ONE_SHOT_FAILURE_LIMIT) return { read: 'rate-limited', relay: 'skipped' };
+    if (!(await deps.hasAccess(pattern).catch(() => false))) return { read: 'no-access', relay: 'skipped' };
+    const at = now();
+    const admitted = await serialized(async () => {
+      const log = await deps.failures.get().catch((): Record<string, number[]> => ({}));
+      if (recentFailures(log, tab.id, at).length >= ONE_SHOT_FAILURE_LIMIT) return false;
+      await noteAttempt(tab.id, at);
+      return true;
+    });
+    if (!admitted) return { read: 'rate-limited', relay: 'skipped' };
     if (deps.probe) await deps.probe(tab.id).catch(() => undefined);
     let result: ShotResult;
     try {
@@ -165,7 +195,7 @@ export function makeOneShot(deps: OneShotDeps): PageReaderOneShot {
       // executeScript refused (the tab can't run scripts until it reloads).
       result = { read: 'cannot-run', relay: 'skipped', detail: errorLabel(err) };
     }
-    if (result.read !== 'ok') await noteFailure(tab.id);
+    if (result.read === 'ok') await serialized(() => forgetAttempt(tab.id, at));
     return result;
   };
 }

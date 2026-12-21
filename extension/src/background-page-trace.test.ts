@@ -30,7 +30,7 @@ g.chrome.storage ??= { local: { get: (_k: unknown, cb: (i: object) => void) => c
 
 const SNAPSHOT = {
   provider: 'geminiConsumer',
-  shortWindow: { label: 'Daily', utilization: 10, resetsAt: '2030-01-01T00:00:00Z', windowDurationSec: 86_400 },
+  shortWindow: { label: 'Daily', utilization: 10, resetsAt: new Date(Date.now() + 3 * 3600_000).toISOString(), windowDurationSec: 86_400 },
   longWindow: null,
   extras: {},
   planLabel: 'Gemini',
@@ -39,7 +39,7 @@ const SNAPSHOT = {
 };
 const GEMINI_TAB = { tab: { id: 7 }, url: 'https://gemini.google.com/app' };
 
-let geminiTabs: { id: number }[] = [];
+let geminiTabs: { id: number; incognito?: boolean }[] = [];
 g.browser.tabs = {
   async query({ url }: { url?: string }) {
     return url === undefined || url.startsWith('https://gemini.google.com') ? geminiTabs : [];
@@ -80,7 +80,7 @@ async function geminiTraces(run: () => Promise<unknown>): Promise<ReadTrace[]> {
 test('worker: a reading that arrives during Refresh’s read-now is part of that read’s one trace', async () => {
   resetMockBrowser();
   backOffCookieReaders();
-  geminiTabs = [{ id: 7 }];
+  geminiTabs = [{ id: 7, incognito: false }];
   const traces = await geminiTraces(() => send({ kind: 'REFRESH_REQUESTED' }));
   assert.equal(traces.length, 1, 'one read, one trace');
   assert.equal(traces[0]?.trigger, 'refresh');

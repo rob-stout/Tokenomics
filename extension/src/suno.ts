@@ -74,11 +74,6 @@ export function readSessionToken(cookieString: string): string | null {
 
 // ── Whitelist (runs in the page, before anything crosses to the extension) ───
 
-/**
- * Reduce an arbitrary billing JSON to the handful of fields we display.
- * Everything else (ids, prices, payment details) is dropped here, in the page.
- * Pure; tolerant of any input shape.
- */
 /** Suno's billing endpoint (read from the suno.com tab with its session token). */
 export const SUNO_BILLING_URL = 'https://studio-api.prod.suno.com/api/billing/info/';
 
@@ -92,6 +87,11 @@ export const SUNO_BILLING_FIELDS = [
   'subscription_type',
 ] as const;
 
+/**
+ * Reduce an arbitrary billing JSON to the handful of fields we display.
+ * Everything else (ids, prices, payment details) is dropped here, in the page.
+ * Pure; tolerant of any input shape.
+ */
 export function pickBilling(raw: unknown): SunoBilling {
   const obj = isRecord(raw) ? raw : {};
   const out: SunoBilling = {};

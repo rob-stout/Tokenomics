@@ -5,8 +5,9 @@
  * tab in a private window is dropped before anything is stored, traced,
  * logged, read, answered or synced to the Mac, whatever its kind (so a kind
  * added later can't slip through). Content scripts also stop themselves
- * (content/may-read.ts), and a private tab's "am I private?" question gets
- * no answer here, which they read as private.
+ * (content/may-read.ts), and a private tab's "am I private?" question is
+ * dropped like the rest: it gets only `{ kind: 'ACK' }`, never the
+ * `TAB_PRIVACY` answer, which they read as private.
  *
  * The extension's own pages (options, popup, self-test) are not sites and
  * may open in a private window; they keep working.

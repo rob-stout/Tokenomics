@@ -22,6 +22,8 @@ async function inPage<T>(fn: (...args: never[]) => Promise<T>, args: unknown[], 
   return JSON.parse(JSON.stringify(await run(...args))) as T;
 }
 
+/** Just before the fixture's reset times, so they are plausible. */
+const NOW = 1795660000_000;
 const INNER = [1, [[11490, 0, 2, [[1796255094, 0]], null, null, 12096], [570, 0, 1, [[1795668294, 0]], null, null, 600]], false];
 const ENVELOPE = `)]}'\n\n200\n${JSON.stringify([['wrb.fr', 'jSf9Qc', JSON.stringify(INNER), null, null, null, 'generic']])}\n`;
 const WIZ = { WIZ_global_data: { SNlM0e: 'at-token', FdrFJe: 'sid', cfb2h: 'bl' } };
@@ -115,9 +117,11 @@ test('suno one-shot: the fields it brings back are all pickBilling reads', () =>
 // ── Checked again here: what comes back is untrusted ──────────────────────
 
 test('gemini answer: parsed with gemini.ts; hostile shapes become status words', () => {
-  const ok = geminiFromAnswer({ status: 'ok', text: ENVELOPE }, 1);
+  const ok = geminiFromAnswer({ status: 'ok', text: ENVELOPE }, NOW);
   assert.ok('snapshot' in ok);
-  assert.deepEqual(ok.snapshot, mapToSnapshot(INNER, 1));
+  assert.deepEqual(ok.snapshot, mapToSnapshot(INNER, NOW));
+  // Resets far from now are not a usage window's: never stored or sent on.
+  assert.deepEqual(geminiFromAnswer({ status: 'ok', text: ENVELOPE }, 1), { read: 'bad-shape' });
   for (const [raw, read] of [
     [null, 'invalid'],
     [{ status: 'pwned; rm -rf' }, 'invalid'],
@@ -127,12 +131,12 @@ test('gemini answer: parsed with gemini.ts; hostile shapes become status words',
     [{ status: 'ok', text: 'hello' }, 'no-rpc-entry'],
     [{ status: 'ok', text: `[["wrb.fr","jSf9Qc","not json"]]` }, 'parse-empty'],
   ] as const) {
-    const got = geminiFromAnswer(raw, 1);
+    const got = geminiFromAnswer(raw, NOW);
     assert.deepEqual(got, { read }, JSON.stringify(raw)?.slice(0, 60));
   }
   const hugeReset = [1, [[1, 0.5, 1, [[1e20, 0]], null, null, 2]], false];
   const env = JSON.stringify([['wrb.fr', 'jSf9Qc', JSON.stringify(hugeReset)]]);
-  assert.deepEqual(geminiFromAnswer({ status: 'ok', text: env }, 1), { read: 'bad-shape' });
+  assert.deepEqual(geminiFromAnswer({ status: 'ok', text: env }, NOW), { read: 'bad-shape' });
 });
 
 test('suno answer: pickBilling again; no credit numbers or hostile values are bad-shape', () => {
@@ -163,7 +167,7 @@ function deps(over: Partial<OneShotDeps> & { answer?: unknown } = {}) {
     storeGemini: async (s) => void stored.push(s),
     storeSuno: async (b) => void stored.push(b),
     failures: { get: async () => log, set: async (l) => void (log = l) },
-    now: () => 1_000_000,
+    now: () => NOW,
     ...over,
   };
   return { d, calls, stored };
@@ -174,11 +178,11 @@ const GEMINI = 'https://gemini.google.com/*' as const;
 
 test('one-shot: Suno runs in the isolated world, Gemini in the page world; a reading is stored through the normal path', async () => {
   const s = deps();
-  assert.deepEqual(await makeOneShot(s.d)(SUNO, { id: 3 }), { read: 'ok', relay: 'ok' });
+  assert.deepEqual(await makeOneShot(s.d)(SUNO, { id: 3, incognito: false }), { read: 'ok', relay: 'ok' });
   assert.equal(s.calls[0]?.world, 'ISOLATED');
   assert.deepEqual(s.stored, [{ totalCreditsLeft: 40, monthlyLimit: 50 }]);
   const g = deps({ answer: { status: 'ok', text: ENVELOPE } });
-  assert.deepEqual(await makeOneShot(g.d)(GEMINI, { id: 4 }), { read: 'ok', relay: 'ok' });
+  assert.deepEqual(await makeOneShot(g.d)(GEMINI, { id: 4, incognito: false }), { read: 'ok', relay: 'ok' });
   assert.equal(g.calls[0]?.world, 'MAIN');
   assert.equal(g.stored.length, 1);
 });
@@ -186,10 +190,12 @@ test('one-shot: Suno runs in the isolated world, Gemini in the page world; a rea
 test('one-shot: never in a private tab, never before consent, never without site access', async () => {
   const p = deps();
   assert.equal((await makeOneShot(p.d)(SUNO, { id: 3, incognito: true })).read, 'none');
+  // Chrome and Edge always say: a tab that doesn't is taken for private.
+  assert.equal((await makeOneShot(p.d)(SUNO, { id: 3 })).read, 'none');
   const c = deps({ hasConsent: async () => false });
-  assert.equal((await makeOneShot(c.d)(SUNO, { id: 3 })).read, 'no-consent');
+  assert.equal((await makeOneShot(c.d)(SUNO, { id: 3, incognito: false })).read, 'no-consent');
   const a = deps({ hasAccess: async () => false });
-  assert.equal((await makeOneShot(a.d)(SUNO, { id: 3 })).read, 'cannot-run');
+  assert.equal((await makeOneShot(a.d)(SUNO, { id: 3, incognito: false })).read, 'no-access', 'not "reload the tab"');
   assert.equal(p.calls.length + c.calls.length + a.calls.length, 0, 'nothing ran in any of those tabs');
 });
 
@@ -201,26 +207,40 @@ test('one-shot: a tab that can\\u2019t run scripts is cannot-run; a store that f
       },
     },
   });
-  const got = await makeOneShot(refused.d)(SUNO, { id: 3 });
+  const got = await makeOneShot(refused.d)(SUNO, { id: 3, incognito: false });
   assert.equal(got.read, 'cannot-run');
   const failing = deps({ storeSuno: async () => Promise.reject(new Error('quota')) });
-  assert.deepEqual(await makeOneShot(failing.d)(SUNO, { id: 3 }), { read: 'ok', relay: 'failed', detail: 'Error: quota' });
+  assert.deepEqual(await makeOneShot(failing.d)(SUNO, { id: 3, incognito: false }), { read: 'ok', relay: 'failed', detail: 'Error: quota' });
 });
 
 test('one-shot: a tab that keeps failing (signed out) is left alone after a few tries', async () => {
   const s = deps({ answer: { status: 'no-token' } });
   const shot = makeOneShot(s.d);
-  for (let i = 0; i < ONE_SHOT_FAILURE_LIMIT; i += 1) assert.equal((await shot(SUNO, { id: 9 })).read, 'no-token');
-  assert.equal((await shot(SUNO, { id: 9 })).read, 'rate-limited');
+  for (let i = 0; i < ONE_SHOT_FAILURE_LIMIT; i += 1) assert.equal((await shot(SUNO, { id: 9, incognito: false })).read, 'no-token');
+  assert.equal((await shot(SUNO, { id: 9, incognito: false })).read, 'rate-limited');
   assert.equal(s.calls.length, ONE_SHOT_FAILURE_LIMIT);
-  assert.equal((await shot(SUNO, { id: 10 })).read, 'no-token', 'other tabs are not affected');
+  assert.equal((await shot(SUNO, { id: 10, incognito: false })).read, 'no-token', 'other tabs are not affected');
 });
 
 test('one-shot: the diagnostics probe runs first in a silent tab, and its failure changes nothing', async () => {
   const probed: number[] = [];
   const s = deps({ probe: async (id) => void probed.push(id) });
-  await makeOneShot(s.d)(SUNO, { id: 5 });
+  await makeOneShot(s.d)(SUNO, { id: 5, incognito: false });
   assert.deepEqual(probed, [5]);
   const broken = deps({ probe: async () => Promise.reject(new Error('x')) });
-  assert.equal((await makeOneShot(broken.d)(SUNO, { id: 5 })).read, 'ok');
+  assert.equal((await makeOneShot(broken.d)(SUNO, { id: 5, incognito: false })).read, 'ok');
+});
+
+test('one-shot: one that never settles still counts toward the limit, so it is not started on every Refresh', async () => {
+  const s = deps({ scripting: { executeScript: () => new Promise(() => undefined) } });
+  const shot = makeOneShot(s.d);
+  for (let i = 0; i < ONE_SHOT_FAILURE_LIMIT; i += 1) void shot(SUNO, { id: 11, incognito: false });
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal((await shot(SUNO, { id: 11, incognito: false })).read, 'rate-limited');
+});
+
+test('one-shot: a read that works takes its attempt back (a healthy orphaned tab is never limited)', async () => {
+  const s = deps();
+  const shot = makeOneShot(s.d);
+  for (let i = 0; i < ONE_SHOT_FAILURE_LIMIT + 2; i += 1) assert.equal((await shot(SUNO, { id: 12, incognito: false })).read, 'ok');
 });

@@ -2,7 +2,7 @@
 import '../__mocks__/browser';
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { describeTrace, failedStatus, READ_PROVIDERS, readResult } from './read-checks';
+import { describeIncognitoFlags, describeTrace, failedStatus, READ_PROVIDERS, readResult } from './read-checks';
 import { WEB_PROVIDERS } from '../popup/popup-logic';
 
 const trace = {
@@ -43,4 +43,8 @@ test('a failure names the HTTP status that broke it and the error', () => {
 
 test('describeTrace is empty without a trace (Chrome, or a reader without tabs)', () => {
   assert.equal(describeTrace(null), '');
+});
+
+test('the private-window flag line counts true, false and missing, nothing else', () => {
+  assert.equal(describeIncognitoFlags([{ incognito: false }, { incognito: false }, { incognito: true }, {}, { incognito: 'yes' }]), 'true 1, false 2, missing 2');
 });

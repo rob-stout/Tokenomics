@@ -282,3 +282,10 @@ test('one-shot: only a read that can’t run in the tab asks for a reload; signe
   assert.equal(limited?.outcome, 'not-attempted');
   assert.equal(oneShotTab('ok', 'failed')?.outcome, 'failed');
 });
+
+test('one-shot: no site access asks to allow it (a gate), and a tab gone to another site is skipped', () => {
+  const noAccess = oneShotTab('no-access');
+  assert.deepEqual(line(noAccess)?.slice(-1), ['one-shot no-access']);
+  assert.equal(noAccess?.outcome, 'not-attempted');
+  assert.deepEqual(line(oneShotTab('wrong-site'))?.slice(-1), ['one-shot skipped']);
+});

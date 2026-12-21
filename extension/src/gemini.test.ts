@@ -193,3 +193,20 @@ test('remaining above cap clamps to 0%', () => {
   const inner = [1, [[700, 0, 1, [[1780432870, 0]], null, null, 600]], false];
   assert.equal(mapToSnapshot(inner, NOW).shortWindow.utilization, 0);
 });
+
+test('plausible snapshot: utilizations 0–100, resets within a day back and eight days ahead, the right provider', async () => {
+  const { isPlausibleGeminiSnapshot } = await import('./gemini');
+  const now = Date.parse('2026-12-21T12:00:00Z');
+  const win = (resetsAt: string, utilization = 5) => ({ label: '5-Hour Window', utilization, resetsAt, windowDurationSec: 18000 });
+  const snap = (shortWindow: unknown, longWindow: unknown = null) => ({ provider: 'geminiConsumer', shortWindow, longWindow, extras: {}, capturedAt: now });
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('2026-12-21T15:00:00Z')), now), true);
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('')), now), true, 'no reset known');
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('2026-12-21T15:00:00Z'), win('2026-12-28T00:00:00Z')), now), true);
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('2030-01-01T00:00:00Z')), now), false, 'years ahead');
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('2026-12-19T00:00:00Z')), now), false, 'days ago');
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('soon')), now), false);
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('', 140)), now), false);
+  assert.equal(isPlausibleGeminiSnapshot(snap(win('', Number.NaN)), now), false);
+  assert.equal(isPlausibleGeminiSnapshot({ ...snap(win('')), provider: 'claude' }, now), false);
+  assert.equal(isPlausibleGeminiSnapshot(null, now), false);
+});

@@ -83,7 +83,7 @@ export function isPageReadRequest(message: unknown): message is PageReadRequest 
 
 /** The status words a read may report. */
 const READ_WORD =
-  /^(ok|gated|no-tokens|no-consent|no-token|network-error|timeout|no-rpc-entry|parse-empty|bad-shape|script-error|wrong-site|cannot-run|rate-limited|none|http-\d{3})$/;
+  /^(ok|gated|no-tokens|no-consent|no-token|network-error|timeout|no-rpc-entry|parse-empty|bad-shape|script-error|wrong-site|cannot-run|no-access|rate-limited|none|http-\d{3})$/;
 
 /**
  * A read word from a message, or `invalid`. The MAIN-world half posts it
@@ -121,10 +121,20 @@ export function sanitizeOutcome(raw: unknown): PageReadOutcome {
 /** `Name: first message line`, capped. Error names and browser messages only. */
 export function errorLabel(err: unknown): string {
   if (err instanceof Error || err instanceof DOMException) {
-    const first = (err.message.split('\n')[0] ?? '').slice(0, 120);
+    const first = withoutUrls(err.message.split('\n')[0] ?? '').slice(0, 120);
     return first ? `${err.name}: ${first}` : err.name;
   }
-  return typeof err === 'string' ? err.slice(0, 120) : 'unknown error';
+  return typeof err === 'string' ? withoutUrls(err).slice(0, 120) : 'unknown error';
+}
+
+/**
+ * A browser error can name the page it refused (a sign-in URL with its query,
+ * say): any URL-like part is dropped before a label reaches a trace or log.
+ */
+export function withoutUrls(text: string): string {
+  return text
+    .replace(/\b[a-z][\w+.-]*:\/\/\S*/gi, '<url>')
+    .replace(/\b(?:[\w-]+\.)+[a-z]{2,}(?:\/\S*|\?\S*)/gi, '<url>');
 }
 
 // ── Time budgets ────────────────────────────────────────────────────────────
@@ -296,6 +306,8 @@ export interface PageReaderTab {
   /** The tab shown in its window / playing sound: not throttled (pingTimeoutFor). */
   active?: boolean;
   audible?: boolean;
+  /** When the tab was last used (ms), to pick which silent tab to read. */
+  lastAccessed?: number;
 }
 
 export interface PageReaderTabsApi {
@@ -429,7 +441,19 @@ export interface PageReaderQuery {
  * orderSiteTabs does for the cookie readers).
  */
 function notPrivate(tabs: readonly PageReaderTab[]): PageReaderTab[] {
-  return tabs.filter((t) => t.incognito !== true);
+  return tabs.filter((t) => !isPrivateTab(t));
+}
+
+/**
+ * Private (incognito) windows are never read. Chrome and Edge always report
+ * `incognito` on a tab (a required field of tabs.Tab), so there a tab without
+ * it counts as private. Safari: not yet confirmed live that every listed tab
+ * carries it (the self-test counts the flags: `tabs.incognito`), and if it
+ * didn't, failing closed would stop every in-tab read; until confirmed only
+ * `true` counts there. One rule for every page-reader path.
+ */
+export function isPrivateTab(tab: { incognito?: boolean }): boolean {
+  return SAFARI_BUILD ? tab.incognito === true : tab.incognito !== false;
 }
 
 export async function findSiteTabs(
@@ -486,7 +510,17 @@ export type PageReaderTabResult =
    * the tab itself (one-shot.ts); the outcome's `read` is that read's word
    * and `relay` whether its reading was stored.
    */
-  | ({ pattern: PageReaderPattern; tabId: number; reattach?: ReattachNote; ping?: 'answered'; via?: 'one-shot' } & AskResult)
+  | ({
+      pattern: PageReaderPattern;
+      tabId: number;
+      reattach?: ReattachNote;
+      ping?: 'answered';
+      via?: 'one-shot';
+      /** A silent tab not read itself: the site's one-shot read went through this other tab. */
+      oneShotBy?: number;
+      /** Internal, between askTab and runOneShots; never in a returned summary. */
+      awaitingOneShot?: PageReaderTab & { id: number };
+    } & AskResult)
   | { pattern: PageReaderPattern; tabId: number | null; result: 'skipped'; reason: 'discarded' | 'no-id' };
 
 /**
@@ -643,21 +677,86 @@ async function askTab(
     }
   }
   if (!oneShot) return { pattern, tabId, ...last, ...(reattach ? { reattach } : {}) };
-  // No copy answers: read the tab once from here, result as the return value.
-  const shot = await withTimeout('one-shot read', options.oneShotTimeoutMs ?? ONE_SHOT_TIMEOUT_MS, () => oneShot(pattern, tab)).catch(
-    (err: unknown) => ({ read: err instanceof TimeoutError ? 'timeout' : 'cannot-run', relay: 'skipped' as const, detail: errorLabel(err) }),
-  );
-  const site: PageReadOutcome['site'] = pattern === 'https://suno.com/*' ? 'suno' : 'gemini';
-  const outcome: PageReadOutcome = { site, consent: shot.read !== 'no-consent', read: allowedReadWord(shot.read), relay: shot.relay };
-  if (shot.detail) outcome.error = shot.detail.slice(0, 120);
+  // No copy answers: this tab is a candidate for the site's one-shot read,
+  // which runs once per site after every tab has been asked (runOneShots).
   return {
     pattern,
     tabId,
-    result: 'answered',
-    outcome,
-    via: 'one-shot',
+    ...last,
     reattach: reattach ?? { before: ping.before, attached: 'none', detail: 'not injected' },
+    awaitingOneShot: tab,
   };
+}
+
+/** One-shot tries per site and round, across its silent tabs. */
+export const ONE_SHOT_TRIES_PER_SITE = 2;
+
+/**
+ * One-shot words that say something about the TAB (another tab of the site
+ * may be signed in, or able to run scripts), so the next silent tab is
+ * tried. Anything else (no consent, no access, a backoff, the network) would
+ * be the same in every tab.
+ */
+const TAB_SPECIFIC_ONE_SHOT = /^(no-token|no-tokens|cannot-run|wrong-site|bad-shape|parse-empty|no-rpc-entry|http-40[13])$/;
+
+/** Silent tabs in the order to read them: the one in view first, then the most recently used. */
+function oneShotOrder(a: PageReaderTab, b: PageReaderTab): number {
+  const score = (t: PageReaderTab) => (t.active === true ? 1 : 0);
+  return score(b) - score(a) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0) || (b.id ?? 0) - (a.id ?? 0);
+}
+
+/** A one-shot's error label, safe for a log line (no URL, capped). */
+function shotDetail(detail: string | undefined): string | undefined {
+  return detail === undefined ? undefined : safeLabel(withoutUrls(detail));
+}
+
+/**
+ * Reads each site with silent tabs ONCE per round (three orphaned Gemini
+ * tabs are one request, and tabs signed into different accounts don't take
+ * turns), trying the next silent tab only when the failure was that tab's
+ * own, at most ONE_SHOT_TRIES_PER_SITE times. The other silent tabs say
+ * which tab was read instead.
+ */
+async function runOneShots(results: PageReaderTabResult[], options: AskOptions): Promise<PageReaderTabResult[]> {
+  const oneShot = options.oneShot;
+  if (!oneShot) return results;
+  const out = [...results];
+  for (const pattern of new Set(out.map((r) => r.pattern))) {
+    const candidates = out
+      .map((r, i) => ({ r, i }))
+      .filter((c): c is { r: PageReaderTabResult & { awaitingOneShot: PageReaderTab & { id: number } }; i: number } =>
+        c.r.pattern === pattern && 'awaitingOneShot' in c.r && c.r.awaitingOneShot !== undefined,
+      )
+      .sort((a, b) => oneShotOrder(a.r.awaitingOneShot, b.r.awaitingOneShot));
+    let readBy: number | undefined;
+    for (const [tries, { r, i }] of candidates.entries()) {
+      if (readBy !== undefined || tries >= ONE_SHOT_TRIES_PER_SITE) {
+        out[i] = { ...strip(r), ...(readBy !== undefined ? { oneShotBy: readBy } : {}) };
+        continue;
+      }
+      const tab = r.awaitingOneShot;
+      const shot = await withTimeout('one-shot read', options.oneShotTimeoutMs ?? ONE_SHOT_TIMEOUT_MS, () => oneShot(pattern, tab)).catch(
+        (err: unknown) => ({ read: err instanceof TimeoutError ? 'timeout' : 'cannot-run', relay: 'skipped' as const, detail: errorLabel(err) }),
+      );
+      const site: PageReadOutcome['site'] = pattern === 'https://suno.com/*' ? 'suno' : 'gemini';
+      const read = allowedReadWord(shot.read);
+      const outcome: PageReadOutcome = { site, consent: read !== 'no-consent', read, relay: shot.relay };
+      const detail = shotDetail(shot.detail);
+      if (detail) outcome.error = detail;
+      const reattach = r.result !== 'skipped' ? r.reattach : undefined;
+      out[i] = { pattern, tabId: tab.id, result: 'answered', outcome, via: 'one-shot', ...(reattach ? { reattach } : {}) };
+      // Read (or a reason every tab shares): the other silent tabs wait for the next round.
+      if (read === 'ok' || !TAB_SPECIFIC_ONE_SHOT.test(read)) readBy = tab.id;
+    }
+  }
+  return out;
+}
+
+/** The result without the internal one-shot marker. */
+function strip(r: PageReaderTabResult): PageReaderTabResult {
+  if (!('awaitingOneShot' in r)) return r;
+  const { awaitingOneShot: _tab, ...rest } = r as PageReaderTabResult & { awaitingOneShot?: unknown };
+  return rest as PageReaderTabResult;
 }
 
 function skipReason(tab: PageReaderTab): 'discarded' | 'no-id' | null {
@@ -692,7 +791,7 @@ export async function askPageReadersToReadNow(
       else asking.push(askTab(tabs, waiters, pattern, tab as PageReaderTab & { id: number }, { ...options, timeoutMs, newId }));
     }
   }
-  const asked = await Promise.all(asking);
+  const asked = await runOneShots(await Promise.all(asking), options);
   return {
     asked: asked.length,
     answered: asked.filter((r) => r.result === 'answered').length,
@@ -719,6 +818,7 @@ export function describeOutcome(outcome: PageReadOutcome): string {
 export function describeTabResult(r: PageReaderTabResult): string {
   const head = `tab ${r.tabId ?? '?'}`;
   if (r.result === 'skipped') return `${head}: skipped (${r.reason})`;
+  if (r.oneShotBy !== undefined) return `${head}: ${r.reattach?.before ?? 'no answer'}; read through tab ${r.oneShotBy}`;
   if (r.via === 'one-shot' && r.result === 'answered') {
     const injected = r.reattach && r.reattach.detail !== 'not injected' ? `; reattach ${r.reattach.attached} (${r.reattach.detail})` : '';
     const stored = r.outcome.relay === 'ok' ? 'stored' : 'not stored';

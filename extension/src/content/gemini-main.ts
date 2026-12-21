@@ -2,7 +2,7 @@ import { watchActivity } from './after-activity';
 import { createConsentGate, gateSignal } from './consent-gate';
 import { readNowId } from './main-world-read';
 import { claimPageCopy, COPY_LABEL } from './page-copy';
-import { fetchGeminiUsageInPage } from './gemini-usage-fetch';
+import { fetchGeminiUsageInPage, MAX_GEMINI_RESPONSE_CHARS } from './gemini-usage-fetch';
 import type { PageReadResult } from '../page-readers';
 /**
  * MAIN-world content script for Gemini consumer usage.
@@ -37,8 +37,6 @@ import type { PageReadResult } from '../page-readers';
 const TAG = '__tokenomics_gemini_msg__';
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15_000;
-/** The usage answer is a few KB; anything far larger is not it. */
-const MAX_RESPONSE_CHARS = 200_000;
 /** Above any numbered window guard an older test build may have set. */
 const LEGACY_GUARD_VERSION = 3;
 
@@ -215,12 +213,13 @@ if (onGemini) {
     try {
       // The request itself is shared with the background's one-shot read
       // (gemini-usage-fetch.ts); no session tokens means signed out.
-      const got = await fetchGeminiUsageInPage(REQUEST_TIMEOUT_MS, MAX_RESPONSE_CHARS);
+      const got = await fetchGeminiUsageInPage(REQUEST_TIMEOUT_MS, MAX_GEMINI_RESPONSE_CHARS);
       if (got.status !== 'ok' || !('text' in got)) return got.status;
       const text = got.text;
       const inner = extractRpc(text, 'jSf9Qc');
+      // No jSf9Qc entry at all, or one whose payload doesn't decode.
       if (inner === undefined) return 'no-rpc-entry';
-      if (!inner) return 'parse-empty';
+      if (inner === null) return 'parse-empty';
 
       const snapshot = mapToSnapshot(inner, Date.now());
       window.postMessage({ tag: TAG, kind: 'GEMINI_USAGE', snapshot }, '*');

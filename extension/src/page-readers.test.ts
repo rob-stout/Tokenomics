@@ -50,9 +50,11 @@ function fakeTabs(byPattern: Record<string, PageReaderTab[]>, answers: Record<nu
     setTimeout(() => waiters.settle(tabId, url, { id, outcome: GEMINI_OUTCOME }), 1);
   const api: PageReaderTabsApi = {
     async query({ url }) {
-      if (url === undefined) return Object.values(byPattern).flat();
+      // Chrome and Edge always say whether a tab is private (isPrivateTab).
+      const normal = (list: PageReaderTab[]) => list.map((t) => ({ incognito: false, ...t }));
+      if (url === undefined) return normal(Object.values(byPattern).flat());
       queried.push(url);
-      return byPattern[url] ?? [];
+      return normal(byPattern[url] ?? []);
     },
     async sendMessage(tabId, message) {
       sent.push({ tabId, message });
@@ -560,4 +562,75 @@ test('one-shot: one that hangs is given up on (bounded), and a tab not loaded is
   });
   assert.equal(shots, 1);
   assert.match(describePageReads(summary), /tab 2: no ping answer; one-shot read timeout \(TimeoutError: one-shot read took longer than 30 ms\), not stored; tab 3: no ping answer; reattach failed \(tab not loaded\)/);
+});
+
+// ── one one-shot per site and round (review item 6) ──────────────────────────
+
+test('one-shot: three silent tabs of a site are one read (the tab in view first), the others say which tab was read', async () => {
+  const f = fakeTabs(
+    { [GEMINI]: [{ id: 1, lastAccessed: 10 }, { id: 2, active: true, lastAccessed: 5 }, { id: 3, lastAccessed: 20 }] },
+    { 1: 'silent', 2: 'silent', 3: 'silent' },
+  );
+  const shots: number[] = [];
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 20,
+    patterns: [GEMINI],
+    injectWatchers: false,
+    oneShot: async (_p, tab) => (shots.push(tab.id), { read: 'ok', relay: 'ok' }),
+  });
+  assert.deepEqual(shots, [2]);
+  const line = describePageReads(summary);
+  assert.match(line, /tab 2: no ping answer; one-shot read ok, stored/);
+  assert.match(line, /tab 1: no ping answer; read through tab 2/);
+  assert.match(line, /tab 3: no ping answer; read through tab 2/);
+});
+
+test('one-shot: a failure of that tab (signed out there) tries the next tab, at most twice; a shared one stops', async () => {
+  const f = fakeTabs({ [SUNO]: [{ id: 1, lastAccessed: 3 }, { id: 2, lastAccessed: 2 }, { id: 3, lastAccessed: 1 }] }, { 1: 'silent', 2: 'silent', 3: 'silent' });
+  const shots: number[] = [];
+  await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 20,
+    patterns: [SUNO],
+    injectWatchers: false,
+    oneShot: async (_p, tab) => (shots.push(tab.id), { read: 'no-token', relay: 'skipped' }),
+  });
+  assert.deepEqual(shots, [1, 2], 'most recently used first, then one more, then stop');
+  const g = fakeTabs({ [SUNO]: [{ id: 1 }, { id: 2 }] }, { 1: 'silent', 2: 'silent' });
+  const shared: number[] = [];
+  await askPageReadersToReadNow(g.api, g.waiters, {
+    timeoutMs: 20,
+    patterns: [SUNO],
+    injectWatchers: false,
+    oneShot: async (_p, tab) => (shared.push(tab.id), { read: 'no-access', relay: 'skipped' }),
+  });
+  assert.equal(shared.length, 1, 'no site access is the same in every tab');
+});
+
+test('private tabs: a tab that doesn’t say whether it is private is never read (Chrome and Edge always say)', async () => {
+  const shots: number[] = [];
+  const waiters = createPageReadWaiters();
+  const api: PageReaderTabsApi = { query: async () => [{ id: 4 }], sendMessage: async () => undefined };
+  const summary = await askPageReadersToReadNow(api, waiters, { timeoutMs: 20, patterns: [GEMINI], oneShot: async (_p, t) => (shots.push(t.id), { read: 'ok', relay: 'ok' }) });
+  assert.deepEqual(shots, []);
+  assert.equal(summary.asked, 0);
+});
+
+test('a one-shot error that names the page has its URL dropped before any log line', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 1, active: true }] }, { 1: 'silent' });
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 20,
+    patterns: [GEMINI],
+    injectWatchers: false,
+    oneShot: async () => ({
+      read: 'cannot-run',
+      relay: 'skipped',
+      detail: 'Error: Cannot access https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fgemini.google.com&email=x@y.z',
+    }),
+  });
+  const line = describePageReads(summary);
+  assert.doesNotMatch(line, /accounts\.google|ServiceLogin|email|x@y/);
+  assert.match(line, /one-shot read cannot-run \(Error: Cannot access url\)/);
+  const { withoutUrls, errorLabel } = await import('./page-readers');
+  assert.equal(withoutUrls('see example.com/path?q=1 and https://a.b/c'), 'see <url> and <url>');
+  assert.equal(errorLabel(new Error('Missing host permission for the tab https://x.y/z?a=b')), 'Error: Missing host permission for the tab <url>');
 });

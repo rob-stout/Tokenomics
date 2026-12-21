@@ -56,7 +56,7 @@ const send = (msg: unknown, sender: Sender) => (onMessage[0] as Listener)(msg, s
 
 const SNAPSHOT = {
   provider: 'geminiConsumer',
-  shortWindow: { label: 'Daily', utilization: 10, resetsAt: '2030-01-01T00:00:00Z', windowDurationSec: 86_400 },
+  shortWindow: { label: 'Daily', utilization: 10, resetsAt: new Date(Date.now() + 3 * 3600_000).toISOString(), windowDurationSec: 86_400 },
   longWindow: null,
   extras: {},
   planLabel: 'Gemini',

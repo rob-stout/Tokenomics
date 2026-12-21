@@ -30,7 +30,7 @@ const sent: { tabId: number; message: { kind: string; id: string } }[] = [];
 let answered = false;
 g.browser.tabs = {
   async query({ url }: { url: string }) {
-    return url.startsWith('https://gemini.google.com') ? [{ id: 7 }] : [];
+    return url.startsWith('https://gemini.google.com') ? [{ id: 7, incognito: false }] : [];
   },
   async sendMessage(tabId: number, message: { kind: string; id: string }) {
     sent.push({ tabId, message });

@@ -148,6 +148,7 @@ export function registerOneShotStores(next: OneShotStores): void {
 }
 
 const ONE_SHOT_FAILURES_KEY = 'tokenomicsPageReaderOneShotFailures';
+let memoryFailures: Record<string, number[]> = {};
 /** Sites whose last reading came from a one-shot (their tab's copy is cut off), and when. */
 const ONE_SHOT_SITES_KEY = 'tokenomicsPageReaderOneShotSites';
 
@@ -160,21 +161,43 @@ export function pageReaderOneShot(): PageReaderOneShot | undefined {
     scripting: scripting as unknown as ExecuteScriptApi,
     hasConsent,
     hasAccess: (pattern) => browser.permissions.contains({ origins: [pattern] }),
-    storeGemini: async (snapshot, tabId) => {
-      await target.gemini(snapshot, tabId);
+    storeGemini: async (snapshot, tab) => {
+      await target.gemini(snapshot, tab);
       await noteOneShotSite('https://gemini.google.com/*');
     },
-    storeSuno: async (billing, tabId) => {
-      await target.suno(billing, tabId);
+    storeSuno: async (billing, tab) => {
+      await target.suno(billing, tab);
       await noteOneShotSite('https://suno.com/*');
     },
+    // storage.session when there is one; in memory otherwise, so the limit
+    // holds either way (for as long as this background lives).
     failures: {
-      get: async () => ((await session()?.get(ONE_SHOT_FAILURES_KEY))?.[ONE_SHOT_FAILURES_KEY] ?? {}) as Record<string, number[]>,
-      set: async (log) => void (await session()?.set({ [ONE_SHOT_FAILURES_KEY]: log })),
+      get: async () => {
+        const store = session();
+        return store ? (((await store.get(ONE_SHOT_FAILURES_KEY))[ONE_SHOT_FAILURES_KEY] ?? {}) as Record<string, number[]>) : { ...memoryFailures };
+      },
+      set: async (log) => {
+        const store = session();
+        if (store) await store.set({ [ONE_SHOT_FAILURES_KEY]: log });
+        else memoryFailures = { ...log };
+      },
     },
     probe: target.probe,
   });
   return oneShot;
+}
+
+/**
+ * A reading relayed by a live content script: its copy works again, so the
+ * site goes back to the normal stale-check cadence.
+ */
+export async function clearOneShotSite(pattern: PageReaderPattern): Promise<void> {
+  const store = session();
+  if (!store) return;
+  const sites = ((await store.get(ONE_SHOT_SITES_KEY))[ONE_SHOT_SITES_KEY] ?? {}) as Record<string, number>;
+  if (!(pattern in sites)) return;
+  delete sites[pattern];
+  await store.set({ [ONE_SHOT_SITES_KEY]: sites });
 }
 
 async function noteOneShotSite(pattern: PageReaderPattern, now: number = Date.now()): Promise<void> {

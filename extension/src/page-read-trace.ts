@@ -83,7 +83,11 @@ export function readWordResult(word: string): TraceResult {
     case 'rate-limited':
       return 'backoff';
     case 'none':
+    // The tab had moved to another site by the time it was read.
+    case 'wrong-site':
       return 'skipped';
+    case 'no-access':
+      return 'no-access';
     default:
       return 'error';
   }

@@ -17,6 +17,9 @@
  * leaves nothing behind in the page.
  */
 
+/** The usage answer is a few KB; anything far larger is not it (both callers cap at this). */
+export const MAX_GEMINI_RESPONSE_CHARS = 200_000;
+
 export type GeminiUsageFetch = { status: 'ok'; text: string } | { status: string };
 
 export async function fetchGeminiUsageInPage(timeoutMs: number, maxChars: number): Promise<GeminiUsageFetch> {
