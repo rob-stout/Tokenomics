@@ -1,0 +1,230 @@
+/**
+ * Settings › Providers: show/hide, drag (or arrow-key) reordering, and a
+ * drill-in to each provider's own settings. Reorder and visibility sync to the
+ * Mac exactly as before (applyOrderChange / applyVisibilityToggle).
+ */
+
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import browser from 'webextension-polyfill';
+import type { ProviderOrderSetting } from '../../bridge-types';
+import { dropIndex, effectiveOrder, groupByBrand, moveInOrder } from '../../provider-order';
+import { PROVIDER_META, type ProviderId } from '../../types';
+import { applyOrderChange } from '../options-logic';
+import { PROVIDER_ABOUT } from '../provider-copy';
+import { isShown, useProviderVisibility } from '../use-visibility';
+import { IconChevronRight } from './icons';
+import { SettingsSection, Switch } from './rows';
+
+const IS_MAC = /Mac/i.test(navigator.platform);
+
+/** How far the pointer moves before a press on a row becomes a drag, not a click. */
+const DRAG_THRESHOLD_PX = 4;
+
+async function loadOrder(): Promise<ProviderOrderSetting | undefined> {
+  const result = await browser.storage.local.get('providerOrder');
+  const raw = result['providerOrder'];
+  return raw && typeof raw === 'object' && Array.isArray((raw as ProviderOrderSetting).order)
+    ? (raw as ProviderOrderSetting)
+    : undefined;
+}
+
+async function saveOrder(setting: ProviderOrderSetting): Promise<void> {
+  await browser.storage.local.set({ providerOrder: setting });
+}
+
+interface Props {
+  onOpen: (id: ProviderId) => void;
+}
+
+export function ProviderList({ onOpen }: Props) {
+  const [visibility, toggle] = useProviderVisibility();
+  const [orderSetting, setOrderSetting] = useState<ProviderOrderSetting | undefined>(undefined);
+  const [dragId, setDragId] = useState<ProviderId | null>(null);
+  // Live order while dragging, so the other rows slide out of the way under the pointer.
+  const [preview, setPreview] = useState<ProviderId[] | null>(null);
+  const [pointerY, setPointerY] = useState(0);
+  const grabOffset = useRef(0);
+  // A press that hasn't moved far enough to be a drag yet.
+  const pressed = useRef<{ id: ProviderId; y: number; pointerId: number } | null>(null);
+  // Set when a drag ends, so the click that follows it doesn't open the provider.
+  const justDragged = useRef(false);
+  const groupRef = useRef<HTMLDivElement>(null);
+  const lastTops = useRef(new Map<string, number>());
+  const savedOrder = effectiveOrder(orderSetting?.order);
+  const order = preview ?? savedOrder;
+
+  useEffect(() => {
+    void loadOrder().then(setOrderSetting);
+    // The Mac app may reorder while this page is open.
+    const handler = (changes: Record<string, browser.Storage.StorageChange>, area: string) => {
+      if (area === 'local' && 'providerOrder' in changes) {
+        setOrderSetting(changes['providerOrder']?.newValue as ProviderOrderSetting | undefined);
+      }
+    };
+    browser.storage.onChanged.addListener(handler);
+    return () => browser.storage.onChanged.removeListener(handler);
+  }, []);
+
+  const commitOrder = (moved: ProviderId[], movedId: ProviderId) => {
+    // Same-brand rows travel together so the Mac's single brand tab matches.
+    const next = groupByBrand(moved, movedId);
+    // Optimistic so the row moves immediately; the stamped setting replaces it.
+    setOrderSetting({ order: next, lastChangedAt: orderSetting?.lastChangedAt ?? '' });
+    void applyOrderChange(next, orderSetting, saveOrder).then(setOrderSetting);
+  };
+
+  const rows = () =>
+    Array.from(groupRef.current?.querySelectorAll<HTMLElement>('[data-provider]') ?? []);
+
+  const pressRow = (e: PointerEvent, id: ProviderId) => {
+    // A drag that ended off the row never got its click; don't let it eat this one.
+    justDragged.current = false;
+    // The switch keeps its click; everything else on the row can pick the row up.
+    if (e.button !== 0 || (e.target as HTMLElement).closest('[role="switch"]')) return;
+    pressed.current = { id, y: e.clientY, pointerId: e.pointerId };
+  };
+
+  const moveDrag = (e: PointerEvent) => {
+    const press = pressed.current;
+    if (press && !dragId) {
+      if (Math.abs(e.clientY - press.y) < DRAG_THRESHOLD_PX) return;
+      // Far enough: it's a drag. Capture so the row keeps the pointer past its edges.
+      const row = e.currentTarget as HTMLElement;
+      row.setPointerCapture(press.pointerId);
+      grabOffset.current = press.y - row.getBoundingClientRect().top;
+      setPointerY(e.clientY);
+      setDragId(press.id);
+      setPreview([...savedOrder]);
+      return;
+    }
+    if (!dragId || !preview || !groupRef.current) return;
+    setPointerY(e.clientY);
+    // Same midpoint rule as the popup tabs and the Mac popover: a row only moves once
+    // the pointer passes its middle, so it can't flip back and forth under the cursor.
+    const top = groupRef.current.getBoundingClientRect().top;
+    const mids = rows()
+      .filter((r) => r.dataset.provider !== dragId)
+      .map((r) => top + r.offsetTop + r.offsetHeight / 2);
+    const to = dropIndex(mids, e.clientY);
+    if (preview.indexOf(dragId) === to) return;
+    const next = preview.filter((p) => p !== dragId);
+    next.splice(to, 0, dragId);
+    setPreview(next);
+  };
+
+  const endDrag = () => {
+    pressed.current = null;
+    if (!dragId) return;
+    const final = preview;
+    const moved = dragId;
+    justDragged.current = true;
+    setDragId(null);
+    setPreview(null);
+    if (final && final.join() !== savedOrder.join()) commitOrder(final, moved);
+  };
+
+  const clickRow = (e: MouseEvent, id: ProviderId) => {
+    if (justDragged.current) {
+      justDragged.current = false;
+      return;
+    }
+    const target = e.target as HTMLElement;
+    if (target.closest('[role="switch"], .order-handle')) return;
+    onOpen(id);
+  };
+
+  // The dragged row follows the pointer; the rest slide (FLIP) into their new slots.
+  useLayoutEffect(() => {
+    const group = groupRef.current;
+    if (!group) return;
+    const top = group.getBoundingClientRect().top;
+    for (const row of rows()) {
+      const id = row.dataset.provider ?? '';
+      const prev = lastTops.current.get(id);
+      lastTops.current.set(id, row.offsetTop);
+      if (id === dragId) {
+        row.style.transition = 'none';
+        row.style.transform = `translateY(${pointerY - grabOffset.current - (top + row.offsetTop)}px)`;
+      } else if (prev !== undefined && prev !== row.offsetTop) {
+        row.style.transition = 'none';
+        row.style.transform = `translateY(${prev - row.offsetTop}px)`;
+        void row.offsetHeight; // commit the start position before animating
+        row.style.transition = '';
+        row.style.transform = '';
+      } else if (!dragId) {
+        row.style.transform = '';
+        row.style.transition = '';
+      }
+    }
+  });
+
+  return (
+    <SettingsSection
+      id="section-providers"
+      label="Providers"
+      description={
+        <>
+          Turn a provider off to hide it from the menu bar and popup. Drag to set the tab order. In the toolbar
+          popup, {IS_MAC ? '⌘' : 'Ctrl'}-drag a tab ({IS_MAC ? 'Ctrl' : '⌘'}-drag on {IS_MAC ? 'Windows' : 'Mac'}).
+          Both sync automatically when the Mac app is connected; providers only one side has are skipped.
+        </>
+      }
+    >
+      <div class="provider-list" ref={groupRef}>
+        {order.map((id, index) => {
+          const meta = PROVIDER_META[id];
+          const shown = isShown(visibility, id);
+          return (
+            // A div, not a label: a label would forward body clicks to the first button inside it.
+            <div
+              key={id}
+              data-provider={id}
+              class={`toggle-row toggle-row--sortable${dragId === id ? ' toggle-row--dragging' : ''}${shown ? '' : ' toggle-row--hidden'}`}
+              onPointerDown={(e) => pressRow(e, id)}
+              onPointerMove={moveDrag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onClick={(e) => clickRow(e, id)}
+            >
+              <button
+                type="button"
+                class="order-handle"
+                aria-label={`Reorder ${meta.displayName}. Use the up and down arrow keys.`}
+                onKeyDown={(e) => {
+                  const delta = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+                  if (!delta || (delta < 0 && index === 0) || (delta > 0 && index === order.length - 1)) return;
+                  e.preventDefault();
+                  commitOrder(moveInOrder(order, id, delta), id);
+                }}
+              >
+                ⠿
+              </button>
+              {/* Opens the provider's settings. The row's own click handler does the
+                  opening, so a click anywhere on the row (and Enter or Space here) works. */}
+              <button
+                type="button"
+                class="provider-row__open"
+                data-nav={`provider:${id}`}
+                aria-label={`${meta.displayName} settings`}
+              >
+                <span class={`toggle-row__icon toggle-row__icon--${id}`} aria-hidden="true" />
+                <span class="toggle-row__body">
+                  <span class="toggle-row__label">{meta.displayName}</span>
+                  <span class="toggle-row__helper">{PROVIDER_ABOUT[id]}</span>
+                </span>
+              </button>
+              <Switch
+                checked={shown}
+                label={`${shown ? 'Hide' : 'Show'} ${meta.displayName}`}
+                onChange={(next) => toggle(id, next)}
+              />
+              <span class="settings-row__trail" aria-hidden="true">
+                <IconChevronRight />
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </SettingsSection>
+  );
+}

@@ -8,6 +8,7 @@ import { stampUserOrder } from '../provider-order';
 import { scheduleBridgeSend, type BridgeSendReason } from '../bridge';
 import type { ProviderId } from '../types';
 import { toWireDate } from '../wire-date';
+import type { ProviderDiagnostics } from '../diagnostics-report';
 
 /** Raw chrome.storage.local.set wrapper — injected so tests can mock it. */
 export type StorageSetter = (
@@ -61,4 +62,41 @@ export async function applyOrderChange(
   await setStorage(setting);
   sendBridge('settings');
   return setting;
+}
+
+/**
+ * A provider's one-line status for its settings page: when it was last read
+ * and anything holding reads up. Built from the same per-provider facts as
+ * the problem report, so the two never disagree.
+ */
+export function providerStatusLine(p: ProviderDiagnostics): string {
+  const parts: string[] = [];
+  if (p.readingAge) {
+    parts.push(p.readBy === 'mac-app' ? `Last read ${p.readingAge} by the Mac app` : `Last read ${p.readingAge}`);
+  } else {
+    parts.push(p.readBy === 'mac-app' ? 'Read by the Mac app, no reading yet' : 'Not read yet');
+  }
+  if (p.signedOut) parts.push('Signed out');
+  if (p.backoffActive) parts.push('Waiting after a rate limit');
+  return parts.join(' · ');
+}
+
+/** The view a settings route returns focus to: the row that opened it. */
+export type SettingsRoute =
+  | { kind: 'home' }
+  | { kind: 'provider'; id: ProviderId }
+  | { kind: 'textSize' }
+  | { kind: 'about' }
+  | { kind: 'report' };
+
+/** `data-nav` key of the row that opens `route`, for putting focus back on it. */
+export function navKeyFor(route: SettingsRoute): string | null {
+  switch (route.kind) {
+    case 'home':
+      return null;
+    case 'provider':
+      return `provider:${route.id}`;
+    default:
+      return route.kind;
+  }
 }

@@ -16,7 +16,8 @@ import { installMockChrome } from '../__mocks__/chrome';
 installMockChrome();
 
 // Import only the pure logic module — no webextension-polyfill involved.
-import { applyVisibilityToggle } from './options-logic';
+import { applyVisibilityToggle, navKeyFor, providerStatusLine } from './options-logic';
+import type { ProviderDiagnostics } from '../diagnostics-report';
 import type { ProviderVisibilitySetting } from '../bridge-types';
 import type { BridgeSendReason } from '../bridge';
 
@@ -73,4 +74,50 @@ test('applyVisibilityToggle: calls sendBridge("settings") once per toggle', asyn
   assert.equal(spy.calls.length, 2, 'sendBridge should be called once per toggle');
   assert.equal(spy.calls[0], 'settings', 'first call reason should be "settings"');
   assert.equal(spy.calls[1], 'settings', 'second call reason should be "settings"');
+});
+
+// ── providerStatusLine / navKeyFor ───────────────────────────────
+
+
+function diag(overrides: Partial<ProviderDiagnostics> = {}): ProviderDiagnostics {
+  return {
+    id: 'claude',
+    name: 'Claude',
+    enabled: true,
+    readBy: 'extension',
+    hasReading: true,
+    readingAge: '3 min ago',
+    signedOut: false,
+    backoffActive: false,
+    siteAccess: 'not-applicable',
+    ...overrides,
+  };
+}
+
+test('providerStatusLine: last read, or not yet', () => {
+  assert.equal(providerStatusLine(diag()), 'Last read 3 min ago');
+  assert.equal(providerStatusLine(diag({ hasReading: false, readingAge: null })), 'Not read yet');
+});
+
+test('providerStatusLine: Mac-read providers say so', () => {
+  assert.equal(providerStatusLine(diag({ readBy: 'mac-app', readingAge: '2 h ago' })), 'Last read 2 h ago by the Mac app');
+  assert.equal(
+    providerStatusLine(diag({ readBy: 'mac-app', hasReading: false, readingAge: null })),
+    'Read by the Mac app, no reading yet',
+  );
+});
+
+test('providerStatusLine: sign-out and rate-limit waits are added', () => {
+  assert.equal(
+    providerStatusLine(diag({ readingAge: '2 days ago', signedOut: true, backoffActive: true })),
+    'Last read 2 days ago · Signed out · Waiting after a rate limit',
+  );
+});
+
+test('navKeyFor: each route names the row that opened it', () => {
+  assert.equal(navKeyFor({ kind: 'home' }), null);
+  assert.equal(navKeyFor({ kind: 'provider', id: 'chatgpt' }), 'provider:chatgpt');
+  assert.equal(navKeyFor({ kind: 'about' }), 'about');
+  assert.equal(navKeyFor({ kind: 'report' }), 'report');
+  assert.equal(navKeyFor({ kind: 'textSize' }), 'textSize');
 });
