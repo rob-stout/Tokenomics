@@ -105,10 +105,12 @@ function reattachResult(detail: string): TraceResult {
     case 'tab not loaded':
     case 'tab frozen':
       return 'tab-not-ready';
+    // Out of repairs for now, or the scripts wouldn't go in: the tab has no
+    // live copy, and reloading it is the fix.
     case 'repair limit':
-      return 'skipped';
+      return 'needs-reload';
     default:
-      return detail.startsWith('TimeoutError') ? 'timeout' : 'inject-failed';
+      return detail.startsWith('TimeoutError') ? 'timeout' : 'needs-reload';
   }
 }
 
@@ -142,7 +144,9 @@ function traceTab(t: TraceRecorder, site: Site, r: PageReaderTabResult): TabStat
       const result = reattachResult(detail);
       // A tab that can't be repaired for a gate reason (no consent, no
       // access, not loaded): its silence is explained, not a failure.
-      t.step('ping', 'no-answer', undefined, undefined, isGateResult(result));
+      // Out of repairs (or none would go in): the step to act on is the
+      // reattach's needs-reload, so the missing ping answer is only noted.
+      t.step('ping', 'no-answer', undefined, undefined, isGateResult(result) || result === 'needs-reload');
       t.step('reattach', result);
       return isGateResult(result) ? 'not-attempted' : 'failed';
     }
@@ -154,7 +158,9 @@ function traceTab(t: TraceRecorder, site: Site, r: PageReaderTabResult): TabStat
     // itself late or lost): then the read worked, and the missing answer is
     // only noted.
     const late = folded.length > 0;
-    t.step('ask', r.result === 'timeout' ? 'timeout' : 'no-answer', undefined, undefined, late);
+    // Repaired and still silent: the tab needs a reload.
+    const silent = r.result === 'timeout' ? 'timeout' : 'no-answer';
+    t.step('ask', r.reattach && !late ? 'needs-reload' : silent, undefined, undefined, late);
     for (const s of folded) t.step(s.step, s.result, s.detail, s.ms, s.tolerated);
     return late && !folded.some(stepFails) ? 'delivered' : 'failed';
   }

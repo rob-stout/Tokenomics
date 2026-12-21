@@ -33,7 +33,17 @@ function makeDocument(): EventTarget & { cookie: string; visibilityState: string
 }
 
 /** One script world in the page: its own window, timers and extension API, the shared document. */
-function world(document: ReturnType<typeof makeDocument>, hostname: string, now?: number, privateWindow = false) {
+/**
+ * `privateWindow` 'no-flag': the browser sets no `inIncognitoContext` flag,
+ * so the script asks the background, which answers `privacyAnswer`.
+ */
+function world(
+  document: ReturnType<typeof makeDocument>,
+  hostname: string,
+  now?: number,
+  privateWindow: boolean | 'no-flag' = false,
+  privacyAnswer: unknown = { kind: 'TAB_PRIVACY', private: false },
+) {
   const sent: Msg[] = [];
   const listeners = new Set<(m: unknown) => unknown>();
   const intervals = new Map<number, () => void>();
@@ -73,12 +83,13 @@ function world(document: ReturnType<typeof makeDocument>, hostname: string, now?
     chrome: { runtime: { id: 'test' } },
     browser: {
       // A content script in a private window sees this as true.
-      extension: { inIncognitoContext: privateWindow },
+      extension: privateWindow === 'no-flag' ? {} : { inIncognitoContext: privateWindow },
       runtime: {
         id: 'test',
         sendMessage: async (m: Msg) => {
           sent.push(m);
-          return { kind: 'ACK' };
+          if (m.kind !== 'TAB_PRIVACY_ASK') return { kind: 'ACK' };
+          return privacyAnswer === 'no-answer' ? undefined : privacyAnswer;
         },
         onMessage: { addListener: (fn: (m: unknown) => unknown) => listeners.add(fn), removeListener: (fn: (m: unknown) => unknown) => listeners.delete(fn) },
       },
@@ -101,6 +112,18 @@ function world(document: ReturnType<typeof makeDocument>, hostname: string, now?
     run: (code: string) => runInNewContext(code, ctx),
     deliver: (m: unknown) => [...listeners].forEach((fn) => fn(m)),
     statuses: () => sent.filter((m) => m.kind === 'PAGE_READER_STATUS').map((m) => m.status),
+    /** An extension update cuts this copy off: every extension call now throws. */
+    orphan: () => {
+      const gone = () => {
+        throw new Error('Extension context invalidated.');
+      };
+      const b = ctx.browser as { runtime: Record<string, unknown>; storage: Record<string, unknown> };
+      b.runtime.id = undefined;
+      b.runtime.sendMessage = gone;
+      b.runtime.onMessage = { addListener: gone, removeListener: gone };
+      b.storage.local = { get: gone };
+      b.storage.onChanged = { addListener: gone, removeListener: gone };
+    },
   };
 }
 
@@ -189,7 +212,7 @@ test('gemini-watch: the injected relay takes over; the old one relays nothing an
   await settle();
   assert.deepEqual(old.statuses(), ['started', 'retired']);
   assert.equal(old.listeners.size, 0);
-  assert.equal(old.windowListeners.get('message')?.size ?? 0, 1, 'only its consent relay remains (it posts nothing on its own)');
+  assert.equal(old.windowListeners.get('message')?.size ?? 0, 0, 'its relay and its consent relay both stopped');
   const usage = { tag: '__tokenomics_gemini_msg__', kind: 'GEMINI_USAGE', snapshot: { provider: 'geminiConsumer', capturedAt: 1 } };
   (old.ctx.postMessage as (d: unknown) => void)(usage);
   (injected.ctx.postMessage as (d: unknown) => void)(usage);
@@ -225,4 +248,76 @@ test('gemini-watch: in a private window it never relays a reading', async () => 
   tab.deliver({ kind: 'PAGE_READ_NOW', id: 'r' });
   await settle();
   assert.equal(tab.sent.filter((m) => m.kind === 'GEMINI_USAGE').length, 0);
+});
+
+// ── private windows when the browser gives no flag (S1) ──────────────────────
+
+test('suno-watch: no private-window flag: reads once the background says "not private"', async () => {
+  const w = world(makeDocument(), 'suno.com', 1_000, 'no-flag');
+  w.run(await bundle('src/content/suno-watch.ts'));
+  await settle();
+  assert.equal(w.sent.filter((m) => m.kind === 'TAB_PRIVACY_ASK').length, 1);
+  assert.equal(w.sent.filter((m) => m.kind === 'SUNO_BILLING').length, 1);
+});
+
+test('suno-watch: no flag and the background says private, or does not answer: never fetches or sends', async () => {
+  for (const answer of [{ kind: 'TAB_PRIVACY', private: true }, { kind: 'ACK' }, 'no-answer']) {
+    const w = world(makeDocument(), 'suno.com', 1_000, 'no-flag', answer);
+    w.run(await bundle('src/content/suno-watch.ts'));
+    [...w.intervals.values()].forEach((fn) => fn());
+    await settle();
+    assert.equal(w.fetches(), 0, JSON.stringify(answer));
+    assert.equal(w.sent.filter((m) => m.kind === 'SUNO_BILLING').length, 0);
+  }
+});
+
+test('gemini-watch: the MAIN-world reader gets no GO until the private-window question is answered "not private"', async () => {
+  const code = await bundle('src/content/gemini-watch.ts');
+  for (const [answer, expected] of [
+    [{ kind: 'TAB_PRIVACY', private: false }, 'GO'],
+    [{ kind: 'ACK' }, 'STOP'],
+  ] as const) {
+    const w = world(makeDocument(), 'gemini.google.com', 1_000, 'no-flag', answer);
+    const posted: unknown[] = [];
+    const post = w.ctx.postMessage as (d: unknown) => void;
+    w.ctx.postMessage = (d: unknown) => {
+      posted.push(d);
+      post(d);
+    };
+    w.run(code);
+    await settle();
+    const signals = posted.map((d) => (d as { kind?: string }).kind).filter((k) => k === 'GO' || k === 'STOP');
+    assert.deepEqual(signals, [expected]);
+  }
+});
+
+// ── an orphaned copy never throws into the page (S5) ─────────────────────────
+
+test('orphaned copies: timers, page messages and consent changes after an update raise nothing in the page, and Suno stops', async () => {
+  const errors: unknown[] = [];
+  const onError = (e: unknown) => errors.push(e);
+  process.on('uncaughtException', onError);
+  process.on('unhandledRejection', onError);
+  try {
+    const suno = world(makeDocument(), 'suno.com', 1_000);
+    suno.run(await bundle('src/content/suno-watch.ts'));
+    const gemini = world(makeDocument(), 'gemini.google.com', 1_000);
+    gemini.run(await bundle('src/content/gemini-watch.ts'));
+    await settle();
+    suno.orphan();
+    gemini.orphan();
+    [...suno.intervals.values()].forEach((fn) => fn());
+    (gemini.ctx.postMessage as (d: unknown) => void)({ tag: '__tokenomics_gemini_msg__', kind: 'READY' });
+    (gemini.ctx.postMessage as (d: unknown) => void)({
+      tag: '__tokenomics_gemini_msg__',
+      kind: 'GEMINI_USAGE',
+      snapshot: { provider: 'geminiConsumer', capturedAt: 1 },
+    });
+    await settle();
+    assert.deepEqual(errors, []);
+    assert.equal(suno.intervals.size, 0, 'the cut-off Suno copy stopped its timer');
+  } finally {
+    process.off('uncaughtException', onError);
+    process.off('unhandledRejection', onError);
+  }
 });

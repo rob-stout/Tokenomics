@@ -40,6 +40,8 @@ export type ExtensionMessage =
   | { kind: 'SUNO_BILLING'; billing: SunoBilling }
   /** A page reader's answer to PAGE_READ_NOW (status words only; see page-readers.ts). */
   | PageReadDone
+  /** A content script that can't tell whether its tab is private asks (content/may-read.ts). */
+  | { kind: 'TAB_PRIVACY_ASK' }
   /** A page reader's live copy answering a liveness ping (page-readers.ts). */
   | PageReaderPong
   /** `--diagnostics` builds only: a page-reader copy started, took over or retired (page-copy.ts). */
@@ -57,4 +59,6 @@ export type ExtensionResponse =
   /** `canStoreNow`: only probed while a 'safari-update' notice is up (false otherwise). */
   | { kind: 'API_KEY_STATUS'; saved: boolean; removed: KeyStoreFailure | null; canStoreNow: boolean }
   | { kind: 'DIAGNOSTICS_RESULT'; results: CheckResult[] }
+  /** Answer to TAB_PRIVACY_ASK (content/may-read.ts). */
+  | { kind: 'TAB_PRIVACY'; private: boolean }
   | { kind: 'ACK' };

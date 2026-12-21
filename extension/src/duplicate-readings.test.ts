@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { DUPLICATE_WINDOW_MS, isDuplicateReading, rememberReading, resetDuplicateReadingsForTests } from './duplicate-readings';
+import { clearRecentReadings, DUPLICATE_WINDOW_MS, isDuplicateReading, rememberReading, resetDuplicateReadingsForTests } from './duplicate-readings';
 
 const a = { provider: 'geminiConsumer', shortWindow: { utilization: 5 }, capturedAt: 1 };
 
@@ -19,4 +19,11 @@ test('duplicate readings: a reading whose store failed is not remembered, so the
   // First arrival: checked, then the store failed (nothing remembered).
   assert.equal(isDuplicateReading('suno:3', a, 1_000), false);
   assert.equal(isDuplicateReading('suno:3', a, 1_010), false, 'the retry from the other copy is stored');
+});
+
+test('duplicate readings: forgotten when consent is withdrawn (data deleted)', () => {
+  resetDuplicateReadingsForTests();
+  rememberReading('suno:3', a, 1_000);
+  clearRecentReadings();
+  assert.equal(isDuplicateReading('suno:3', a, 1_001), false);
 });

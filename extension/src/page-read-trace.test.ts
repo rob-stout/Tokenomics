@@ -147,14 +147,25 @@ test('repair: a silent tab that can’t be repaired for a gate reason is not att
   }
 });
 
-test('repair: a repair limit or a failed injection leaves the dead copy as the first failure', () => {
+test('repair: out of repairs, or scripts that won\u2019t go in, ask for a reload of the tab', () => {
   const limited = unrepaired('repair limit');
-  assert.deepEqual(line(limited), ['tabs ok (1)', 'ping no-answer', 'reattach skipped']);
+  assert.deepEqual(line(limited), ['tabs ok (1)', 'ping no-answer', 'reattach needs-reload']);
   assert.equal(limited?.outcome, 'failed');
-  assert.equal(firstFailure(limited), 'ping');
+  assert.equal(firstFailure(limited), 'reattach', 'the settings line shows the reload advice');
   const slow = unrepaired('TimeoutError: re-attach took longer than 3000 ms', 'send-failed');
   assert.deepEqual(line(slow)?.slice(-1), ['reattach timeout']);
-  assert.deepEqual(line(unrepaired('Error: Cannot access contents of the page'))?.slice(-1), ['reattach inject-failed']);
+  assert.deepEqual(line(unrepaired('Error: Cannot access contents of the page'))?.slice(-1), ['reattach needs-reload']);
+});
+
+test('repair: repaired and still silent asks for a reload too', () => {
+  const [silent] = traced({
+    asked: 1,
+    answered: 0,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [{ pattern: GEMINI, tabId: 7, result: 'timeout', reattach: { before: 'no ping answer', attached: 'all', detail: 'all scripts' } }],
+  });
+  assert.deepEqual(line(silent), ['tabs ok (1)', 'ping no-answer', 'reattach ok', 'ask needs-reload']);
+  assert.equal(firstFailure(silent), 'ask');
 });
 
 test('repair: ping → reattach → ask, and a live copy’s ping is recorded', () => {

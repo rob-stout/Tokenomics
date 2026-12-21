@@ -3,10 +3,10 @@
  * when you send a message or start a generation, ask the service worker to
  * refresh that site now. Sends only the provider id — nothing from the page.
  */
-import browser from 'webextension-polyfill';
 import { mayReadHere } from './may-read';
 import { watchActivity } from './after-activity';
 import { watchSiteOpened } from './site-opened';
+import { sendQuietly } from './quiet-runtime';
 
 // Endpoints seen live (2026-11-30) or the sites' well-known send/generate calls.
 const RULES: ReadonlyArray<{ host: RegExp; provider: string; send: RegExp }> = [
@@ -26,9 +26,8 @@ if (rule && __SAFARI_BUILD__) {
   watchSiteOpened(() => {
     void (async () => {
       if (!(await mayReadHere())) return;
-      await browser.runtime.sendMessage({ kind: 'SITE_OPENED', provider: rule.provider }).catch(() => {
-        // Background restarting — the next visit or alarm catches up.
-      });
+      // Background restarting — the next visit or alarm catches up.
+      await sendQuietly({ kind: 'SITE_OPENED', provider: rule.provider });
     })();
   });
 }
@@ -37,9 +36,8 @@ if (rule) {
     void (async () => {
       // Before consent, not even "you used this site" leaves the page.
       if (!(await mayReadHere())) return;
-      await browser.runtime.sendMessage({ kind: 'SITE_ACTIVITY', provider: rule.provider }).catch(() => {
-        // Service worker restarting — its periodic poll catches up.
-      });
+      // Service worker restarting — its periodic poll catches up.
+      await sendQuietly({ kind: 'SITE_ACTIVITY', provider: rule.provider });
     })();
   });
 }

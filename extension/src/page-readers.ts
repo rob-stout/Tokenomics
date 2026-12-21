@@ -150,8 +150,9 @@ export const RELAY_TIMEOUT_MS = 2_000;
 
 /**
  * How long re-attaching a silent tab may take. A Refresh then waits at most
- * PING_TIMEOUT_MS + HEAL_TIMEOUT_MS + PAGE_READ_TIMEOUT_MS (10 s) for a tab
- * that needed repairing, and PING + PAGE_READ_TIMEOUT_MS (7 s) for a live one.
+ * ping (1 s, or 2.5 s for a background tab) + HEAL_TIMEOUT_MS +
+ * PAGE_READ_TIMEOUT_MS (11.5 s at most) for a tab that needed repairing, and
+ * ping + PAGE_READ_TIMEOUT_MS (8.5 s at most) for a live one.
  */
 export const HEAL_TIMEOUT_MS = 3_000;
 
@@ -160,6 +161,18 @@ export const HEAL_TIMEOUT_MS = 3_000;
  * without reading, so a second is plenty; a tab that doesn't is repaired.
  */
 export const PING_TIMEOUT_MS = 1_000;
+
+/**
+ * A tab in the background (not active, not playing sound) can be throttled
+ * hard (Safari), so its copy gets longer to answer before it is taken for
+ * missing.
+ */
+export const BACKGROUND_PING_TIMEOUT_MS = 2_500;
+
+/** How long the copy in `tab` has to answer a ping. Pure. */
+export function pingTimeoutFor(tab: { active?: boolean; audible?: boolean }): number {
+  return tab.active === true || tab.audible === true ? PING_TIMEOUT_MS : BACKGROUND_PING_TIMEOUT_MS;
+}
 
 /** Sends one reading to the background, bounded; reports how it went. Never rejects. */
 export async function relayToBackground(
@@ -280,6 +293,9 @@ export interface PageReaderTab {
   status?: string;
   /** Chrome: a tab the browser has frozen runs no script until it thaws. */
   frozen?: boolean;
+  /** The tab shown in its window / playing sound: not throttled (pingTimeoutFor). */
+  active?: boolean;
+  audible?: boolean;
 }
 
 export interface PageReaderTabsApi {
@@ -538,11 +554,12 @@ async function pingOnce(
   pattern: PageReaderPattern,
   tabId: number,
   newId: () => string,
+  timeoutMs: number,
 ): Promise<PingResult> {
   const id = newId();
-  const answer = waiters.wait(tabId, id, PING_TIMEOUT_MS, pattern, 'ping');
+  const answer = waiters.wait(tabId, id, timeoutMs, pattern, 'ping');
   try {
-    await withTimeout('ping', PING_TIMEOUT_MS, () => tabs.sendMessage(tabId, { kind: 'PAGE_READER_PING', id }));
+    await withTimeout('ping', timeoutMs, () => tabs.sendMessage(tabId, { kind: 'PAGE_READER_PING', id }));
   } catch (err) {
     if (!(err instanceof TimeoutError)) {
       // Chrome: an orphaned tab has no receiver and says so at once.
@@ -577,7 +594,7 @@ async function askTab(
   // A live copy answers the ping at once; only a tab with no live copy (its
   // copy is missing or cut off by an extension reload or update) is
   // repaired. A live but slow one just gets its read's full time.
-  const ping = await pingOnce(tabs, waiters, pattern, tabId, newId);
+  const ping = await pingOnce(tabs, waiters, pattern, tabId, newId, pingTimeoutFor(tab));
   if (ping.alive) return { pattern, tabId, ping: 'answered', ...(await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId)) };
   const blocked = repairBlocked(tab);
   const healed = blocked

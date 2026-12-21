@@ -4,7 +4,8 @@ import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import type { ExtensionResponse } from './messages';
 import { setTraceSink, type ReadTrace } from './read-trace-core';
-import { CONTENT_SCRIPT_MESSAGES, dropPrivateMessage } from './private-windows';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dropPrivateMessage } from './private-windows';
 
 /**
  * Private windows are never read: through the real worker, every message a
@@ -78,11 +79,34 @@ const MESSAGES: Record<string, unknown> = {
 
 const PRIVATE: Sender = { tab: { id: 9, incognito: true }, url: 'https://example.test/' };
 
-test('every content-script message kind is covered here', () => {
-  assert.deepEqual(Object.keys(MESSAGES).sort(), [...CONTENT_SCRIPT_MESSAGES].sort());
+/**
+ * Every `kind: '…'` literal the content scripts can send, read from the source: so
+ * a message kind added later is tested here without anyone listing it. It
+ * includes window-only kinds (GO, READ_NOW …); the worker drops those too.
+ */
+function contentScriptKinds(): string[] {
+  const kinds = new Set<string>();
+  // The content scripts, and page-readers.ts, whose listener they run (it sends their answers).
+  const files = readdirSync('src/content')
+    .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+    .map((f) => `src/content/${f}`)
+    .concat('src/page-readers.ts');
+  for (const file of files) {
+    for (const m of readFileSync(file, 'utf8').matchAll(/kind: '([A-Z_]+)'/g)) kinds.add(m[1] as string);
+  }
+  return [...kinds].sort();
+}
+
+const KINDS = contentScriptKinds();
+
+test('the content scripts send the kinds this test expects to find (the scan works)', () => {
+  for (const kind of ['GEMINI_USAGE', 'SUNO_BILLING', 'PAGE_READ_DONE', 'PAGE_READER_PONG', 'TAB_PRIVACY_ASK', 'LEONARDO_TOKEN']) {
+    assert.ok(KINDS.includes(kind), kind);
+  }
 });
 
-for (const [kind, message] of Object.entries(MESSAGES)) {
+for (const kind of KINDS) {
+  const message = MESSAGES[kind] ?? { kind };
   test(`worker: ${kind} from a private window is dropped before anything happens`, async () => {
     resetMockBrowser();
     const before = JSON.stringify(mockLocal.data);
@@ -117,11 +141,23 @@ test('worker: the same reading from a normal tab is stored', async () => {
   assert.ok(mockLocal.data['geminiConsumerSnapshot'], 'stored');
 });
 
-test('dropPrivateMessage: only content-script kinds, only from private tabs', () => {
-  assert.equal(dropPrivateMessage('GEMINI_USAGE', { tab: { incognito: true } }), true);
-  assert.equal(dropPrivateMessage('GEMINI_USAGE', { tab: { incognito: false } }), false);
-  assert.equal(dropPrivateMessage('GEMINI_USAGE', {}), false);
-  // Settings and popup messages aren't from a site's tab; never dropped by this rule.
-  assert.equal(dropPrivateMessage('API_KEY_STATUS', { tab: { incognito: true } }), false);
-  assert.equal(dropPrivateMessage('REFRESH_REQUESTED', { tab: { incognito: true } }), false);
+test('dropPrivateMessage: everything from a private site tab, never our own pages or normal tabs', () => {
+  const own = 'chrome-extension://abc/';
+  assert.equal(dropPrivateMessage({ tab: { incognito: true }, url: 'https://gemini.google.com/app' }, own), true);
+  assert.equal(dropPrivateMessage({ tab: { incognito: true } }, own), true, 'no url: dropped');
+  assert.equal(dropPrivateMessage({ tab: { incognito: false }, url: 'https://suno.com/' }, own), false);
+  assert.equal(dropPrivateMessage({}, own), false, 'not from a tab (the popup)');
+  // The options page opened in a private window is ours, not a site.
+  assert.equal(dropPrivateMessage({ tab: { incognito: true }, url: `${own}options/index.html` }, own), false);
+  assert.equal(dropPrivateMessage({ tab: { incognito: true }, url: 'https://x/' }, ''), true);
+});
+
+test('worker: a tab asking whether it is private gets "not private" only from a normal window', async () => {
+  resetMockBrowser();
+  assert.deepEqual(await send({ kind: 'TAB_PRIVACY_ASK' }, { tab: { id: 3, incognito: false }, url: 'https://suno.com/' }), {
+    kind: 'TAB_PRIVACY',
+    private: false,
+  });
+  assert.deepEqual(await send({ kind: 'TAB_PRIVACY_ASK' }, PRIVATE), { kind: 'ACK' }, 'dropped: read as private');
+  assert.deepEqual(await send({ kind: 'TAB_PRIVACY_ASK' }, { url: 'https://suno.com/' }), { kind: 'TAB_PRIVACY', private: true });
 });

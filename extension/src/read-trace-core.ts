@@ -117,6 +117,9 @@ export const TRACE_RESULTS = [
   'tab-not-ready',
   'inject-failed',
   'no-answer',
+  // A page reader's tab has no live copy and couldn't be given one (repaired
+  // and still silent, or out of repairs): reloading the tab fixes it.
+  'needs-reload',
   'signed-out',
   'network-error',
   'timeout',

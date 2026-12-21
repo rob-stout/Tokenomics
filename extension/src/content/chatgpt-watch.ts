@@ -15,7 +15,8 @@
 import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { CONSENT_KEY, isConsentGranted } from '../consent-state';
-import { inPrivateWindow, mayReadHere } from './may-read';
+import { mayReadHere, privateWindow } from './may-read';
+import { sendQuietly } from './quiet-runtime';
 
 const TAG = '__tokenomics_chatgpt_msg__';
 
@@ -88,10 +89,9 @@ window.addEventListener('message', async (event: MessageEvent) => {
     model: data.model ?? null,
     ts: typeof data.ts === 'number' ? data.ts : Date.now(),
   };
-  browser.runtime.sendMessage(message).catch(() => {
-    // SW may be asleep; the message will be re-fired on the next user
-    // action. We don't retry — the counter would over-report.
-  });
+  // SW may be asleep; the message will be re-fired on the next user
+  // action. We don't retry — the counter would over-report.
+  void sendQuietly(message);
 });
 
 // The patch reads the page's own requests, so it goes in only once the user has
@@ -106,5 +106,10 @@ void mayReadHere().then((ok) => {
   if (ok) injectOnce();
 });
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && !inPrivateWindow() && isConsentGranted(changes[CONSENT_KEY]?.newValue)) injectOnce();
+  if (area !== 'local' || !isConsentGranted(changes[CONSENT_KEY]?.newValue)) return;
+  void privateWindow()
+    .then((isPrivate) => {
+      if (!isPrivate) injectOnce();
+    })
+    .catch(() => undefined);
 });

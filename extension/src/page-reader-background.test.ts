@@ -4,7 +4,9 @@ import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import {
   checkStalePageReaders,
-  forgetRepairs,
+  logRepair,
+  REPAIR_WINDOW_MS,
+  repairsInWindow,
   INSTALL_PROBE_WINDOW_MS,
   installProbeActive,
   makeHeal,
@@ -13,6 +15,7 @@ import {
   STALE_AFTER_MS,
   staleCheckDue,
   type RepairCounts,
+  type RepairLog,
 } from './page-reader-background';
 import type { PageReadSummary } from './page-readers';
 import type { ReattachApi } from './reattach';
@@ -35,11 +38,11 @@ function api(opts: { access?: boolean; failing?: string[] } = {}) {
   return { api: a, injected: () => injected };
 }
 
-function memoryCounts(): RepairCounts & { data: Record<string, number> } {
-  const store = { data: {} as Record<string, number> };
+function memoryCounts(): RepairCounts & { data: RepairLog } {
+  const store = { data: {} as RepairLog };
   return Object.assign(store, {
     get: async () => ({ ...store.data }),
-    set: async (c: Record<string, number>) => void (store.data = { ...c }),
+    set: async (c: RepairLog) => void (store.data = { ...c }),
   });
 }
 
@@ -85,15 +88,43 @@ test('repair: all, some or none of the scripts went in', async () => {
 test('repair: a tab that stays silent after repair is not repaired again and again', async () => {
   const a = api();
   const counts = memoryCounts();
-  const heal = makeHeal(a.api, { consent: yes, counts });
+  let now = 1_000_000;
+  const heal = makeHeal(a.api, { consent: yes, counts, now: () => now });
   for (let i = 0; i < REPAIR_LIMIT; i += 1) assert.equal((await heal(SUNO, 7)).attached, 'all');
   assert.deepEqual(await heal(SUNO, 7), { attached: 'none', detail: 'repair limit' });
   assert.deepEqual(await heal(SUNO, 7), { attached: 'none', detail: 'repair limit' });
   assert.equal(a.injected(), REPAIR_LIMIT);
   assert.equal((await heal(SUNO, 8)).attached, 'all', 'other tabs are not affected');
-  // A live copy answering a ping there (a reload, or a repair that took) starts it afresh.
-  await forgetRepairs(7, counts);
+  // Only time lifts the limit (an answered ping no longer does: see the next test).
+  now += REPAIR_WINDOW_MS;
   assert.equal((await heal(SUNO, 7)).attached, 'all');
+});
+
+test('repair: a slow but healthy tab (its ping answered late, then on time) is still repaired at most twice per window', async () => {
+  // Safari: a throttled tab misses the ping deadline on every Refresh, then
+  // answers the next ping in time. Before, that answer reset the count.
+  const a = api();
+  let now = 5_000_000;
+  const heal = makeHeal(a.api, { consent: yes, counts: memoryCounts(), now: () => now });
+  for (let refresh = 0; refresh < 10; refresh += 1) {
+    await heal(GEMINI, 4);
+    now += 60_000;
+  }
+  assert.equal(a.injected() / 2, REPAIR_LIMIT, 'two repairs (two scripts each), not ten');
+});
+
+test('repair log: drops old times and keeps the most recently repaired tabs, not the highest tab ids', () => {
+  const now = 10 * REPAIR_WINDOW_MS;
+  let log: RepairLog = { '999': [now - 5_000], '5': [now - REPAIR_WINDOW_MS - 1] };
+  log = logRepair(log, 12, now);
+  assert.deepEqual(log, { '999': [now - 5_000], '12': [now] }, 'the expired tab 5 is gone');
+  assert.equal(repairsInWindow(log, 12, now), 1);
+  assert.equal(repairsInWindow(log, 12, now + REPAIR_WINDOW_MS), 0);
+  let many: RepairLog = {};
+  for (let id = 0; id < 40; id += 1) many = logRepair(many, 1_000 - id, now + id);
+  assert.equal(Object.keys(many).length, 32);
+  assert.ok(String(1_000 - 39) in many, 'the latest repaired tab is kept');
+  assert.ok(!(String(1_000) in many), 'the earliest repaired tab (highest id) is dropped');
 });
 
 test('stale check: due when the reading is old or missing, at most once per stale period', () => {

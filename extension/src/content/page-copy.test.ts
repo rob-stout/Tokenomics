@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { claimPageCopy, compareKeys, COPY_EVENT, newCopyKey } from './page-copy';
+import { claimPageCopy, compareKeys, COPY_EVENT, COPY_LABEL, newCopyKey, pageClock } from './page-copy';
 
 /** One document shared by every copy (every world in a page shares it). */
 const page = () => new EventTarget();
@@ -79,4 +79,26 @@ test('page copy: sites never interfere, and foreign or malformed events are igno
 
 test('page copy: keys are time-ordered strings', () => {
   assert.match(newCopyKey(123, () => 0.5), /^123\.[a-z0-9]+$/);
+});
+
+test('page copy: keys come from the page clock, so a wall-clock step back cannot make a newer copy look older', () => {
+  const realNow = Date.now;
+  try {
+    const first = newCopyKey();
+    Date.now = () => realNow() - 3_600_000; // the clock is set back an hour
+    const later = newCopyKey();
+    assert.ok(compareKeys(later, first) >= 0, `${later} vs ${first}`);
+  } finally {
+    Date.now = realNow;
+  }
+  assert.ok(pageClock() > 0);
+});
+
+test('page copy: event details carry one-letter labels only', () => {
+  const doc = page();
+  const seen: string[] = [];
+  doc.addEventListener(COPY_EVENT, (e) => seen.push((e as CustomEvent).detail as string));
+  claimPageCopy(doc, COPY_LABEL.suno, { key: '100.a' });
+  assert.deepEqual(seen, ['c|here|100.a']);
+  assert.ok(Object.values(COPY_LABEL).every((l) => /^[a-z]$/.test(l)));
 });

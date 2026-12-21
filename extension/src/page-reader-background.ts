@@ -42,56 +42,78 @@ function session(): SessionLike | null {
 // ── Repair ──────────────────────────────────────────────────────────────────
 
 /**
- * Repairs per tab before giving up on it. A copy that answers a ping resets
- * the count (forgetRepairs), so a tab that reloads (its manifest copy then
- * answers) or a repair that worked starts afresh; a tab whose injected
- * copies never answer is left alone instead of being injected into again on
- * every Refresh and stale check.
+ * Repairs per tab within a window, before giving up on it for a while. A
+ * tab whose injected copies never answer is left alone instead of being
+ * injected into on every Refresh and stale check. The count only decays
+ * with time: an answered ping doesn't reset it, because a healthy copy in a
+ * throttled background tab can miss the ping's deadline, and resetting on
+ * its next answer let such a tab be repaired without limit (Safari).
  */
 export const REPAIR_LIMIT = 2;
+export const REPAIR_WINDOW_MS = 30 * 60_000;
 const REPAIRS_KEY = 'tokenomicsPageReaderRepairs';
+/** Tabs remembered: the ones repaired most recently. */
 const REPAIRS_KEPT = 32;
 
+/** Per tab id, when it was repaired (ms since the epoch). */
+export type RepairLog = Record<string, number[]>;
+
 export interface RepairCounts {
-  get(): Promise<Record<string, number>>;
-  set(counts: Record<string, number>): Promise<void>;
+  get(): Promise<RepairLog>;
+  set(log: RepairLog): Promise<void>;
 }
 
 function sessionCounts(): RepairCounts {
   return {
-    get: async () => ((await session()?.get(REPAIRS_KEY))?.[REPAIRS_KEY] ?? {}) as Record<string, number>,
-    set: async (counts) => void (await session()?.set({ [REPAIRS_KEY]: counts })),
+    get: async () => ((await session()?.get(REPAIRS_KEY))?.[REPAIRS_KEY] ?? {}) as RepairLog,
+    set: async (log) => void (await session()?.set({ [REPAIRS_KEY]: log })),
   };
+}
+
+/**
+ * The log with this repair added: times outside the window dropped, and only
+ * the most recently repaired tabs kept (sorted by time; tab-id keys would
+ * otherwise come back in numeric order). Pure; unit-tested.
+ */
+export function logRepair(log: RepairLog, tabId: number, now: number): RepairLog {
+  const recent = (times: unknown): number[] =>
+    (Array.isArray(times) ? times : []).filter((t): t is number => typeof t === 'number' && now - t < REPAIR_WINDOW_MS && t <= now);
+  const entries = Object.entries(log)
+    .map(([id, times]) => [id, recent(times)] as const)
+    .filter(([id, times]) => times.length > 0 && id !== String(tabId));
+  entries.push([String(tabId), [...recent(log[String(tabId)]), now]]);
+  entries.sort((a, b) => Math.max(...a[1]) - Math.max(...b[1]));
+  return Object.fromEntries(entries.slice(-REPAIRS_KEPT));
+}
+
+/** Repairs of this tab inside the window. */
+export function repairsInWindow(log: RepairLog, tabId: number, now: number): number {
+  const times = log[String(tabId)];
+  return Array.isArray(times) ? times.filter((t) => typeof t === 'number' && now - t < REPAIR_WINDOW_MS && t <= now).length : 0;
 }
 
 /** Builds the repair from its parts; exported for tests. */
 export function makeHeal(
   api: ReattachApi,
-  { consent = hasConsent, counts = sessionCounts() }: { consent?: () => Promise<boolean>; counts?: RepairCounts } = {},
+  {
+    consent = hasConsent,
+    counts = sessionCounts(),
+    now = Date.now,
+  }: { consent?: () => Promise<boolean>; counts?: RepairCounts; now?: () => number } = {},
 ): PageReaderHeal {
   const inject = oneInjectionPerTab((pattern, tabId) => injectInto(api, pattern, tabId));
   return async (pattern, tabId) => {
     // Nothing is put into a page before the user has agreed.
     if (!(await consent().catch(() => false))) return { attached: 'none', detail: 'no consent' };
     if (!(await hasAccess(api, pattern))) return { attached: 'none', detail: 'no access' };
-    const all = await counts.get().catch((): Record<string, number> => ({}));
-    const done = all[String(tabId)] ?? 0;
-    if (done >= REPAIR_LIMIT) return { attached: 'none', detail: 'repair limit' };
-    const kept = Object.entries({ ...all, [String(tabId)]: done + 1 }).slice(-REPAIRS_KEPT);
-    await counts.set(Object.fromEntries(kept)).catch(() => undefined);
+    const log = await counts.get().catch((): RepairLog => ({}));
+    const at = now();
+    if (repairsInWindow(log, tabId, at) >= REPAIR_LIMIT) return { attached: 'none', detail: 'repair limit' };
+    await counts.set(logRepair(log, tabId, at)).catch(() => undefined);
     const report = await inject(pattern, tabId);
     const inCount = report.scripts.filter((s) => s.error === undefined).length;
     return { attached: report.ok ? 'all' : inCount > 0 ? 'some' : 'none', detail: describeInject(report) };
   };
-}
-
-/** A live copy answered in this tab: its repair count starts afresh. */
-export async function forgetRepairs(tabId: number | undefined, counts: RepairCounts = sessionCounts()): Promise<void> {
-  if (typeof tabId !== 'number') return;
-  const all = await counts.get().catch((): Record<string, number> => ({}));
-  if (!(String(tabId) in all)) return;
-  delete all[String(tabId)];
-  await counts.set(all).catch(() => undefined);
 }
 
 let heal: PageReaderHeal | null = null;

@@ -1,7 +1,7 @@
 import { watchActivity } from './after-activity';
 import { createConsentGate, gateSignal } from './consent-gate';
 import { readNowId } from './main-world-read';
-import { claimPageCopy } from './page-copy';
+import { claimPageCopy, COPY_LABEL } from './page-copy';
 import { TimeoutError, withTimeout } from '../timeout';
 import type { PageReadResult } from '../page-readers';
 /**
@@ -52,7 +52,7 @@ if (onGemini) {
   let onMessage: ((event: MessageEvent) => void) | undefined;
   // Set once a newer copy runs the page: this one goes quiet for good.
   let retired = false;
-  const copy = claimPageCopy(document, 'gemini-main');
+  const copy = claimPageCopy(document, COPY_LABEL.geminiMain);
   copy.onRetire(() => {
     retired = true;
     if (timerId !== undefined) window.clearInterval(timerId);

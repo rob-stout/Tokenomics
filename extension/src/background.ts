@@ -120,12 +120,11 @@ import { askPageReadersToReadNow, describePageReads, settlePong } from './page-r
 import {
   checkStalePageReaders,
   continueInstallProbe,
-  forgetRepairs,
   pageReaderHeal,
   pageReadWaiters,
   startInstallProbe,
 } from './page-reader-background';
-import { isDuplicateReading, rememberReading } from './duplicate-readings';
+import { clearRecentReadings, isDuplicateReading, rememberReading } from './duplicate-readings';
 import { missingOrigins, providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor, type SiteAccess } from './site-transport';
 import type { TabReadProvider } from './site-requests';
@@ -341,8 +340,10 @@ browser.storage.onChanged.addListener((changes, area) => {
   // "Stop reading and delete my data" clears storage: drop the badge. (The Mac
   // was already told to forget this browser's readings — REVOKE_CONSENT below.)
   if ('consent' in changes && !isConsentGranted(changes['consent']?.newValue)) {
-    // Traces waiting to be written belong to the data being deleted.
+    // Traces waiting to be written belong to the data being deleted, and so
+    // do the recent-reading fingerprints.
     resetTraceStore();
+    clearRecentReadings();
     void clearBadge();
     // The page that revoked cleared these too, but an in-memory fallback for
     // storage.session lives only here.
@@ -408,7 +409,14 @@ browser.runtime.onMessage.addListener(
 
     // Private windows are never read: a content script's message from one is
     // dropped here, before any store, trace, log line, read or Mac sync.
-    if (dropPrivateMessage(msg.kind, sender)) return { kind: 'ACK' };
+    if (dropPrivateMessage(sender, ownOrigin())) return { kind: 'ACK' };
+
+    // A content script that can't tell whether its tab is private asks here
+    // (content/may-read.ts). A private tab never gets this far (dropped above,
+    // which it reads as private); anything not from a tab is told private too.
+    if (msg.kind === 'TAB_PRIVACY_ASK') {
+      return { kind: 'TAB_PRIVACY', private: sender.tab?.incognito !== false };
+    }
 
     if (msg.kind === 'REVOKE_CONSENT') {
       // Sent by revokeConsentAndClear before it clears storage. Bounded so a
@@ -426,11 +434,10 @@ browser.runtime.onMessage.addListener(
     }
 
     // A page reader's live copy answering a liveness ping (status only): the
-    // tab needs no repair, and its repair count starts afresh.
+    // tab needs no repair. (Its repair count only decays with time; see
+    // page-reader-background.ts.)
     if (msg.kind === 'PAGE_READER_PONG') {
-      if (settlePong(pageReadWaiters, sender.tab?.id, sender.url ?? sender.tab?.url, msg) === 'settled') {
-        void forgetRepairs(sender.tab?.id);
-      }
+      settlePong(pageReadWaiters, sender.tab?.id, sender.url ?? sender.tab?.url, msg);
       return { kind: 'ACK' };
     }
 
@@ -449,7 +456,8 @@ browser.runtime.onMessage.addListener(
     // Self-test builds: each page-reader copy says when it starts, takes a
     // page over or retires (page-copy.ts), so copies per tab can be counted.
     if (msg.kind === 'PAGE_READER_STATUS') {
-      // Nothing about a private window goes in the log, not even that it has a tab.
+      // Nothing about a private window goes in the log, not even that it has a
+      // tab. Deliberate backstop: private tabs are already dropped at the top.
       if (__DIAGNOSTICS__ && sender.tab?.incognito !== true) {
         const copy = /^[a-z0-9]{1,24}$/.test(msg.copy) ? msg.copy : 'invalid';
         const status = ['started', 'took over', 'retired'].includes(msg.status) ? msg.status : 'invalid';
@@ -459,6 +467,7 @@ browser.runtime.onMessage.addListener(
     }
 
     // Self-test builds: say a page reader's reading arrived (never its values).
+    // The private-tab check is a deliberate backstop to the drop at the top.
     const fromPrivateTab = sender?.tab?.incognito === true;
     const received = (outcome: string) => {
       if (!fromPrivateTab) bootLine(`received ${msg.kind} from tab ${sender.tab?.id ?? '?'}; ${outcome}`);
@@ -499,7 +508,7 @@ browser.runtime.onMessage.addListener(
         endPageReading(t, 'gemini', sender.tab);
       }
       await updateBadge();
-      console.log('[tokenomics] gemini consumer snapshot received', msg.snapshot);
+      console.log('[tokenomics] gemini consumer snapshot received');
       return { kind: 'ACK' };
     }
 
@@ -561,7 +570,7 @@ browser.runtime.onMessage.addListener(
         endPageReading(t, 'suno', sender.tab);
       }
       await updateBadge();
-      console.log('[tokenomics] suno snapshot received', snapshot);
+      console.log('[tokenomics] suno snapshot received');
       return { kind: 'ACK' };
     }
 
@@ -569,7 +578,8 @@ browser.runtime.onMessage.addListener(
       // Safari reads cookie sites only through their open tab; one just
       // loaded or came back into view. 'activity' respects a rate-limit backoff.
       // A private window's tab is never read through (tab-fetch.ts), so it
-      // doesn't start a read either.
+      // doesn't start a read either (deliberate backstop: such a message is
+      // already dropped at the top).
       if (sender.tab?.incognito) return { kind: 'ACK' };
       readNow(msg.provider, 'site-opened');
       return { kind: 'ACK' };
@@ -729,7 +739,7 @@ async function readClaude(trigger: PollTrigger, t: TraceRecorder): Promise<ReadO
     await setClaudeAuth('authenticated');
     await setBackoff(null);
     await updateBadge();
-    console.log(`[tokenomics] claude poll ok (${trigger})`, snapshot);
+    console.log(`[tokenomics] claude poll ok (${trigger})`);
     await clearSiteTabState('claude');
     traceStored(t);
     return 'fresh';
@@ -776,6 +786,15 @@ async function accessOrNote(provider: TabReadProvider, t: TraceRecorder): Promis
   return access;
 }
 
+/** This extension's own pages' origin ('' when the API can't say). */
+function ownOrigin(): string {
+  try {
+    return browser.runtime.getURL('');
+  } catch {
+    return '';
+  }
+}
+
 // ── Read traces ─────────────────────────────────────────────
 
 /**
@@ -784,7 +803,8 @@ async function accessOrNote(provider: TabReadProvider, t: TraceRecorder): Promis
  * read-now trace instead (one read, one trace).
  */
 function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tab: { id?: number; incognito?: boolean } | undefined): void {
-  // A private window's reading leaves no trace (no step, count or log line says it was there).
+  // A private window's reading leaves no trace (no step, count or log line
+  // says it was there). Deliberate backstop to the drop at the top.
   if (tab?.incognito === true) {
     t.discard();
     return;
@@ -909,7 +929,7 @@ async function readMidjourney(trigger: PollTrigger, t: TraceRecorder): Promise<R
     await setMidjourneyAuth('authenticated');
     await setMidjourneyBackoff(null);
     await updateBadge();
-    console.log(`[tokenomics] midjourney poll ok (${trigger})`, snapshot);
+    console.log(`[tokenomics] midjourney poll ok (${trigger})`);
     await clearSiteTabState('midjourney');
     traceStored(t);
     return 'fresh';
@@ -989,7 +1009,7 @@ async function readElevenLabs(trigger: PollTrigger, t: TraceRecorder): Promise<R
     await setElevenLabsAuth('authenticated');
     await setElevenLabsBackoff(null);
     await updateBadge();
-    console.log(`[tokenomics] elevenlabs poll ok (${trigger})`, snapshot);
+    console.log(`[tokenomics] elevenlabs poll ok (${trigger})`);
     traceStored(t);
     return 'fresh';
   } catch (err) {
@@ -1047,7 +1067,7 @@ async function readGrok(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOut
     await setGrokAuth('authenticated');
     await setGrokBackoff(null);
     await updateBadge();
-    console.log(`[tokenomics] grok poll ok (${trigger})`, snapshot);
+    console.log(`[tokenomics] grok poll ok (${trigger})`);
     await clearSiteTabState('grok');
     traceStored(t);
     return 'fresh';
@@ -1105,7 +1125,7 @@ async function readPerplexity(trigger: PollTrigger, t: TraceRecorder): Promise<R
     await setPerplexityAuth('authenticated');
     await setPerplexityBackoff(null);
     await updateBadge();
-    console.log(`[tokenomics] perplexity poll ok (${trigger})`, snapshot);
+    console.log(`[tokenomics] perplexity poll ok (${trigger})`);
     await clearSiteTabState('perplexity');
     traceStored(t);
     return 'fresh';
@@ -1158,7 +1178,7 @@ async function readUdio(trigger: PollTrigger, t: TraceRecorder): Promise<ReadOut
     await setUdioAuth('authenticated');
     await setUdioBackoff(null);
     await updateBadge();
-    console.log(`[tokenomics] udio poll ok (${trigger})`, snapshot);
+    console.log(`[tokenomics] udio poll ok (${trigger})`);
     await clearSiteTabState('udio');
     traceStored(t);
     return 'fresh';
@@ -1253,7 +1273,7 @@ async function readLeonardo(trigger: PollTrigger, t: TraceRecorder): Promise<Rea
     await setLeonardoAuth('authenticated');
     await setLeonardoBackoff(null);
     await updateBadge();
-    console.log(`[tokenomics] leonardo poll ok (${trigger})`, snapshot);
+    console.log(`[tokenomics] leonardo poll ok (${trigger})`);
     if (access?.ok) await clearSiteTabState('leonardo');
     traceStored(t);
     return 'fresh';

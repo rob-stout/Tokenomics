@@ -170,6 +170,10 @@ test('readProblemText: each failure kind gets plain words and the fix', () => {
   for (const [result, text] of cases) assert.equal(readProblemText(result, 'claude'), text, result);
 });
 
+test('readProblemText: a page reader whose tab needs a reload says so', () => {
+  assert.equal(readProblemText('needs-reload', 'suno'), 'Reload the suno.com tab so Tokenomics can read it');
+});
+
 test('readProblemText: providers without a site use their name', () => {
   assert.equal(readProblemText('network-error', 'copilot'), 'Couldn’t reach GitHub Copilot');
 });
@@ -275,6 +279,33 @@ test('applyVisibilityToggleFresh: a toggle before the page loaded keeps the stor
   assert.equal(result['grok']?.enabled, false);
   assert.deepEqual(written, result);
   assert.deepEqual(sends, ['settings']);
+});
+
+test('applyVisibilityToggleFresh: two quick toggles both survive (each load waits for the save before it)', async () => {
+  let stored: Record<string, ProviderVisibilitySetting> = {};
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const load = async () => {
+    await tick();
+    return { ...stored };
+  };
+  const save = async (map: Record<string, ProviderVisibilitySetting>) => {
+    await tick();
+    stored = { ...map };
+  };
+  await Promise.all([
+    applyVisibilityToggleFresh('grok', false, load, save, () => undefined),
+    applyVisibilityToggleFresh('udio', false, load, save, () => undefined),
+  ]);
+  assert.equal(stored['grok']?.enabled, false);
+  assert.equal(stored['udio']?.enabled, false, 'the second save kept the first');
+});
+
+test('applyVisibilityToggleFresh: a failed save does not block the next one', async () => {
+  let stored: Record<string, ProviderVisibilitySetting> = {};
+  const failing = applyVisibilityToggleFresh('grok', false, async () => ({}), async () => Promise.reject(new Error('quota')), () => undefined);
+  await assert.rejects(failing);
+  await applyVisibilityToggleFresh('udio', false, async () => ({ ...stored }), async (m) => void (stored = m), () => undefined);
+  assert.equal(stored['udio']?.enabled, false);
 });
 
 // ── Status line and the three read outcomes ─────────────────────

@@ -434,7 +434,7 @@ test('repair: an injection that hangs is given up on, so Refresh is bounded', as
   const f = fakeTabs({ [GEMINI]: [{ id: 1 }] }, { 1: 'silent' });
   const started = Date.now();
   const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 20, heal: () => new Promise(() => undefined) });
-  assert.ok(Date.now() - started < 1_000 + 3_000 + 500, 'ping + re-attach limit');
+  assert.ok(Date.now() - started < 2_500 + 3_000 + 500, 'background-tab ping + re-attach limit');
   assert.match(describePageReads(summary), /tab 1: no ping answer; reattach failed \(TimeoutError: re-attach took longer than 3000 ms\)/);
 });
 
@@ -496,4 +496,13 @@ test('waiters: only a read ask counts as waiting on a tab, never a liveness ping
   w.cancel(5, 'ping-1');
   w.cancel(5, 'read-1');
   assert.equal(w.waitingOn(5), false);
+});
+
+test('ping: a tab in the background (throttled) gets longer to answer than the one in view', async () => {
+  const { pingTimeoutFor, PING_TIMEOUT_MS: fast, BACKGROUND_PING_TIMEOUT_MS: slow } = await import('./page-readers');
+  assert.equal(pingTimeoutFor({ active: true }), fast);
+  assert.equal(pingTimeoutFor({ audible: true }), fast);
+  assert.equal(pingTimeoutFor({ active: false }), slow);
+  assert.equal(pingTimeoutFor({}), slow);
+  assert.ok(slow > fast);
 });

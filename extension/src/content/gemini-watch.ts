@@ -16,9 +16,10 @@
 import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { mayReadHere } from './may-read';
+import { extensionConnected, removeMessageListenerQuietly, sendOrReject, sendQuietly } from './quiet-runtime';
 import { relayConsentToMainWorld } from './consent-relay';
 import { createGeminiRelay } from './gemini-relay';
-import { claimPageCopy } from './page-copy';
+import { claimPageCopy, COPY_LABEL } from './page-copy';
 import { mayStartPageReader, pageReadListener, type PageReaderStatus } from '../page-readers';
 
 // Build define (build.mjs): true only in self-test builds.
@@ -31,30 +32,41 @@ if (mayStartPageReader(window, 'gemini.google.com')) {
   // Declared before the copy check below, which can retire this copy at once.
   let onWindowMessage: ((event: MessageEvent) => void) | undefined;
   let onRuntimeMessage: ((message: unknown) => undefined) | undefined;
+  let stopConsentRelay: (() => void) | undefined;
   let retired = false;
+  /** Stops everything this copy listens to; quiet, even when its extension is gone. */
+  const stop = (): void => {
+    if (retired) return;
+    retired = true;
+    if (onWindowMessage) window.removeEventListener('message', onWindowMessage);
+    if (onRuntimeMessage) removeMessageListenerQuietly(onRuntimeMessage);
+    stopConsentRelay?.();
+  };
   // Newest copy wins (page-copy.ts): this relay takes the page over from any
   // older one (cut off by an update, or a copy in another world), which
   // stops relaying and answering once it hears of this one.
-  const copy = claimPageCopy(document, 'gemini-relay');
+  const copy = claimPageCopy(document, COPY_LABEL.geminiRelay);
   const status = (s: PageReaderStatus['status']) => {
     if (!__DIAGNOSTICS__) return;
     const message: ExtensionMessage = { kind: 'PAGE_READER_STATUS', site: 'gemini', copy: copy.token, status: s };
-    void browser.runtime.sendMessage(message).catch(() => undefined);
+    void sendQuietly(message);
   };
   copy.onRetire(() => {
-    retired = true;
-    if (onWindowMessage) window.removeEventListener('message', onWindowMessage);
-    if (onRuntimeMessage) browser.runtime.onMessage.removeListener(onRuntimeMessage);
+    stop();
     status('retired');
   });
-  const stillCurrent = (): boolean => !retired && copy.isCurrent();
+  /** False once a newer copy runs the page, or (stopping quietly) once this copy's extension is gone. */
+  const stillCurrent = (): boolean => {
+    if (!retired && !extensionConnected()) stop();
+    return !retired && copy.isCurrent();
+  };
 
   if (!retired) {
     // gemini-main.ts makes its usage request only after this says the user
     // agreed. A fresh relay also tells an older MAIN copy still in the page
     // the current consent, so a STOP the cut-off relay could not pass reaches
     // it (a MAIN copy from released 1.1.5 has no consent gate to stop).
-    relayConsentToMainWorld(TAG);
+    stopConsentRelay = relayConsentToMainWorld(TAG);
 
     const relay = createGeminiRelay({
       win: window,
@@ -62,7 +74,7 @@ if (mayStartPageReader(window, 'gemini.google.com')) {
       hasConsent: mayReadHere,
       sendUsage: (snapshot) => {
         const message: ExtensionMessage = { kind: 'GEMINI_USAGE', snapshot };
-        return browser.runtime.sendMessage(message);
+        return sendOrReject(message);
       },
     });
     onWindowMessage = (event: MessageEvent) => {
@@ -81,7 +93,7 @@ if (mayStartPageReader(window, 'gemini.google.com')) {
       async () => (stillCurrent() ? relay.readNow() : null),
       (answer) => {
         const message: ExtensionMessage = answer;
-        return browser.runtime.sendMessage(message);
+        return sendOrReject(message);
       },
       stillCurrent,
     );

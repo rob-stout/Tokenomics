@@ -135,7 +135,15 @@ function actionableGate(gate: string, p: ProviderDiagnostics): boolean {
   }
 }
 
-type ProblemKind = 'signed-out' | 'no-tab' | 'no-access' | 'rate-limited' | 'unreachable' | 'changed' | 'key-rejected';
+type ProblemKind =
+  | 'signed-out'
+  | 'no-tab'
+  | 'needs-reload'
+  | 'no-access'
+  | 'rate-limited'
+  | 'unreachable'
+  | 'changed'
+  | 'key-rejected';
 
 /** Trace results (read-trace-core.ts) grouped by what the user can do about them. */
 const PROBLEM_BY_RESULT: Record<string, ProblemKind> = {
@@ -145,6 +153,7 @@ const PROBLEM_BY_RESULT: Record<string, ProblemKind> = {
   'http-403': 'signed-out',
   'no-tab': 'no-tab',
   'tab-not-ready': 'no-tab',
+  'needs-reload': 'needs-reload',
   'no-access': 'no-access',
   backoff: 'rate-limited',
   'http-429': 'rate-limited',
@@ -167,6 +176,8 @@ export function readProblemText(result: string, id: ProviderId): string {
       return `Not signed in: open ${site} and sign in`;
     case 'no-tab':
       return `Open ${site} in a tab so Tokenomics can read it`;
+    case 'needs-reload':
+      return `Reload the ${site} tab so Tokenomics can read it`;
     case 'no-access':
       return `Allow access to ${site}`;
     case 'rate-limited':
@@ -295,17 +306,27 @@ export function pressStep(press: RowPress, e: PointerSample, thresholdPx = 4): '
 
 // ── Visibility ───────────────────────────────────────────────────
 
+/** The page's visibility saves, one after another (see applyVisibilityToggleFresh). */
+let visibilitySaves: Promise<unknown> = Promise.resolve();
+
 /**
  * A show/hide toggle saved over what storage holds now, not over what the
  * page loaded: a page that hasn't finished loading (or is stale because the
- * Mac synced meanwhile) must not wipe the other providers' settings.
+ * Mac synced meanwhile) must not wipe the other providers' settings. Saves
+ * are chained, so two quick toggles can't both load the same map and have
+ * the second save write the first away: each load waits for the save
+ * before it. (A Mac sync lands through the background; the gap left is the
+ * moment between one load and its save.)
  */
-export async function applyVisibilityToggleFresh(
+export function applyVisibilityToggleFresh(
   providerId: ProviderId,
   enabled: boolean,
   loadStored: () => Promise<Record<string, ProviderVisibilitySetting>>,
   setStorage: StorageSetter,
   sendBridge: BridgeSender = scheduleBridgeSend,
 ): Promise<Record<string, ProviderVisibilitySetting>> {
-  return applyVisibilityToggle(providerId, enabled, await loadStored(), setStorage, sendBridge);
+  const save = async () => applyVisibilityToggle(providerId, enabled, await loadStored(), setStorage, sendBridge);
+  const run = visibilitySaves.then(save, save);
+  visibilitySaves = run.catch(() => undefined);
+  return run;
 }

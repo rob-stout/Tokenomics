@@ -11,7 +11,8 @@
  *
  * So the copies settle it among themselves with events on `document`, which
  * every world in the page shares, leaving nothing in the DOM:
- *   - each copy has a key: its start time, then a random tiebreak;
+ *   - each copy has a key: its start time on the page's monotonic clock
+ *     (pageClock), then a random tiebreak;
  *   - on start it announces its key; a copy hearing a strictly newer key
  *     retires (and says so, so the newer one knows it took over); a copy
  *     hearing an older key announces its own back, so an older copy that
@@ -55,7 +56,7 @@ export interface PageCopy {
 
 type Kind = 'here' | 'ask' | 'yield';
 
-/** `<site>|<kind>|<time>.<random>`: plain string, nothing but timing and randomness. */
+/** `<label>|<kind>|<time>.<random>`: plain string, a one-letter label, timing and randomness. */
 function encode(site: string, kind: Kind, key: string): string {
   return `${site}|${kind}|${key}`;
 }
@@ -78,9 +79,27 @@ export function compareKeys(a: string, b: string): number {
   return ra < rb ? -1 : ra > rb ? 1 : 0;
 }
 
-export function newCopyKey(now: number = Date.now(), random: () => number = Math.random): string {
-  return `${now}.${random().toString(36).slice(2, 10) || '0'}`;
+/**
+ * The page's own clock in whole microseconds: `performance.now()` counts from
+ * the document's start, is the same in every world of that document, and
+ * never steps back with the wall clock (a copy injected after a clock change
+ * must still be the newest). Wall-clock milliseconds only where there is no
+ * `performance` (tests).
+ */
+export function pageClock(): number {
+  const perf = (globalThis as { performance?: { now?: () => number } }).performance;
+  return typeof perf?.now === 'function' ? Math.floor(perf.now() * 1000) : Date.now();
 }
+
+export function newCopyKey(now: number = pageClock(), random: () => number = Math.random): string {
+  return `${Math.max(0, Math.floor(now))}.${random().toString(36).slice(2, 10) || '0'}`;
+}
+
+/**
+ * The short, neutral labels each script passes as `site`: a page listening to
+ * the event learns nothing descriptive from them.
+ */
+export const COPY_LABEL = { geminiMain: 'a', geminiRelay: 'b', suno: 'c' } as const;
 
 export function claimPageCopy(
   target: CopyTarget,

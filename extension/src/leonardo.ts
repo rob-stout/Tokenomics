@@ -189,7 +189,6 @@ async function fetchUserDetails(idToken: string, userSub: string, fetchFn: SiteF
   if (!res.ok) throw new Error(`leonardo graphql fetch failed: ${res.status}`);
 
   const details = userDetailsFromGraphQL(await res.json());
-  console.log('[tokenomics] leonardo raw user_details:', details);
   return details;
 }
 

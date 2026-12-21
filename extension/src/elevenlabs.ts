@@ -114,7 +114,6 @@ async function fetchSubscription(credential: ElevenLabsCredential, fetchFn: Site
   if (!res.ok) throw new Error(`elevenlabs subscription fetch failed: ${res.status}`);
 
   const raw: unknown = await res.json();
-  console.log('[tokenomics] elevenlabs raw subscription response:', raw);
   // character_limit is the denominator of the reading; without it the mapper
   // would report a confident 0%.
   const limit = isRecord(raw) ? raw.character_limit : undefined;

@@ -21,9 +21,10 @@ import browser from 'webextension-polyfill';
 import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
 import { mayReadHere } from './may-read';
+import { extensionConnected, removeMessageListenerQuietly, sendOrReject, sendQuietly } from './quiet-runtime';
 import { readSessionToken } from '../suno';
 import { mayStartPageReader, pageReadListener, type PageReaderStatus } from '../page-readers';
-import { claimPageCopy } from './page-copy';
+import { claimPageCopy, COPY_LABEL } from './page-copy';
 import { createSunoReader, worthRetrying } from './suno-reader';
 
 // Build define (build.mjs): true only in self-test builds.
@@ -45,11 +46,13 @@ if (mayStartPageReader(window, 'suno.com')) {
   let stopWatching: (() => void) | undefined;
   let onRuntimeMessage: ((message: unknown) => undefined) | undefined;
   let stopped = false;
+  /** Stops everything this copy runs; quiet, even when its extension is gone. */
   function stop(): void {
     stopped = true;
     if (timerId !== undefined) window.clearInterval(timerId);
     if (onVisible) document.removeEventListener('visibilitychange', onVisible);
     stopWatching?.();
+    if (onRuntimeMessage) removeMessageListenerQuietly(onRuntimeMessage);
   }
 
   // Newest copy wins (page-copy.ts): this copy takes the page over from any
@@ -57,18 +60,21 @@ if (mayStartPageReader(window, 'suno.com')) {
   // world), which stops its timer and goes quiet. A copy from released 1.1.5
   // doesn't listen: it keeps its own 4-minute poll until the tab reloads, so
   // until then billing can be fetched by both.
-  const copy = claimPageCopy(document, 'suno');
+  const copy = claimPageCopy(document, COPY_LABEL.suno);
   const status = (s: PageReaderStatus['status']) => {
     if (!__DIAGNOSTICS__) return;
     const message: ExtensionMessage = { kind: 'PAGE_READER_STATUS', site: 'suno', copy: copy.token, status: s };
-    void browser.runtime.sendMessage(message).catch(() => undefined);
+    void sendQuietly(message);
   };
   copy.onRetire(() => {
     stop();
-    if (onRuntimeMessage) browser.runtime.onMessage.removeListener(onRuntimeMessage);
     status('retired');
   });
-  const stillCurrent = (): boolean => !stopped && copy.isCurrent();
+  /** False once a newer copy runs the page, or (stopping quietly) once this copy's extension is gone. */
+  const stillCurrent = (): boolean => {
+    if (!stopped && !extensionConnected()) stop();
+    return !stopped && copy.isCurrent();
+  };
 
   if (!stopped) {
     const reader = createSunoReader({
@@ -77,7 +83,7 @@ if (mayStartPageReader(window, 'suno.com')) {
       fetchBilling: (token, signal) => fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` }, signal }),
       sendBilling: (billing) => {
         const message: ExtensionMessage = { kind: 'SUNO_BILLING', billing };
-        return browser.runtime.sendMessage(message);
+        return sendOrReject(message);
       },
       mayRead: stillCurrent,
     });
@@ -113,7 +119,7 @@ if (mayStartPageReader(window, 'suno.com')) {
       fetchAndSend,
       (answer) => {
         const message: ExtensionMessage = answer;
-        return browser.runtime.sendMessage(message);
+        return sendOrReject(message);
       },
       stillCurrent,
     );

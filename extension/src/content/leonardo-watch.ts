@@ -11,11 +11,11 @@
  * The TAG constant must match the LEO_TAG constant in leonardo-main.ts exactly.
  */
 
-import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { mayReadHere } from './may-read';
 import { relayConsentToMainWorld } from './consent-relay';
 import { watchSiteOpened } from './site-opened';
+import { sendQuietly } from './quiet-runtime';
 
 // Set by build.mjs; used directly so Chrome and Edge bundles drop the Safari part.
 declare const __SAFARI_BUILD__: boolean;
@@ -46,9 +46,8 @@ window.addEventListener('message', async (event: MessageEvent) => {
     idToken: data.idToken,
     userSub: data.userSub,
   };
-  browser.runtime.sendMessage(message).catch(() => {
-    // SW may be asleep — the next page request will re-trigger the hook.
-  });
+  // SW may be asleep — the next page request will re-trigger the hook.
+  void sendQuietly(message);
 });
 
 /**
@@ -60,9 +59,8 @@ if (__SAFARI_BUILD__) {
   watchSiteOpened(() => {
     void (async () => {
       if (!(await mayReadHere())) return;
-      await browser.runtime.sendMessage({ kind: 'SITE_OPENED', provider: 'leonardo' }).catch(() => {
-        // Background restarting — the next visit or alarm catches up.
-      });
+      // Background restarting — the next visit or alarm catches up.
+      await sendQuietly({ kind: 'SITE_OPENED', provider: 'leonardo' });
     })();
   });
 }

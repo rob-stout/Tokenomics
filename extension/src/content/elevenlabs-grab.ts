@@ -23,9 +23,9 @@
  *      expire after ~1 hour and the SDK silently refreshes them).
  */
 
-import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { mayReadHere } from './may-read';
+import { sendQuietly } from './quiet-runtime';
 
 const POLL_INTERVAL_MS = 10 * 60 * 1000;
 const DB_NAME = 'firebaseLocalStorageDb';
@@ -108,7 +108,7 @@ async function grabAndSend(): Promise<void> {
     if (!token) return;
 
     const message: ExtensionMessage = { kind: 'ELEVENLABS_TOKEN', token };
-    await browser.runtime.sendMessage(message);
+    await sendQuietly(message);
   } catch {
     // SW may be asleep — next poll tick will retry.
   }
