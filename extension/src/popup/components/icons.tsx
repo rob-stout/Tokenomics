@@ -82,19 +82,21 @@ export function IconPinFill({ size = 10, class: className }: IconProps) {
   );
 }
 
-export function IconCircleCircle({ size = 10, class: className }: IconProps) {
+/** Outer ring about the size of the refresh arrow's circle and the gear, with
+    their stroke weight, so the three footer icons read as one size. */
+export function IconCircleCircle({ size = 14, class: className }: IconProps) {
   return (
     <svg
       width={size}
       height={size}
-      viewBox="5 9 10 10"
+      viewBox="2.6 7 14 14"
       fill="none"
       stroke="currentColor"
       class={className}
       aria-hidden="true"
     >
-      <circle cx="9.6" cy="14" r="3.56" stroke-width="0.75" />
-      <circle cx="9.6" cy="14" r="1.72" stroke-width="0.7" />
+      <circle cx="9.6" cy="14" r="4.9" stroke-width="0.95" />
+      <circle cx="9.6" cy="14" r="2.35" stroke-width="0.9" />
     </svg>
   );
 }

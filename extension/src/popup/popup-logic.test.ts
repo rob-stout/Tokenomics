@@ -20,6 +20,10 @@ import {
   rotationDegrees,
   settleDurationMs,
   REFRESH_TURN_MS,
+  displayMenuFit,
+  MENU_ANCHOR_GAP_PX,
+  MENU_EDGE_MARGIN_PX,
+  POPUP_MAX_HEIGHT_PX,
 } from './popup-logic';
 import type { BridgeSnapshot } from '../bridge-types';
 import { PROVIDERS } from '../types';
@@ -456,4 +460,44 @@ test('settleDurationMs shrinks with the turn left, reaching 0 upright', () => {
   assert.ok(settleDurationMs(90) > settleDurationMs(270));
   assert.ok(settleDurationMs(270) > 0);
   assert.equal(settleDurationMs(360), 0);
+});
+
+// ── displayMenuFit ───────────────────────────────────────────────
+// A 272px popup (two bars) whose footer button sits 40px above the bottom edge.
+
+const MARGINS = MENU_ANCHOR_GAP_PX + MENU_EDGE_MARGIN_PX;
+
+test('displayMenuFit: a menu taller than the room above the button grows the popup to fit', () => {
+  const fit = displayMenuFit({ menuHeight: 368, anchorTop: 232, viewportHeight: 272 });
+  assert.equal(fit.popupMinHeight, 368 + MARGINS + 40);
+  assert.equal(fit.panelMaxHeight, 232 - MARGINS);
+});
+
+test('displayMenuFit: once grown, the answer is unchanged and the whole menu fits', () => {
+  const first = displayMenuFit({ menuHeight: 368, anchorTop: 232, viewportHeight: 272 });
+  const grown = displayMenuFit({
+    menuHeight: 368,
+    anchorTop: first.popupMinHeight - 40,
+    viewportHeight: first.popupMinHeight,
+  });
+  assert.equal(grown.popupMinHeight, first.popupMinHeight);
+  assert.equal(grown.panelMaxHeight, 368);
+});
+
+test('displayMenuFit: a menu that already fits asks for no more than the popup has', () => {
+  const fit = displayMenuFit({ menuHeight: 100, anchorTop: 313, viewportHeight: 353 });
+  assert.ok(fit.popupMinHeight <= 353);
+  assert.ok(fit.panelMaxHeight >= 100);
+});
+
+test('displayMenuFit: never asks past the browser cap; the menu scrolls in what is left', () => {
+  const fit = displayMenuFit({ menuHeight: 852, anchorTop: 232, viewportHeight: 272 });
+  assert.equal(fit.popupMinHeight, POPUP_MAX_HEIGHT_PX);
+  const capped = displayMenuFit({ menuHeight: 852, anchorTop: POPUP_MAX_HEIGHT_PX - 40, viewportHeight: POPUP_MAX_HEIGHT_PX });
+  assert.equal(capped.panelMaxHeight, POPUP_MAX_HEIGHT_PX - 40 - MARGINS);
+  assert.ok(capped.panelMaxHeight < 852);
+});
+
+test('displayMenuFit: a button above the top edge leaves no room rather than a negative height', () => {
+  assert.equal(displayMenuFit({ menuHeight: 200, anchorTop: 4, viewportHeight: 50 }).panelMaxHeight, 0);
 });
