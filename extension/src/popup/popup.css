@@ -1,5 +1,23 @@
 @import './tokens.css';
 
+/* Text size (Settings › Preferences). Type and the provider icons beside it
+   scale; padding and bar geometry don't, as on the Mac. Default is 1 and
+   400px, exactly the popup as it was before the setting existed. */
+:root {
+  --text-scale: 1;
+  --popup-width: 400px;
+}
+
+:root[data-text-size='compact'] {
+  --text-scale: 0.9;
+  --popup-width: 368px;
+}
+
+:root[data-text-size='large'] {
+  --text-scale: 1.2;
+  --popup-width: 460px;
+}
+
 *,
 *::before,
 *::after {
@@ -10,11 +28,11 @@ html,
 body {
   margin: 0;
   padding: 0;
-  width: 400px;
+  width: var(--popup-width);
   background: var(--widget-bg);
   color: var(--widget-fg);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -44,7 +62,7 @@ html.display-mode-shrinking .popup {
 
 .header__title {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
 }
@@ -56,7 +74,7 @@ html.display-mode-shrinking .popup {
 }
 
 .header__estimated {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
   opacity: 0.6;
@@ -66,7 +84,7 @@ html.display-mode-shrinking .popup {
 .plan-badge {
   display: inline-block;
   padding: 2px var(--s-2);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
   background: var(--widget-hover);
@@ -80,7 +98,7 @@ html.display-mode-shrinking .popup {
   align-items: center;
   gap: var(--s-1);
   padding: 5px var(--s-4);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   line-height: 1.4;
   /* No bottom rule: the tab bar is the break. This keeps the tab field off the
      tinted banners and matches the 8px the header leaves when there's no banner. */
@@ -184,7 +202,7 @@ html.display-mode-shrinking .popup {
   background: transparent;
   color: var(--widget-label);
   font-family: inherit;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -205,7 +223,7 @@ html.display-mode-shrinking .popup {
 .tab--selected {
   /* Fixed so the strip doesn't shift between tabs: fits the longest name
      ("ElevenLabs") with 16px either side, matching the Mac. */
-  flex: 0 0 106px;
+  flex: 0 0 calc(106px * var(--text-scale));
   gap: 5px;
   padding: 6px 16px;
   color: var(--widget-name);
@@ -219,8 +237,8 @@ html.display-mode-shrinking .popup {
 }
 
 .tab__icon {
-  width: 12px;
-  height: 12px;
+  width: calc(12px * var(--text-scale));
+  height: calc(12px * var(--text-scale));
   flex-shrink: 0;
   background-size: contain;
   background-repeat: no-repeat;
@@ -234,7 +252,7 @@ html.display-mode-shrinking .popup {
 }
 
 .tab__label {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -297,7 +315,7 @@ html.display-mode-shrinking .popup {
 }
 
 .tab-bar--text .tab__label {
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   overflow: visible;
 }
 
@@ -310,7 +328,7 @@ html.display-mode-shrinking .popup {
 }
 
 .pool-group__header {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--widget-label);
@@ -364,7 +382,7 @@ html.display-mode-shrinking .popup {
 .empty-state__copy {
   margin: 0;
   max-width: 260px;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   line-height: 1.5;
   color: var(--widget-label);
 }
@@ -374,7 +392,7 @@ html.display-mode-shrinking .popup {
   align-items: center;
   gap: 4px;
   padding: 6px var(--s-3);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-fg);
   text-decoration: none;
@@ -403,7 +421,7 @@ button.empty-state__cta {
   align-items: center;
   gap: 5px;
   padding-top: 2px;
-  font-size: 9px;
+  font-size: calc(9px * var(--text-scale));
   color: var(--widget-label);
   opacity: 0.7;
 }
@@ -436,13 +454,13 @@ button.empty-state__cta {
 }
 
 .usage-bar__label {
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   font-weight: 400;
   color: var(--widget-label);
 }
 
 .usage-bar__value {
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--widget-fg);
@@ -484,7 +502,7 @@ button.empty-state__cta {
 }
 
 .usage-bar__sublabel {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   color: var(--widget-label);
 }
 
@@ -500,7 +518,7 @@ button.empty-state__cta {
 }
 
 .sync-footer__text {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   color: var(--widget-label);
 }
 
@@ -592,7 +610,7 @@ button.empty-state__cta {
 
 .display-mode__heading {
   padding: var(--s-2) var(--s-3) var(--s-1);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -605,7 +623,7 @@ button.empty-state__cta {
   gap: var(--s-1);
   text-transform: none;
   letter-spacing: 0;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
 }
@@ -621,7 +639,7 @@ button.empty-state__cta {
   background: transparent;
   color: var(--widget-name);
   font-family: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 400;
   text-align: left;
   cursor: pointer;
@@ -657,7 +675,7 @@ button.empty-state__cta {
 
 .display-mode__empty {
   padding: 6px var(--s-3);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   color: var(--widget-label);
 }
 
@@ -668,14 +686,14 @@ button.empty-state__cta {
   flex-direction: column;
   gap: var(--s-3);
   padding: var(--s-4);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   line-height: 1.5;
   color: var(--text);
 }
 
 .consent__title {
   margin: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -732,6 +750,6 @@ button.empty-state__cta {
 
 .consent__privacy {
   align-self: center;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   color: var(--text-muted);
 }

@@ -1,0 +1,296 @@
+// Must be imported before anything that loads the polyfill (storage.ts).
+import { mockLocal, resetMockBrowser } from './__mocks__/browser';
+import { test } from 'node:test';
+import { strict as assert } from 'node:assert';
+import {
+  ageText,
+  browserFromUserAgent,
+  buildDiagnosticsReport,
+  formatDiagnosticsReport,
+  githubIssueUrl,
+  issueTitle,
+  NEW_ISSUE_URL,
+  reportFromState,
+  scrubTraceText,
+  type DiagnosticsState,
+} from './diagnostics-report';
+
+const NOW = Date.UTC(2026, 11, 21, 14, 3, 27);
+const MIN = 60_000;
+const CHROME_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.6778.86 Safari/537.36';
+const EDGE_UA = `${CHROME_UA} Edg/131.0.2903.70`;
+const SAFARI_UA =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.2 Safari/605.1.15';
+
+function state(overrides: Partial<DiagnosticsState> = {}): DiagnosticsState {
+  return {
+    now: NOW,
+    manifestVersion: '1.1.6',
+    userAgent: CHROME_UA,
+    safariBuild: false,
+    storage: { consent: { version: 99, grantedAt: 1 } },
+    missingSiteAccess: new Set(),
+    ...overrides,
+  };
+}
+
+// ── Building ─────────────────────────────────────────────────────
+
+test('report: every provider is listed, defaulting to shown with no reading', () => {
+  const report = reportFromState(state());
+  assert.equal(report.providers.length, 14);
+  const claude = report.providers.find((p) => p.id === 'claude');
+  assert.deepEqual(claude, {
+    id: 'claude',
+    name: 'Claude',
+    enabled: true,
+    readBy: 'extension',
+    hasReading: false,
+    readingAge: null,
+    signedOut: false,
+    backoffActive: false,
+    siteAccess: 'not-applicable',
+  });
+  assert.equal(report.providers.find((p) => p.id === 'codex')?.readBy, 'mac-app');
+});
+
+test('report: reading age, sign-out, backoff and visibility come from storage', () => {
+  const report = reportFromState(
+    state({
+      storage: {
+        consent: { version: 99 },
+        providerVisibility: { grok: { enabled: false, lastChangedAt: '2026-12-01T00:00:00Z' } },
+        claudeSnapshot: { capturedAt: NOW - 3 * MIN },
+        claudeAuth: 'unauthenticated',
+        grokBackoff: { until: NOW + 5 * MIN, nextDelayMs: 600_000 },
+        perplexityBackoff: { until: NOW - MIN, nextDelayMs: 600_000 },
+        nativeSnapshots: { codex: { capturedAt: new Date(NOW - 2 * 60 * MIN).toISOString() } },
+      },
+    }),
+  );
+  const by = (id: string) => report.providers.find((p) => p.id === id);
+  assert.equal(by('claude')?.readingAge, '3 min ago');
+  assert.equal(by('claude')?.signedOut, true);
+  assert.equal(by('grok')?.enabled, false);
+  assert.equal(by('grok')?.backoffActive, true);
+  assert.equal(by('perplexity')?.backoffActive, false, 'an expired backoff is not active');
+  assert.equal(by('codex')?.readingAge, '2 h ago');
+});
+
+test('report: Safari build reports site access only for providers with sites', () => {
+  const report = reportFromState(
+    state({ safariBuild: true, userAgent: SAFARI_UA, missingSiteAccess: new Set(['leonardo'] as const) }),
+  );
+  const by = (id: string) => report.providers.find((p) => p.id === id);
+  assert.equal(by('leonardo')?.siteAccess, 'missing');
+  assert.equal(by('claude')?.siteAccess, 'granted');
+  assert.equal(by('copilot')?.siteAccess, 'not-applicable');
+  assert.equal(report.buildTarget, 'safari');
+  assert.deepEqual(report.browser, { name: 'Safari', majorVersion: 18 });
+});
+
+test('report: Mac sync states', () => {
+  const sync = (bridgeState: unknown) => reportFromState(state({ storage: { bridgeState } })).macSync;
+  assert.deepEqual(sync(undefined), { kind: 'never' });
+  assert.deepEqual(sync({ lastSuccessAt: null, lastBridgeSchemaVersion: null, lastMacAppVersion: null, status: [] }), {
+    kind: 'never',
+  });
+  assert.deepEqual(
+    sync({ lastSuccessAt: NOW - MIN, lastBridgeSchemaVersion: 2, lastMacAppVersion: '2.10.5', status: [] }),
+    { kind: 'connected', macAppVersion: '2.10.5' },
+  );
+  assert.deepEqual(
+    sync({ lastSuccessAt: NOW - 3 * 60 * MIN, lastBridgeSchemaVersion: 2, lastMacAppVersion: '2.10.5', status: [] }),
+    { kind: 'not-recent', lastSync: '3 h ago' },
+  );
+  assert.deepEqual(
+    sync({
+      lastSuccessAt: null,
+      lastBridgeSchemaVersion: 2,
+      lastMacAppVersion: '2.10.5',
+      status: [],
+      lastHostError: { at: NOW - MIN, message: 'x' },
+    }),
+    { kind: 'error', error: 'host-refused' },
+  );
+});
+
+test('ageText: coarse buckets', () => {
+  assert.equal(ageText(20_000), 'just now');
+  assert.equal(ageText(-5 * MIN), 'just now', 'a clock running behind is not "-5 min ago"');
+  assert.equal(ageText(59 * MIN), '59 min ago');
+  assert.equal(ageText(47 * 60 * MIN), '47 h ago');
+  assert.equal(ageText(3 * 24 * 60 * MIN), '3 days ago');
+});
+
+test('browserFromUserAgent: Edge and Opera are not reported as Chrome', () => {
+  assert.deepEqual(browserFromUserAgent(CHROME_UA), { name: 'Chrome', majorVersion: 131 });
+  assert.deepEqual(browserFromUserAgent(EDGE_UA), { name: 'Edge', majorVersion: 131 });
+  assert.deepEqual(browserFromUserAgent(`${CHROME_UA} OPR/115.0.0.0`), { name: 'Opera', majorVersion: 115 });
+  assert.deepEqual(browserFromUserAgent('curl/8'), { name: 'Other', majorVersion: null });
+});
+
+// ── Formatting ───────────────────────────────────────────────────
+
+test('format: readable header and one line per provider', () => {
+  const text = formatDiagnosticsReport(
+    reportFromState(
+      state({ storage: { consent: { version: 99 }, claudeSnapshot: { capturedAt: NOW - 3 * MIN } } }),
+    ),
+  );
+  assert.match(text, /^Tokenomics extension problem report\nCreated: 2026-12-21 14:03 UTC\n/);
+  assert.match(text, /\nExtension: 1\.1\.6\n/);
+  assert.match(text, /\nBrowser: Chrome 131\n/);
+  assert.match(text, /\nBuild: Chrome\/Edge\n/);
+  assert.match(text, /\nConsent: given\n/);
+  assert.match(text, /\nMac app sync: never connected\n/);
+  assert.match(text, /\n- Claude: shown, last reading 3 min ago\n/);
+  assert.match(text, /\n- Codex CLI: shown, read by the Mac app, no reading\n/);
+});
+
+test('format: a trace is listed and its first failing step is marked', () => {
+  const text = formatDiagnosticsReport(
+    reportFromState(
+      state({
+        traces: {
+          leonardo: [
+            { step: 'find tab', result: 'ok' },
+            { step: 'fetch usage', result: 'HTTP 401' },
+            { step: 'parse', result: 'skipped', ok: false },
+          ],
+        },
+      }),
+    ),
+  );
+  assert.match(text, /- Leonardo: .*\n  Read steps:\n    1\. find tab: ok\n    2\. fetch usage: HTTP 401  ← first failure\n    3\. parse: skipped\n/);
+  assert.equal(text.match(/first failure/g)?.length, 1);
+});
+
+// ── Nothing personal gets out ────────────────────────────────────
+
+test('report: no usage values, plans, emails, ids, tokens, cookies, URLs or keys reach the text or the link', () => {
+  const FAKE_EMAIL = 'pat.example@example.com';
+  const FAKE_TOKEN = 'eyFAKEFAKEFAKEtoken.payloadFAKEFAKE.signatureFAKE';
+  const FAKE_KEY = 'sk_' + 'test_FAKEFAKEFAKEFAKEFAKE0000';
+  const FAKE_ORG = 'org-fake-0f0f0f0f-1111-2222-3333-444444444444';
+  const FAKE_COOKIE = 'sessionKey=sk-ant-sid01-FAKEFAKEFAKEFAKE';
+  const FAKE_URL = 'https://claude.ai/api/organizations/0f0f0f0f-1111/usage';
+  const report = reportFromState(
+    state({
+      manifestVersion: `1.1.6 ${FAKE_EMAIL}`,
+      storage: {
+        consent: { version: 99, email: FAKE_EMAIL },
+        claudeSnapshot: {
+          provider: 'claude',
+          capturedAt: NOW - MIN,
+          planLabel: 'Max 20x',
+          shortWindow: { label: 'Session', utilization: 73.4, resetsAt: '2026-12-21T16:00:00Z' },
+          longWindow: { label: 'Weekly', utilization: 41.25, resetsAt: '2026-12-25T16:00:00Z' },
+          extras: { orgId: FAKE_ORG, email: FAKE_EMAIL, usageCredits: { used: 12.34, limit: 50, currency: 'USD' } },
+        },
+        claudeAuth: 'unauthenticated',
+        elevenLabsApiKey: FAKE_KEY,
+        leonardoIdToken: FAKE_TOKEN,
+        cookies: FAKE_COOKIE,
+        bridgeState: {
+          lastSuccessAt: NOW - MIN,
+          lastBridgeSchemaVersion: 2,
+          lastMacAppVersion: `2.10.5; ${FAKE_TOKEN}`,
+          status: [{ ts: NOW, level: 'ok', message: `${FAKE_URL} ${FAKE_EMAIL}` }],
+          lastHostError: { at: NOW - 10 * MIN, message: FAKE_TOKEN },
+        },
+        nativeSnapshots: { codex: { capturedAt: new Date(NOW).toISOString(), planLabel: 'FakePlanPro', accountEmail: FAKE_EMAIL } },
+      },
+      traces: {
+        claude: [
+          { step: `GET ${FAKE_URL}`, result: `HTTP 401 for ${FAKE_EMAIL}` },
+          { step: 'read cookie', result: FAKE_COOKIE },
+          { step: 'auth', result: `Bearer ${FAKE_TOKEN}` },
+          { step: 'key', result: FAKE_KEY },
+          { step: 'parse', result: 'session at 73.4% weekly 41%' },
+        ],
+      },
+    }),
+  );
+  const text = formatDiagnosticsReport(report);
+  const link = decodeURIComponent(githubIssueUrl(report, text));
+
+  const forbidden = [
+    FAKE_EMAIL,
+    'example.com',
+    FAKE_TOKEN,
+    'eyFAKE',
+    FAKE_KEY,
+    'sk_test',
+    FAKE_ORG,
+    '0f0f0f0f',
+    'sessionKey',
+    'sk-ant',
+    FAKE_URL,
+    '/api/organizations',
+    'Max 20x',
+    'FakePlanPro',
+    '73.4',
+    '41.25',
+    '41%',
+    '12.34',
+    'USD',
+    'Session',
+    'Weekly',
+  ];
+  for (const output of [text, link, JSON.stringify(report)]) {
+    for (const value of forbidden) {
+      assert.ok(!output.includes(value), `"${value}" leaked into:\n${output}`);
+    }
+  }
+  // Still useful: the status code and the host survive the scrub.
+  assert.match(text, /HTTP 401/);
+  assert.match(text, /claude\.ai/);
+  assert.equal(report.extensionVersion, 'unknown', 'a version carrying other text is dropped');
+});
+
+test('scrubTraceText: keeps step names and status codes, caps length', () => {
+  assert.equal(scrubTraceText('fetch usage: HTTP 429'), 'fetch usage: HTTP 429');
+  assert.equal(scrubTraceText('x'.repeat(10) + ' ' + 'y '.repeat(100)).length <= 120, true);
+});
+
+// ── GitHub issue link ────────────────────────────────────────────
+
+test('githubIssueUrl: title and body are filled in and encoded', () => {
+  const report = reportFromState(state({ userAgent: SAFARI_UA, safariBuild: true }));
+  assert.equal(issueTitle(report), 'Extension 1.1.6 (Safari): ');
+  const url = githubIssueUrl(report, 'line one\nline & two');
+  assert.ok(url.startsWith(`${NEW_ISSUE_URL}?title=Extension%201.1.6%20(Safari)%3A%20&body=`));
+  const body = new URL(url).searchParams.get('body') ?? '';
+  assert.match(body, /line one\nline & two/);
+});
+
+test('githubIssueUrl: a long report is shortened at a line break to fit the limit', () => {
+  const report = reportFromState(state());
+  const long = Array.from({ length: 400 }, (_, i) => `- line ${i}: ✓ some text that needs encoding`).join('\n');
+  const url = githubIssueUrl(report, long, 6_000);
+  assert.ok(url.length <= 6_000, `length ${url.length}`);
+  const body = new URL(url).searchParams.get('body') ?? '';
+  assert.match(body, /- line 0:/);
+  assert.match(body, /shortened to fit the link/);
+  assert.doesNotMatch(body, /- line 399:/);
+  // Each kept line is whole.
+  for (const line of body.split('\n').filter((l) => l.startsWith('- line'))) {
+    assert.match(line, /^- line \d+: ✓ some text that needs encoding$/);
+  }
+});
+
+// ── Gathering ────────────────────────────────────────────────────
+
+test('buildDiagnosticsReport: reads the manifest version and storage', async () => {
+  resetMockBrowser();
+  mockLocal.data['claudeSnapshot'] = { capturedAt: Date.now() - 5 * MIN };
+  const runtime = (globalThis as any).browser.runtime;
+  runtime.getManifest = () => ({ version: '1.1.6' });
+  const report = await buildDiagnosticsReport();
+  assert.equal(report.extensionVersion, '1.1.6');
+  assert.equal(report.consentGiven, true);
+  assert.equal(report.buildTarget, 'chromium');
+  assert.equal(report.providers.find((p) => p.id === 'claude')?.readingAge, '5 min ago');
+});
