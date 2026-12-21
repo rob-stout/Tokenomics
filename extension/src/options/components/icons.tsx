@@ -122,3 +122,13 @@ export const IconCode = () => (
     <path d="M5.5 4.5L2 8L5.5 11.5M10.5 4.5L14 8L10.5 11.5M9.25 3L6.75 13" />
   </Glyph>
 );
+
+/** AI Connections (the Mac's circle.grid.2x2). */
+export const IconConnections = () => (
+  <Glyph>
+    <circle cx="4.75" cy="4.75" r="2.5" />
+    <circle cx="11.25" cy="4.75" r="2.5" />
+    <circle cx="4.75" cy="11.25" r="2.5" />
+    <circle cx="11.25" cy="11.25" r="2.5" />
+  </Glyph>
+);

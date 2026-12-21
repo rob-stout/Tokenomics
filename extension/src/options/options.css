@@ -1005,12 +1005,39 @@ body {
   text-overflow: ellipsis;
 }
 
-/* ── Alignment on the top level ──────────────────────────────
-   Provider rows lead with a 24px drag handle. Every other row on the list
-   page keeps the same leading slot, so icons and labels share one column. */
+/* ── AI Connections rows ─────────────────────────────────────
+   Only rows with a page of their own (a chevron) show a pointer; the rest
+   are moved by their handle and changed by their switch. */
 
-.home .settings-row {
-  padding-left: calc(var(--s-4) + 24px + var(--s-3));
+.toggle-row--sortable:not(.toggle-row--page) {
+  cursor: default;
+}
+
+.toggle-row--sortable:not(.toggle-row--page):hover {
+  background: var(--surface);
+}
+
+/* Safari: the row's own "Allow" for a site that isn't allowed yet. */
+.row-action {
+  flex-shrink: 0;
+  padding: 4px var(--s-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+.row-action:hover {
+  background: var(--surface-2);
+}
+
+.row-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 /* ── Your data ───────────────────────────────────────────── */

@@ -193,13 +193,68 @@ export function readProblemText(result: string, id: ProviderId): string {
   }
 }
 
-/** The view a settings route returns focus to: the row that opened it. */
+// ── Providers with a page of their own ───────────────────────────
+
+/**
+ * Only providers with something to set get a page (and a chevron in AI
+ * Connections): an API key (ElevenLabs, Leonardo) or the plan (ChatGPT).
+ * Show/hide and status live on the list row for everyone.
+ */
+export const PROVIDERS_WITH_PAGE: readonly ProviderId[] = ['chatgpt', 'leonardo', 'elevenlabs'];
+
+export function hasProviderPage(id: ProviderId): boolean {
+  return PROVIDERS_WITH_PAGE.includes(id);
+}
+
+/**
+ * "N connected" on the AI Connections row, like the Mac's count of connected
+ * providers: those with a usable reading right now. That is a stored reading
+ * (read here, or by the Mac app and synced) that isn't from a session since
+ * signed out. Shown or hidden doesn't matter, as on the Mac.
+ */
+export function connectedCount(providers: readonly Pick<ProviderDiagnostics, 'hasReading' | 'signedOut'>[]): number {
+  return providers.filter((p) => p.hasReading && !p.signedOut).length;
+}
+
+/** Safari site access for a list row: allowed (or not needed), not yet allowed, or refused. */
+export type RowAccess = 'ok' | 'missing' | 'blocked';
+
+/**
+ * The status under a provider's name in AI Connections. Safari site access
+ * comes first, since nothing can be read until it's settled; otherwise the
+ * provider's usual status line.
+ */
+export function rowStatusLine(p: ProviderDiagnostics, access: RowAccess): string {
+  if (access === 'ok') return providerStatusLine(p);
+  const reading = p.readingAge ? `Last read ${p.readingAge} · ` : '';
+  const site = siteFor(p.id)?.site ?? PROVIDER_META[p.id].displayName;
+  return access === 'missing'
+    ? `${reading}${readProblemText('no-access', p.id)}`
+    : `${reading}Blocked in Safari: allow ${site} in Safari › Settings › Websites`;
+}
+
+// ── Routes ───────────────────────────────────────────────────────
+
+/** Every page of Settings. */
 export type SettingsRoute =
   | { kind: 'home' }
+  | { kind: 'connections' }
   | { kind: 'provider'; id: ProviderId }
   | { kind: 'textSize' }
   | { kind: 'about' }
   | { kind: 'report' };
+
+/** The page Back goes to: a provider's page sits under AI Connections, the rest under Settings. */
+export function parentRoute(route: SettingsRoute): SettingsRoute | null {
+  switch (route.kind) {
+    case 'home':
+      return null;
+    case 'provider':
+      return { kind: 'connections' };
+    default:
+      return { kind: 'home' };
+  }
+}
 
 /** `data-nav` key of the row that opens `route`, for putting focus back on it. */
 export function navKeyFor(route: SettingsRoute): string | null {
@@ -213,16 +268,16 @@ export function navKeyFor(route: SettingsRoute): string | null {
   }
 }
 
-// ── Routes (hash) ────────────────────────────────────────────────
-
 /**
- * Each detail has an address, so the browser's Back (and swipe, ⌘[) steps
+ * Each page has an address, so the browser's Back (and swipe, ⌘[) steps
  * back inside Settings and a link can open a page directly.
  */
 export function hashForRoute(route: SettingsRoute): string {
   switch (route.kind) {
     case 'home':
       return '';
+    case 'connections':
+      return '#connections';
     case 'provider':
       return `#provider/${route.id}`;
     case 'textSize':
@@ -234,11 +289,19 @@ export function hashForRoute(route: SettingsRoute): string {
   }
 }
 
-/** The route for a location hash; anything unknown is the top level. */
+/**
+ * The route for a location hash. A provider without a page of its own lands
+ * on AI Connections; anything unknown is the top level.
+ */
 export function routeFromHash(hash: string): SettingsRoute {
   const value = hash.replace(/^#/, '');
   const provider = /^provider\/(.+)$/.exec(value);
-  if (provider) return isProviderId(provider[1]) ? { kind: 'provider', id: provider[1] } : { kind: 'home' };
+  if (provider) {
+    const id = provider[1];
+    if (!isProviderId(id)) return { kind: 'home' };
+    return hasProviderPage(id) ? { kind: 'provider', id } : { kind: 'connections' };
+  }
+  if (value === 'connections') return { kind: 'connections' };
   if (value === 'text-size') return { kind: 'textSize' };
   if (value === 'about') return { kind: 'about' };
   if (value === 'report') return { kind: 'report' };

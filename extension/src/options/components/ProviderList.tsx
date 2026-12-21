@@ -1,6 +1,7 @@
 /**
- * Settings › Providers: show/hide, drag (or arrow-key) reordering, and a
- * drill-in to each provider's own settings. Reorder and visibility sync to the
+ * Settings › AI Connections: show/hide, drag (or arrow-key) reordering, each
+ * provider's status, Safari site access, and a page for the providers with
+ * something to set. Reorder and visibility sync to the
  * Mac exactly as before (applyOrderChange / applyVisibilityToggle).
  */
 
@@ -9,13 +10,12 @@ import browser from 'webextension-polyfill';
 import type { ProviderOrderSetting } from '../../bridge-types';
 import { dropIndex, effectiveOrder, groupByBrand, moveInOrder } from '../../provider-order';
 import { PROVIDER_META, type ProviderId } from '../../types';
-import { applyOrderChange, pressStep, reorderAnnouncement, type RowPress } from '../options-logic';
-import { PROVIDER_ABOUT } from '../provider-copy';
+import { applyOrderChange, hasProviderPage, pressStep, reorderAnnouncement, rowStatusLine, type RowPress } from '../options-logic';
+import type { DiagnosticsById } from '../use-diagnostics';
+import { useSiteAccess } from '../use-site-access';
 import { isShown, useProviderVisibility } from '../use-visibility';
 import { IconChevronRight } from './icons';
-import { SettingsSection, Switch } from './rows';
-
-const IS_MAC = /Mac/i.test(navigator.platform);
+import { Switch } from './rows';
 
 async function loadOrder(): Promise<ProviderOrderSetting | undefined> {
   const result = await browser.storage.local.get('providerOrder');
@@ -31,9 +31,16 @@ async function saveOrder(setting: ProviderOrderSetting): Promise<void> {
 
 interface Props {
   onOpen: (id: ProviderId) => void;
+  /** Each provider's facts for its status line (null while loading). */
+  diagnostics: DiagnosticsById | null;
 }
 
-export function ProviderList({ onOpen }: Props) {
+/**
+ * The AI Connections list: every provider with its status, show/hide switch
+ * and drag handle; ChatGPT, ElevenLabs and Leonardo also open a page.
+ */
+export function ProviderList({ onOpen, diagnostics }: Props) {
+  const { access, allow } = useSiteAccess();
   const { visibility, loaded, toggle } = useProviderVisibility();
   const [orderSetting, setOrderSetting] = useState<ProviderOrderSetting | undefined>(undefined);
   const [dragId, setDragId] = useState<ProviderId | null>(null);
@@ -157,8 +164,8 @@ export function ProviderList({ onOpen }: Props) {
       return;
     }
     const target = e.target as HTMLElement;
-    if (target.closest('[role="switch"], .order-handle')) return;
-    onOpen(id);
+    if (target.closest('[role="switch"], .order-handle, .row-action')) return;
+    if (hasProviderPage(id)) onOpen(id);
   };
 
   const moveByKey = (e: KeyboardEvent, id: ProviderId, index: number) => {
@@ -204,73 +211,92 @@ export function ProviderList({ onOpen }: Props) {
   });
 
   return (
-    <SettingsSection
-      id="section-providers"
-      label="Providers"
-      description="Drag to reorder. Turn off to hide."
-      footer={
-        <p class="settings-section__note">
-          In the toolbar popup, {IS_MAC ? '⌘' : 'Ctrl'}-drag a tab to reorder it. Order and visibility sync with the
-          Mac app when it’s connected.
-        </p>
-      }
-    >
-      <div class="provider-list" ref={groupRef}>
-        {order.map((id, index) => {
-          const meta = PROVIDER_META[id];
-          const shown = isShown(visibility, id);
-          return (
-            // A div, not a label: a label would forward body clicks to the first button inside it.
-            <div
-              key={id}
-              data-provider={id}
-              class={`toggle-row toggle-row--sortable${dragId === id ? ' toggle-row--dragging' : ''}${shown ? '' : ' toggle-row--hidden'}`}
-              onPointerDown={(e) => pressRow(e, id)}
-              onPointerMove={moveDrag}
-              onPointerUp={endDrag}
-              onPointerCancel={cancelDrag}
-              onLostPointerCapture={cancelDrag}
-              onClick={(e) => clickRow(e, id)}
-            >
-              <button
-                type="button"
-                class="order-handle"
-                data-handle={id}
-                aria-label={`Reorder ${meta.displayName}. Use the up and down arrow keys.`}
-                onKeyDown={(e) => moveByKey(e, id, index)}
-              >
-                ⠿
-              </button>
-              {/* Opens the provider's settings. The row's own click handler does the
-                  opening, so a click anywhere on the row (and Enter or Space here) works. */}
-              <button
-                type="button"
-                class="provider-row__open"
-                data-nav={`provider:${id}`}
-                aria-label={`${meta.displayName} settings`}
-              >
+    <>
+      <div class="settings-card">
+        <div class="provider-list" ref={groupRef}>
+          {order.map((id, index) => {
+            const meta = PROVIDER_META[id];
+            const shown = isShown(visibility, id);
+            const page = hasProviderPage(id);
+            const rowAccess = access(id);
+            const facts = diagnostics?.[id];
+            const statusId = `status-${id}`;
+            const text = (
+              <>
                 <span class={`toggle-row__icon toggle-row__icon--${id}`} aria-hidden="true" />
                 <span class="toggle-row__body">
                   <span class="toggle-row__label">{meta.displayName}</span>
-                  <span class="toggle-row__helper">{PROVIDER_ABOUT[id]}</span>
+                  <span class="toggle-row__helper" id={statusId}>
+                    {facts ? rowStatusLine(facts, rowAccess) : '\u00a0'}
+                  </span>
                 </span>
-              </button>
-              <Switch
-                checked={shown}
-                label={`${shown ? 'Hide' : 'Show'} ${meta.displayName}`}
-                disabled={!loaded}
-                onChange={(next) => toggle(id, next)}
-              />
-              <span class="settings-row__trail" aria-hidden="true">
-                <IconChevronRight />
-              </span>
-            </div>
-          );
-        })}
+              </>
+            );
+            return (
+              // A div, not a label: a label would forward body clicks to the first button inside it.
+              <div
+                key={id}
+                data-provider={id}
+                class={`toggle-row toggle-row--sortable${page ? ' toggle-row--page' : ''}${dragId === id ? ' toggle-row--dragging' : ''}${shown ? '' : ' toggle-row--hidden'}`}
+                onPointerDown={(e) => pressRow(e, id)}
+                onPointerMove={moveDrag}
+                onPointerUp={endDrag}
+                onPointerCancel={cancelDrag}
+                onLostPointerCapture={cancelDrag}
+                onClick={(e) => clickRow(e, id)}
+              >
+                <button
+                  type="button"
+                  class="order-handle"
+                  data-handle={id}
+                  aria-label={`Reorder ${meta.displayName}. Use the up and down arrow keys.`}
+                  onKeyDown={(e) => moveByKey(e, id, index)}
+                >
+                  ⠿
+                </button>
+                {page ? (
+                  // Opens the provider's page. The row's own click handler does the
+                  // opening, so a click anywhere on the row (and Enter or Space here) works.
+                  <button
+                    type="button"
+                    class="provider-row__open"
+                    data-nav={`provider:${id}`}
+                    aria-label={`${meta.displayName} settings`}
+                    aria-describedby={statusId}
+                  >
+                    {text}
+                  </button>
+                ) : (
+                  <span class="provider-row__open">{text}</span>
+                )}
+                {rowAccess === 'missing' ? (
+                  <button
+                    type="button"
+                    class="row-action"
+                    aria-label={`Allow access to ${meta.displayName} in Safari`}
+                    onClick={() => allow(id)}
+                  >
+                    Allow
+                  </button>
+                ) : null}
+                <Switch
+                  checked={shown}
+                  label={`${shown ? 'Hide' : 'Show'} ${meta.displayName}`}
+                  describedBy={statusId}
+                  disabled={!loaded}
+                  onChange={(next) => toggle(id, next)}
+                />
+                <span class={`settings-row__trail${page ? '' : ' settings-row__trail--empty'}`} aria-hidden="true">
+                  {page ? <IconChevronRight /> : null}
+                </span>
+              </div>
+            );
+          })}
+        </div>
       </div>
       <p class="visually-hidden" aria-live="polite">
         {announcement}
       </p>
-    </SettingsSection>
+    </>
   );
 }

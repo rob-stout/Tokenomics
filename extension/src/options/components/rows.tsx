@@ -170,6 +170,8 @@ interface DetailProps {
   subtitle?: ComponentChildren;
   /** A status line under the subtitle. */
   meta?: ComponentChildren;
+  /** Where Back goes (the parent page's title). */
+  backLabel?: string;
   onBack: () => void;
   children: ComponentChildren;
 }
@@ -180,7 +182,7 @@ interface DetailProps {
  * the title on open, so a screen reader announces where it is and Tab
  * continues from the top.
  */
-export function DetailView({ title, icon, subtitle, meta, onBack, children }: DetailProps) {
+export function DetailView({ title, icon, subtitle, meta, backLabel = 'Settings', onBack, children }: DetailProps) {
   const heading = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -188,9 +190,9 @@ export function DetailView({ title, icon, subtitle, meta, onBack, children }: De
   return (
     <div class="detail">
       <header class="options-page__header detail__header">
-        <button type="button" class="back-button" aria-label="Back to Settings" onClick={onBack}>
+        <button type="button" class="back-button" aria-label={`Back to ${backLabel}`} onClick={onBack}>
           <IconChevronLeft />
-          Settings
+          {backLabel}
         </button>
         <div class="detail__title-row">
           {icon}

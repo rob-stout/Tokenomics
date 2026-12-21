@@ -27,8 +27,13 @@ import {
   readProblemText,
   reorderAnnouncement,
   routeFromHash,
+  connectedCount,
+  hasProviderPage,
+  parentRoute,
+  rowStatusLine,
   type SettingsRoute,
 } from './options-logic';
+import { PROVIDERS } from '../types';
 import type { ProviderDiagnostics } from '../diagnostics-report';
 import type { ProviderVisibilitySetting } from '../bridge-types';
 import type { BridgeSendReason } from '../bridge';
@@ -198,18 +203,68 @@ test('providerStatusLine: a rate-limit wait without a failed trace', () => {
 test('routes: every page round-trips through its hash; unknown hashes are the top level', () => {
   const routes: SettingsRoute[] = [
     { kind: 'home' },
-    { kind: 'provider', id: 'claude' },
-    { kind: 'provider', id: 'geminiConsumer' },
+    { kind: 'connections' },
+    { kind: 'provider', id: 'chatgpt' },
+    { kind: 'provider', id: 'elevenlabs' },
+    { kind: 'provider', id: 'leonardo' },
     { kind: 'textSize' },
     { kind: 'about' },
     { kind: 'report' },
   ];
   for (const route of routes) assert.deepEqual(routeFromHash(hashForRoute(route)), route);
-  assert.equal(hashForRoute({ kind: 'provider', id: 'claude' }), '#provider/claude');
+  assert.equal(hashForRoute({ kind: 'connections' }), '#connections');
+  assert.equal(hashForRoute({ kind: 'provider', id: 'chatgpt' }), '#provider/chatgpt');
   assert.equal(hashForRoute({ kind: 'textSize' }), '#text-size');
   for (const junk of ['', '#', '#nope', '#provider/', '#provider/notreal', '#provider/claude/x']) {
     assert.deepEqual(routeFromHash(junk), { kind: 'home' }, junk);
   }
+});
+
+test('routes: a provider without a page of its own opens AI Connections', () => {
+  for (const id of ['claude', 'geminiConsumer', 'grok', 'codex', 'suno']) {
+    assert.deepEqual(routeFromHash(`#provider/${id}`), { kind: 'connections' }, id);
+  }
+});
+
+test('routes: Back from a provider page goes to AI Connections; everything else to Settings', () => {
+  assert.deepEqual(parentRoute({ kind: 'provider', id: 'chatgpt' }), { kind: 'connections' });
+  assert.deepEqual(parentRoute({ kind: 'connections' }), { kind: 'home' });
+  assert.deepEqual(parentRoute({ kind: 'about' }), { kind: 'home' });
+  assert.equal(parentRoute({ kind: 'home' }), null);
+  assert.equal(navKeyFor({ kind: 'connections' }), 'connections');
+});
+
+// ── Which providers get a page ───────────────────────────────────
+
+test('provider pages: only ChatGPT (plan), ElevenLabs and Leonardo (API key)', () => {
+  const withPage = PROVIDERS.filter(hasProviderPage);
+  assert.deepEqual([...withPage].sort(), ['chatgpt', 'elevenlabs', 'leonardo']);
+});
+
+// ── Connected count ──────────────────────────────────────────────
+
+test('connectedCount: providers with a usable reading now, hidden ones included', () => {
+  assert.equal(connectedCount([]), 0);
+  assert.equal(
+    connectedCount([
+      { hasReading: true, signedOut: false },
+      { hasReading: true, signedOut: false },
+      { hasReading: true, signedOut: true }, // reading kept, but signed out since
+      { hasReading: false, signedOut: false }, // never read
+    ]),
+    2,
+  );
+});
+
+// ── Row status with Safari site access ───────────────────────────
+
+test('rowStatusLine: site access first, then the usual status', () => {
+  assert.equal(rowStatusLine(diag(), 'ok'), 'Last read 3 min ago');
+  assert.equal(rowStatusLine(diag({ id: 'grok' }), 'missing'), 'Last read 3 min ago · Allow access to grok.com');
+  assert.equal(
+    rowStatusLine(diag({ id: 'grok', hasReading: false, readingAge: null }), 'blocked'),
+    'Blocked in Safari: allow grok.com in Safari › Settings › Websites',
+  );
 });
 
 // ── Escape ───────────────────────────────────────────────────────

@@ -20,14 +20,17 @@ import { DEFAULT_TEXT_SIZE, TEXT_SIZE_LABELS, type TextSize } from '../text-size
 import { HELP_URL, TRYTOKENOMICS_URL, UNINSTALL_HELP_URL } from '../urls';
 import { AboutDetail } from './components/AboutDetail';
 import { CoffeeRow } from './components/CoffeeRow';
-import { IconBug, IconGroup, IconInfo, IconLabels, IconLaptop, IconStar, IconTextSize, IconTrash } from './components/icons';
+import { IconBug, IconConnections, IconGroup, IconInfo, IconLabels, IconLaptop, IconStar, IconTextSize, IconTrash } from './components/icons';
 import { ProviderDetail } from './components/ProviderDetail';
 import { ProviderList } from './components/ProviderList';
 import { ReportProblemDetail } from './components/ReportProblemDetail';
-import { LinkRow, NavRow, SettingsSection, ToggleRow } from './components/rows';
+import { DetailView, LinkRow, NavRow, SettingsSection, ToggleRow } from './components/rows';
+import { useDiagnostics, type DiagnosticsById } from './use-diagnostics';
 import { TextSizeDetail } from './components/TextSizeDetail';
 import {
+  connectedCount,
   escapeGoesBack,
+  parentRoute,
   hashForRoute,
   navKeyFor,
   routeFromHash,
@@ -193,14 +196,45 @@ function YourDataSection({ onStop }: { onStop: () => void }) {
 
 // ── Home ─────────────────────────────────────────────
 
+// ── AI Connections ───────────────────────────────────
+
+const IS_MAC = /Mac/i.test(navigator.platform);
+
+interface ConnectionsProps {
+  diagnostics: DiagnosticsById | null;
+  onOpen: (route: SettingsRoute) => void;
+  onBack: () => void;
+}
+
+/** Every provider in one list, like the Mac's AI Connections. */
+function ConnectionsPage({ diagnostics, onOpen, onBack }: ConnectionsProps) {
+  return (
+    <DetailView title="AI Connections" subtitle="Turn a provider off to hide it. Drag to reorder." onBack={onBack}>
+      <section class="settings-section" aria-label="Providers">
+        <ProviderList diagnostics={diagnostics} onOpen={(id) => onOpen({ kind: 'provider', id })} />
+        <div class="settings-section__footer">
+          <p class="settings-section__note">
+            In the toolbar popup, {IS_MAC ? '⌘' : 'Ctrl'}-drag a tab to reorder it. Order and visibility sync with the
+            Mac app when it’s connected.
+          </p>
+        </div>
+      </section>
+    </DetailView>
+  );
+}
+
+// ── Home ─────────────────────────────────────────────
+
 interface HomeProps {
   textSize: TextSize;
   version: string;
+  diagnostics: DiagnosticsById | null;
   onOpen: (route: SettingsRoute) => void;
   onStop: () => void;
 }
 
-function Home({ textSize, version, onOpen, onStop }: HomeProps) {
+function Home({ textSize, version, diagnostics, onOpen, onStop }: HomeProps) {
+  const connected = diagnostics ? connectedCount(Object.values(diagnostics)) : null;
   return (
     <>
       <header class="options-page__header">
@@ -210,7 +244,16 @@ function Home({ textSize, version, onOpen, onStop }: HomeProps) {
         <h1 class="options-page__title">Settings</h1>
       </header>
 
-      <ProviderList onOpen={(id) => onOpen({ kind: 'provider', id })} />
+      <SettingsSection id="section-providers" label="Providers">
+        <NavRow
+          navKey="connections"
+          icon={<IconConnections />}
+          label="AI Connections"
+          helper="Show, hide and order your AI providers"
+          value={connected === null ? undefined : `${connected} connected`}
+          onOpen={() => onOpen({ kind: 'connections' })}
+        />
+      </SettingsSection>
 
       <SettingsSection id="section-preferences" label="Preferences">
         <NavRow
@@ -273,27 +316,49 @@ function pushedByUs(state: unknown): state is DetailHistoryState {
   return !!state && typeof state === 'object' && (state as DetailHistoryState).settingsDetail === true;
 }
 
+/** How deep a page sits: Settings 0, its pages 1, a provider's page 2. */
+function depth(route: SettingsRoute): number {
+  const parent = parentRoute(route);
+  return parent ? depth(parent) + 1 : 0;
+}
+
 function Options({ onStop }: { onStop: () => void }) {
   useTextLabels(); // applies <html data-labels> so CSS hides logos in text mode
   const [textSize, setTextSizeValue] = useTextSizeSetting();
-  // The address is the source of truth: #provider/claude, #text-size, #about, #report.
+  const diagnostics = useDiagnostics();
+  // The address is the source of truth: #connections, #provider/chatgpt, #text-size, #about, #report.
   const [route, setRoute] = useState<SettingsRoute>(() => routeFromHash(location.hash));
   const routeRef = useRef(route);
   routeRef.current = route;
   // Which way the last move went, for the enter animation.
   const [direction, setDirection] = useState<'forward' | 'back' | null>(null);
-  // Where to put the user back when they leave a detail.
-  const returnTo = useRef<{ key: string | null; scrollY: number }>({ key: null, scrollY: 0 });
+  // Per list page (Settings, AI Connections): the row that opened the page
+  // above it and where the list was scrolled, to put the user back there.
+  const returnTo = useRef<Partial<Record<SettingsRoute['kind'], { key: string; scrollY: number }>>>({});
   const version = browser.runtime.getManifest().version;
+
+  const go = (next: SettingsRoute) => {
+    setDirection(depth(next) < depth(routeRef.current) ? 'back' : 'forward');
+    setRoute(next);
+  };
+
+  // An address that names another page (a provider without a page of its
+  // own, an unknown hash) is rewritten to the page actually shown.
+  const normalizeAddress = (shown: SettingsRoute) => {
+    if (location.hash !== hashForRoute(shown)) {
+      history.replaceState(history.state, '', `${location.pathname}${location.search}${hashForRoute(shown)}`);
+    }
+  };
+  useEffect(() => normalizeAddress(routeRef.current), []);
 
   // Browser Back/Forward, swipe, ⌘[ and hand-typed hashes all land here.
   useEffect(() => {
     const sync = () => {
       const next = routeFromHash(location.hash);
+      normalizeAddress(next);
       // popstate and hashchange can both fire for one move; the second is a no-op.
       if (hashForRoute(routeRef.current) === hashForRoute(next)) return;
-      setDirection(next.kind === 'home' ? 'back' : 'forward');
-      setRoute(next);
+      go(next);
     };
     window.addEventListener('popstate', sync);
     window.addEventListener('hashchange', sync);
@@ -304,37 +369,39 @@ function Options({ onStop }: { onStop: () => void }) {
   }, []);
 
   const open = (next: SettingsRoute) => {
-    returnTo.current = { key: navKeyFor(next), scrollY: window.scrollY };
+    const key = navKeyFor(next);
+    if (key) returnTo.current[routeRef.current.kind] = { key, scrollY: window.scrollY };
     const state: DetailHistoryState = { settingsDetail: true };
     history.pushState(state, '', hashForRoute(next));
-    setDirection('forward');
-    setRoute(next);
+    go(next);
   };
 
   // The Back button and Escape take the same path as the browser's Back.
   const back = () => {
+    const parent = parentRoute(routeRef.current);
+    if (!parent) return;
     if (pushedByUs(history.state)) {
       history.back();
       return;
     }
     // Opened straight from a link to the page: nothing of ours to step back to.
-    history.replaceState(null, '', `${location.pathname}${location.search}`);
-    setDirection('back');
-    setRoute({ kind: 'home' });
+    history.replaceState(null, '', `${location.pathname}${location.search}${hashForRoute(parent)}`);
+    go(parent);
   };
 
-  // A detail starts at the top; the list comes back where it was, with focus on
-  // the row that opened the detail.
+  // A page starts at the top; a list comes back where it was, with focus on
+  // the row that opened the page above it.
   useLayoutEffect(() => {
-    if (route.kind !== 'home') {
-      window.scrollTo(0, 0);
+    const saved = returnTo.current[route.kind];
+    if (saved && direction === 'back') {
+      window.scrollTo(0, saved.scrollY);
+      document.querySelector<HTMLElement>(`[data-nav="${CSS.escape(saved.key)}"]`)?.focus({ preventScroll: true });
+      delete returnTo.current[route.kind];
       return;
     }
-    const { key, scrollY } = returnTo.current;
-    if (!key) return;
-    window.scrollTo(0, scrollY);
-    document.querySelector<HTMLElement>(`[data-nav="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
-    returnTo.current = { key: null, scrollY: 0 };
+    if (route.kind !== 'home') window.scrollTo(0, 0);
+    // Back to a page that was already there (opened from a link): say where we are.
+    if (direction === 'back') document.querySelector<HTMLElement>('.view:not([hidden]) h1[tabindex]')?.focus({ preventScroll: true });
   }, [route]);
 
   // Escape goes back, except from a text field with typing in it (a half-pasted key).
@@ -353,7 +420,7 @@ function Options({ onStop }: { onStop: () => void }) {
   const detail = (() => {
     switch (route.kind) {
       case 'provider':
-        return <ProviderDetail id={route.id} onBack={back} />;
+        return <ProviderDetail id={route.id} diagnostics={diagnostics} onBack={back} />;
       case 'textSize':
         return <TextSizeDetail value={textSize} onChange={setTextSizeValue} onBack={back} />;
       case 'about':
@@ -361,17 +428,27 @@ function Options({ onStop }: { onStop: () => void }) {
       case 'report':
         return <ReportProblemDetail onBack={back} />;
       case 'home':
+      case 'connections':
         return null;
     }
   })();
 
-  // The list stays mounted (hidden) under a detail, so it comes back exactly as
-  // it was: no reload, no reshuffle. Each detail mounts fresh for its animation.
+  const inConnections = route.kind === 'connections' || route.kind === 'provider';
+  const enter = (shownNow: boolean) => (shownNow && direction === 'back' ? ' view--back' : ' view--forward');
+
+  // The lists stay mounted (hidden) under the pages they open, so they come back
+  // exactly as they were: no reload, no reshuffle. Each page mounts fresh for
+  // its animation.
   return (
     <div class="options-page">
       <div class={`view home${direction === 'back' ? ' view--back' : ''}`} hidden={route.kind !== 'home'}>
-        <Home textSize={textSize} version={version} onOpen={open} onStop={onStop} />
+        <Home textSize={textSize} version={version} diagnostics={diagnostics} onOpen={open} onStop={onStop} />
       </div>
+      {inConnections ? (
+        <div class={`view${enter(route.kind === 'connections')}`} hidden={route.kind !== 'connections'}>
+          <ConnectionsPage diagnostics={diagnostics} onOpen={open} onBack={back} />
+        </div>
+      ) : null}
       {detail ? (
         <div key={hashForRoute(route)} class="view view--forward">
           {detail}
