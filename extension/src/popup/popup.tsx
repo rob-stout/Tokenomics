@@ -53,7 +53,8 @@ import { applySiteTabStateChanges, parseSiteTabStates, SITE_TAB_STATE_KEYS, type
 import { ProviderTabBar } from './components/ProviderTabBar';
 import { SyncFooter } from './components/SyncFooter';
 import { UsageBar } from './components/UsageBar';
-import { getGroupByCompany } from '../storage';
+import { getGroupByCompany, getTextSize, TEXT_SIZE_KEY } from '../storage';
+import { applyTextSize, parseTextSize } from '../text-size';
 import {
   buildVisibleProviders,
   bridgeWindowToWindowUsage,
@@ -651,6 +652,15 @@ applyTheme();
 window
   .matchMedia('(prefers-color-scheme: dark)')
   .addEventListener('change', applyTheme);
+
+// Asked for before the consent check below, so it lands before the first
+// paint; also follows a change made in settings while the popup is open.
+void getTextSize().then((size) => applyTextSize(document.documentElement, size));
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && TEXT_SIZE_KEY in changes) {
+    applyTextSize(document.documentElement, parseTextSize(changes[TEXT_SIZE_KEY]?.newValue));
+  }
+});
 
 /** Shows the consent screen until the user agrees, then the usage popup. */
 function App() {

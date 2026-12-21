@@ -7,6 +7,7 @@ import type { RenewalState } from './renewal';
 import type { ExtensionMessage } from './messages';
 import { CONSENT_VERSION, isConsentGranted } from './consent-state';
 import { withTimeout } from './timeout';
+import { parseTextSize, type TextSize } from './text-size';
 import {
   decryptSecret,
   encryptSecret,
@@ -887,3 +888,44 @@ export async function getUdioBackoff(): Promise<BackoffState | null> {
 export async function setUdioBackoff(state: BackoffState | null): Promise<void> {
   return setBackoffForKey(KEYS.udioBackoff, state);
 }
+
+// ── Popup text size ─────────────────────────────────────────
+//
+// Local to this browser profile (the Mac sync schema has no text-size field).
+// Cleared with everything else by "Stop reading and delete my data".
+
+export const TEXT_SIZE_KEY = 'textSize';
+
+export async function getTextSize(): Promise<TextSize> {
+  const result = await browser.storage.local.get(TEXT_SIZE_KEY);
+  return parseTextSize(result[TEXT_SIZE_KEY]);
+}
+
+export async function setTextSize(size: TextSize): Promise<void> {
+  await browser.storage.local.set({ [TEXT_SIZE_KEY]: size });
+}
+
+// ── Per-provider status keys (settings "Last read", problem report) ──
+//
+// Read-only view of where each web reader keeps its reading, sign-in state and
+// rate-limit backoff, so the settings page can describe a provider's state
+// without knowing storage layout. Providers the Mac app reads have none.
+
+export interface ProviderStatusKeys {
+  snapshot: string;
+  auth?: string;
+  backoff?: string;
+}
+
+export const PROVIDER_STATUS_KEYS: Partial<Record<ProviderId, ProviderStatusKeys>> = {
+  claude: { snapshot: KEYS.claudeSnapshot, auth: KEYS.claudeAuth, backoff: KEYS.claudeBackoff },
+  chatgpt: { snapshot: KEYS.chatgptSnapshot, auth: KEYS.chatgptAuth },
+  midjourney: { snapshot: KEYS.midjourneySnapshot, auth: KEYS.midjourneyAuth, backoff: KEYS.midjourneyBackoff },
+  geminiConsumer: { snapshot: KEYS.geminiConsumerSnapshot },
+  elevenlabs: { snapshot: KEYS.elevenLabsSnapshot, auth: KEYS.elevenLabsAuth, backoff: KEYS.elevenLabsBackoff },
+  grok: { snapshot: KEYS.grokSnapshot, auth: KEYS.grokAuth, backoff: KEYS.grokBackoff },
+  perplexity: { snapshot: KEYS.perplexitySnapshot, auth: KEYS.perplexityAuth, backoff: KEYS.perplexityBackoff },
+  leonardo: { snapshot: KEYS.leonardoSnapshot, auth: KEYS.leonardoAuth, backoff: KEYS.leonardoBackoff },
+  suno: { snapshot: KEYS.sunoSnapshot },
+  udio: { snapshot: KEYS.udioSnapshot, auth: KEYS.udioAuth, backoff: KEYS.udioBackoff },
+};
