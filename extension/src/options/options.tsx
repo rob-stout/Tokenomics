@@ -26,7 +26,14 @@ import { ProviderList } from './components/ProviderList';
 import { ReportProblemDetail } from './components/ReportProblemDetail';
 import { LinkRow, NavRow, SettingsSection, ToggleRow } from './components/rows';
 import { TextSizeDetail } from './components/TextSizeDetail';
-import { navKeyFor, type SettingsRoute } from './options-logic';
+import {
+  escapeGoesBack,
+  hashForRoute,
+  navKeyFor,
+  routeFromHash,
+  type EscapeTarget,
+  type SettingsRoute,
+} from './options-logic';
 
 // ── Theme ────────────────────────────────────────────
 
@@ -54,7 +61,7 @@ function GroupByCompanyRow() {
     <ToggleRow
       icon={<IconGroup />}
       label="Group by company"
-      helper="One tab per company: ChatGPT and Codex CLI together, Gemini and Gemini CLI together"
+      helper="ChatGPT + Codex CLI share a tab, as do Gemini + Gemini CLI."
       checked={isOn}
       switchLabel="Group by company"
       onChange={handleChange}
@@ -62,7 +69,7 @@ function GroupByCompanyRow() {
   );
 }
 
-/** "Show site names instead of logos" — hidden in logo-free (--text-labels) builds. */
+/** "Show names instead of logos" — hidden in logo-free (--text-labels) builds. */
 function LabelModeRow() {
   const effective = useTextLabels();
   const [stored, setStored] = useState<boolean | null>(null);
@@ -82,10 +89,10 @@ function LabelModeRow() {
   return (
     <ToggleRow
       icon={<IconLabels />}
-      label="Show site names instead of logos"
-      helper="Popup tabs show plain text names; no logos are displayed"
+      label="Show names instead of logos"
+      helper="Popup tabs show each provider’s name instead of its logo."
       checked={isOn}
-      switchLabel="Show site names instead of logos"
+      switchLabel="Show names instead of logos"
       onChange={handleChange}
     />
   );
@@ -101,6 +108,87 @@ function useTextSizeSetting(): [TextSize, (size: TextSize) => void] {
     void setTextSize(next);
   };
   return [size, change];
+}
+
+// ── Your data ────────────────────────────────────────
+
+/**
+ * "Stop reading and delete my data" asks once more, inline, before it acts:
+ * focus moves to Cancel (the safe choice), Escape cancels, and focus goes
+ * back to the button that opened the question.
+ */
+function YourDataSection({ onStop }: { onStop: () => void }) {
+  const [confirming, setConfirming] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+
+  useLayoutEffect(() => {
+    if (confirming) cancel.current?.focus();
+    else if (wasConfirming.current) trigger.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
+
+  return (
+    <SettingsSection
+      id="section-data"
+      label="Your data"
+      plain
+      description={
+        <>
+          Tokenomics only keeps your usage on this computer. Stopping turns off all reading and deletes everything it
+          has stored. You’ll be asked again before it starts.
+        </>
+      }
+      footer={
+        <p class="settings-section__note">
+          To remove the extension itself,{' '}
+          <a class="options-section__link" href={UNINSTALL_HELP_URL} target="_blank" rel="noreferrer noopener">
+            see how to remove Tokenomics
+          </a>
+          .
+        </p>
+      }
+    >
+      <div class="data-action">
+        {confirming ? (
+          <div
+            class="confirm"
+            role="group"
+            aria-labelledby="confirm-delete-title"
+            aria-describedby="confirm-delete-body"
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                setConfirming(false);
+              }
+            }}
+          >
+            <p class="confirm__title" id="confirm-delete-title">
+              Delete everything Tokenomics has stored?
+            </p>
+            <p class="confirm__body" id="confirm-delete-body">
+              Reading stops now. Your settings and saved usage are deleted from this browser.
+            </p>
+            <div class="confirm__actions">
+              <button type="button" class="button" ref={cancel} onClick={() => setConfirming(false)}>
+                Cancel
+              </button>
+              <button type="button" class="button button--danger" onClick={onStop}>
+                Delete
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button type="button" class="button button--danger-outline" ref={trigger} onClick={() => setConfirming(true)}>
+            <IconTrash />
+            Stop reading and delete my data
+          </button>
+        )}
+      </div>
+    </SettingsSection>
+  );
 }
 
 // ── Home ─────────────────────────────────────────────
@@ -158,7 +246,7 @@ function Home({ textSize, version, onOpen, onStop }: HomeProps) {
         />
       </SettingsSection>
 
-      <SettingsSection id="section-extras" label="Extras">
+      <SettingsSection id="section-support" label="Support">
         <NavRow
           navKey="report"
           icon={<IconBug />}
@@ -169,57 +257,68 @@ function Home({ textSize, version, onOpen, onStop }: HomeProps) {
         {CoffeeRow ? <CoffeeRow /> : null}
       </SettingsSection>
 
-      <SettingsSection
-        id="section-data"
-        label="Your data"
-        description={
-          <>
-            Tokenomics only keeps your usage on this computer. Stopping turns off all reading and deletes everything
-            it has stored. You’ll be asked again before it starts.
-          </>
-        }
-        footer={
-          <p class="settings-section__note">
-            To remove the extension itself,{' '}
-            <a class="options-section__link" href={UNINSTALL_HELP_URL} target="_blank" rel="noreferrer noopener">
-              see how to remove Tokenomics
-            </a>
-            .
-          </p>
-        }
-      >
-        <button type="button" class="settings-row settings-row--action settings-row--danger" onClick={onStop}>
-          <span class="settings-row__icon">
-            <IconTrash />
-          </span>
-          <span class="settings-row__body">
-            <span class="settings-row__label">Stop reading and delete my data</span>
-          </span>
-        </button>
-      </SettingsSection>
+      <YourDataSection onStop={onStop} />
     </>
   );
 }
 
 // ── Page ─────────────────────────────────────────────
 
+/** Set on history entries this page pushed, so Back knows it can step back. */
+interface DetailHistoryState {
+  settingsDetail: true;
+}
+
+function pushedByUs(state: unknown): state is DetailHistoryState {
+  return !!state && typeof state === 'object' && (state as DetailHistoryState).settingsDetail === true;
+}
+
 function Options({ onStop }: { onStop: () => void }) {
   useTextLabels(); // applies <html data-labels> so CSS hides logos in text mode
   const [textSize, setTextSizeValue] = useTextSizeSetting();
-  const [route, setRoute] = useState<SettingsRoute>({ kind: 'home' });
+  // The address is the source of truth: #provider/claude, #text-size, #about, #report.
+  const [route, setRoute] = useState<SettingsRoute>(() => routeFromHash(location.hash));
+  const routeRef = useRef(route);
+  routeRef.current = route;
   // Which way the last move went, for the enter animation.
   const [direction, setDirection] = useState<'forward' | 'back' | null>(null);
   // Where to put the user back when they leave a detail.
   const returnTo = useRef<{ key: string | null; scrollY: number }>({ key: null, scrollY: 0 });
   const version = browser.runtime.getManifest().version;
 
+  // Browser Back/Forward, swipe, ⌘[ and hand-typed hashes all land here.
+  useEffect(() => {
+    const sync = () => {
+      const next = routeFromHash(location.hash);
+      // popstate and hashchange can both fire for one move; the second is a no-op.
+      if (hashForRoute(routeRef.current) === hashForRoute(next)) return;
+      setDirection(next.kind === 'home' ? 'back' : 'forward');
+      setRoute(next);
+    };
+    window.addEventListener('popstate', sync);
+    window.addEventListener('hashchange', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      window.removeEventListener('hashchange', sync);
+    };
+  }, []);
+
   const open = (next: SettingsRoute) => {
     returnTo.current = { key: navKeyFor(next), scrollY: window.scrollY };
+    const state: DetailHistoryState = { settingsDetail: true };
+    history.pushState(state, '', hashForRoute(next));
     setDirection('forward');
     setRoute(next);
   };
 
+  // The Back button and Escape take the same path as the browser's Back.
   const back = () => {
+    if (pushedByUs(history.state)) {
+      history.back();
+      return;
+    }
+    // Opened straight from a link to the page: nothing of ours to step back to.
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
     setDirection('back');
     setRoute({ kind: 'home' });
   };
@@ -238,12 +337,12 @@ function Options({ onStop }: { onStop: () => void }) {
     returnTo.current = { key: null, scrollY: 0 };
   }, [route]);
 
-  // Escape goes back, except from a field with text in it (a half-pasted key).
+  // Escape goes back, except from a text field with typing in it (a half-pasted key).
   useEffect(() => {
     if (route.kind === 'home') return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || e.defaultPrevented) return;
-      if (e.target instanceof HTMLInputElement && e.target.value !== '') return;
+      if (!escapeGoesBack(e.target as EscapeTarget | null)) return;
       e.preventDefault();
       back();
     };
@@ -251,7 +350,7 @@ function Options({ onStop }: { onStop: () => void }) {
     return () => document.removeEventListener('keydown', onKey);
   }, [route]);
 
-  const view = (() => {
+  const detail = (() => {
     switch (route.kind) {
       case 'provider':
         return <ProviderDetail id={route.id} onBack={back} />;
@@ -262,16 +361,22 @@ function Options({ onStop }: { onStop: () => void }) {
       case 'report':
         return <ReportProblemDetail onBack={back} />;
       case 'home':
-        return <Home textSize={textSize} version={version} onOpen={open} onStop={onStop} />;
+        return null;
     }
   })();
 
-  // Keyed by route so each view mounts fresh and plays its enter animation.
+  // The list stays mounted (hidden) under a detail, so it comes back exactly as
+  // it was: no reload, no reshuffle. Each detail mounts fresh for its animation.
   return (
     <div class="options-page">
-      <div key={JSON.stringify(route)} class={direction ? `view view--${direction}` : 'view'}>
-        {view}
+      <div class={`view home${direction === 'back' ? ' view--back' : ''}`} hidden={route.kind !== 'home'}>
+        <Home textSize={textSize} version={version} onOpen={open} onStop={onStop} />
       </div>
+      {detail ? (
+        <div key={hashForRoute(route)} class="view view--forward">
+          {detail}
+        </div>
+      ) : null}
     </div>
   );
 }
