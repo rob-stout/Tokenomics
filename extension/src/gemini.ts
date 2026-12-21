@@ -13,9 +13,9 @@
  * Since late Nov 2026 each window has 7 elements and index6 = the window's cap
  * (e.g. [12096,0,2,[[secs,nanos]],null,null,12096]); see utilizationFraction().
  *
- * periodType 1 = 5-Hour rolling window, periodType 2 = Weekly window. Type 6
- * is the same 5-hour window while idle (seen live Dec 2026: no reset, 0%,
- * then type 1 again after a prompt); see pickWindows.
+ * periodType 1 = 5-Hour rolling window (omitted while idle), periodType 2 =
+ * Weekly window. Type 6 is a third entry, always present, no reset (seen
+ * live Dec 2026); not shown yet, see pickWindows.
  *   - index0 = remaining compute units (counts DOWN as you use Gemini)
  *   - index1 = utilization as a 0–1 fraction (i.e. used / cap)
  * So utilization% = index1 * 100. (Confirmed 2026-06-02 via a before/after
@@ -129,55 +129,40 @@ export function parseWindows(inner: unknown): GeminiWindowEntry[] {
   }));
 }
 
+const FIVE_HOUR_TYPE = 1;
 const WEEKLY_TYPE = 2;
 
 /**
- * Which entries fill the two bars, and how they're named. Deterministic:
- *   - short bar: always "5-Hour Window". Every non-weekly type (one that
- *     isn't type 2 and doesn't reset five to eight days out) is that one
- *     window: Google's usage page calls it "Current usage — your usage over
- *     a 5-hour window", and live (Dec 2026) it came back as type 6 while
- *     idle (no reset, 0%) and as type 1 with a reset 5 h out right after a
- *     prompt. So the label never changes between idle and running. Of
- *     several candidates, the one with a reset time wins, then the higher
- *     utilization, then the lower type. An idle window has no reset time:
- *     no reset line and no pace dot (both need a reset time).
- *   - long bar: the weekly window (type 2), "Weekly"; with none, a leftover
- *     entry with a reset time, "Weekly" if that reset is five to eight days
- *     out, else "Usage" (with windowDurationSec 0, so no pace dot: its
- *     length isn't known).
- * Never "Window N".
+ * Which entries fill the two bars. Deterministic:
+ *   - short bar ("5-Hour Window"): ONLY type 1. Google omits it while the
+ *     5-hour window is idle; then the bar is idle (mapToSnapshot: 0%, no
+ *     reset line, no pace dot), never another type's value.
+ *   - long bar ("Weekly"): type 2; with none, an unknown entry that resets
+ *     five to eight days out (a week-long window by its reset).
+ *   - every other entry is not shown. Type 6 is always there (seen live,
+ *     Dec 2026, beside 1 and 2, with no reset); it is probably Google's
+ *     paid top-up credits and will get its own row once real data is seen.
+ *     It stays out of the stored and synced snapshot; the self-test logs
+ *     facts about it (windowFacts).
+ * Of several entries of one type, the one with a reset time wins, then the
+ * higher utilization. Never "Window N".
  */
 export function pickWindows(entries: readonly GeminiWindowEntry[], now: number): { shortWindow: WindowUsage | null; longWindow: WindowUsage | null } {
   const better = (a: GeminiWindowEntry, b: GeminiWindowEntry) =>
     Number(b.resetSec > 0) - Number(a.resetSec > 0) || b.utilization - a.utilization || a.periodType - b.periodType;
   const daysOut = (e: GeminiWindowEntry) => (e.resetSec * 1000 - now) / 86_400_000;
-  // A week-long window: type 2, or another type that resets five to eight days out.
-  const weekLike = (e: GeminiWindowEntry) => e.periodType === WEEKLY_TYPE || (e.resetSec > 0 && daysOut(e) >= 5 && daysOut(e) <= 8);
-  const nonWeekly = entries.filter((e) => !weekLike(e)).sort(better);
-  const short = nonWeekly[0];
+  const weekByReset = (e: GeminiWindowEntry) =>
+    e.periodType !== FIVE_HOUR_TYPE && e.resetSec > 0 && daysOut(e) >= 5 && daysOut(e) <= 8;
+  const short = entries.filter((e) => e.periodType === FIVE_HOUR_TYPE).sort(better)[0];
   const weekly =
-    entries.filter((e) => e.periodType === WEEKLY_TYPE).sort(better)[0] ?? entries.filter((e) => weekLike(e)).sort(better)[0];
-  const leftover = weekly ?? nonWeekly.find((e) => e !== short && e.resetSec > 0);
+    entries.filter((e) => e.periodType === WEEKLY_TYPE).sort(better)[0] ?? entries.filter(weekByReset).sort(better)[0];
 
   const shortWindow: WindowUsage | null = short
-    ? {
-        label: '5-Hour Window',
-        utilization: short.utilization,
-        resetsAt: isoOrEmpty(short.resetSec),
-        windowDurationSec: FIVE_HOUR_SEC,
-      }
+    ? { label: '5-Hour Window', utilization: short.utilization, resetsAt: isoOrEmpty(short.resetSec), windowDurationSec: FIVE_HOUR_SEC }
     : null;
-  let longWindow: WindowUsage | null = null;
-  if (leftover) {
-    const weekish = weekLike(leftover);
-    longWindow = {
-      label: weekish ? 'Weekly' : 'Usage',
-      utilization: leftover.utilization,
-      resetsAt: isoOrEmpty(leftover.resetSec),
-      windowDurationSec: weekish ? WEEK_SEC : 0,
-    };
-  }
+  const longWindow: WindowUsage | null = weekly
+    ? { label: 'Weekly', utilization: weekly.utilization, resetsAt: isoOrEmpty(weekly.resetSec), windowDurationSec: WEEK_SEC }
+    : null;
   return { shortWindow, longWindow };
 }
 
@@ -197,6 +182,76 @@ export function describeWindowShape(entries: readonly { periodType: number; rese
   const resets = list.map((e) => ((e.hasReset ?? (e.resetSec ?? 0) > 0) ? 'yes' : 'no'));
   const lengths = list.map((e) => (Number.isInteger(e.length) && e.length >= 0 && e.length < 100 ? e.length : -1));
   return `types [${types.join(',')}], reset [${resets.join(',')}], lengths [${lengths.join(',')}]`;
+}
+
+/**
+ * Self-test builds: status-only facts about each entry of a type that isn't
+ * shown (1 and 2 are), to learn what type 6 is: whether its utilization
+ * (index1) and remaining (index0) fields are zero, whether its cap (index6)
+ * equals the 5-hour or the weekly cap, and a fingerprint of those three
+ * values that is compared in memory (never logged, never stored).
+ */
+export interface UnknownWindowFact {
+  periodType: number;
+  utilZero: boolean;
+  remainingZero: boolean;
+  cap: 'short' | 'weekly' | 'other' | 'none';
+  fingerprint: string;
+}
+
+export function unknownWindowFacts(inner: unknown): UnknownWindowFact[] {
+  const windows: unknown[] = Array.isArray((inner as unknown[] | null)?.[1]) ? ((inner as unknown[])[1] as unknown[]) : [];
+  const capOf = (w: unknown): number | null => {
+    const cap = (w as unknown[] | null)?.[6];
+    return typeof cap === 'number' && Number.isFinite(cap) ? cap : null;
+  };
+  const typed = windows.map((w) => ({ w, type: num((w as unknown[])?.[2]) }));
+  const shortCap = capOf(typed.find((t) => t.type === FIVE_HOUR_TYPE)?.w ?? null);
+  const weeklyCap = capOf(typed.find((t) => t.type === WEEKLY_TYPE)?.w ?? null);
+  return typed
+    .filter((t) => t.type !== FIVE_HOUR_TYPE && t.type !== WEEKLY_TYPE)
+    .slice(0, 4)
+    .map(({ w, type }) => {
+      const cap = capOf(w);
+      const values = [num((w as unknown[])?.[0]), num((w as unknown[])?.[1]), cap ?? -1];
+      return {
+        periodType: type,
+        utilZero: num((w as unknown[])?.[1]) === 0,
+        remainingZero: num((w as unknown[])?.[0]) === 0,
+        cap: cap === null ? 'none' : cap === shortCap ? 'short' : cap === weeklyCap ? 'weekly' : 'other',
+        fingerprint: fingerprintOf(values.join('|')),
+      };
+    });
+}
+
+/** A short one-way hash, only to tell "changed since last read" in memory. */
+function fingerprintOf(text: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i += 1) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(36);
+}
+
+/**
+ * `type 6: util zero, remaining zero, cap=none, first` per unknown entry, with
+ * `changed|same|first` against `previous` (type → fingerprint), which it
+ * updates. Words only: no number from the payload but the type.
+ */
+export function describeUnknownWindows(facts: readonly Partial<UnknownWindowFact>[], previous: Map<number, string>): string {
+  return facts
+    .slice(0, 4)
+    .map((f) => {
+      const type = Number.isInteger(f.periodType) && (f.periodType as number) >= 0 && (f.periodType as number) < 1000 ? (f.periodType as number) : -1;
+      const fp = typeof f.fingerprint === 'string' ? f.fingerprint : '';
+      const last = previous.get(type);
+      const change = last === undefined ? 'first' : last === fp ? 'same' : 'changed';
+      previous.set(type, fp);
+      const cap = f.cap === 'short' || f.cap === 'weekly' || f.cap === 'other' ? f.cap : 'none';
+      return `type ${type}: util ${f.utilZero === true ? 'zero' : 'nonzero'}, remaining ${f.remainingZero === true ? 'zero' : 'nonzero'}, cap=${cap}, ${change}`;
+    })
+    .join('; ');
 }
 
 /**

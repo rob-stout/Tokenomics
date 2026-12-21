@@ -182,6 +182,30 @@ function isFiniteOrNull(n: unknown): n is number | null {
 }
 
 /**
+ * Swift's `Date.distantFuture` on the wire. The Mac app (2.10.5 too) treats
+ * that date as "no reset": no countdown, no pace dot, never "reset passed",
+ * and with a sublabel override it shows the override instead of a date.
+ * It's the same window the Mac builds itself for an idle Claude or Codex
+ * session (resetsAt .distantFuture, "No active session").
+ */
+export const NO_RESET_WIRE_DATE = '4001-01-01T00:00:00Z';
+export const IDLE_SESSION_TEXT = 'No active session';
+
+/**
+ * The Gemini app's 5-hour window while idle has no reset time (Google omits
+ * it until the next prompt). The Mac needs a date there, and without one the
+ * whole Gemini reading used to be left out of the sync, so the Mac kept
+ * showing the last 5-hour number. Sent as the Mac's own idle window instead:
+ * 0% as read, "No active session", no countdown or pace dot. The stored
+ * snapshot (and the popup) keep the empty reset.
+ */
+function idleForMac(snap: ProviderUsageSnapshot): ProviderUsageSnapshot['shortWindow'] {
+  const w = snap.shortWindow;
+  if (snap.provider !== 'geminiConsumer' || (w.resetsAt ?? '') !== '') return w;
+  return { ...w, resetsAt: NO_RESET_WIRE_DATE, sublabelOverride: IDLE_SESSION_TEXT };
+}
+
+/**
  * Converts a ProviderUsageSnapshot (capturedAt as ms epoch, utilization 0-100)
  * to a BridgeSnapshot (whole-second ISO dates, utilization 0-1).
  *
@@ -190,7 +214,7 @@ function isFiniteOrNull(n: unknown): n is number | null {
  * left out entirely. Exported for tests.
  */
 export function toBridgeSnapshotSafe(snap: ProviderUsageSnapshot): BridgeSnapshot | null {
-  const shortWindow = toBridgeWindow(snap.shortWindow);
+  const shortWindow = toBridgeWindow(idleForMac(snap));
   const capturedAt = toWireDate(snap.capturedAt);
   if (shortWindow === null || capturedAt === null) return null;
   const wire: BridgeSnapshot = {

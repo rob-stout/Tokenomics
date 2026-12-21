@@ -6,7 +6,7 @@ import { fetchGeminiUsageInPage, MAX_GEMINI_RESPONSE_CHARS } from './gemini-usag
 import type { PageReadResult } from '../page-readers';
 // The parsing is gemini.ts's own (bundled into this script by esbuild), so
 // the page, the one-shot read and the tests all map windows the same way.
-import { extractRpc, mapToSnapshot, parseWindows } from '../gemini';
+import { extractRpc, mapToSnapshot, parseWindows, unknownWindowFacts } from '../gemini';
 
 // Build define (build.mjs): true only in self-test builds.
 declare const __DIAGNOSTICS__: boolean;
@@ -115,7 +115,10 @@ if (onGemini) {
       // Self-test builds: the windows' shape (types, reset present, entry
       // lengths; no usage numbers), to learn new payload shapes live.
       const shape = __DIAGNOSTICS__
-        ? parseWindows(inner).map((w) => ({ periodType: w.periodType, hasReset: w.resetSec > 0, length: w.length }))
+        ? {
+            windows: parseWindows(inner).map((w) => ({ periodType: w.periodType, hasReset: w.resetSec > 0, length: w.length })),
+            unknown: unknownWindowFacts(inner),
+          }
         : undefined;
       window.postMessage({ tag: TAG, kind: 'GEMINI_USAGE', snapshot, ...(shape ? { shape } : {}) }, '*');
       return 'ok';

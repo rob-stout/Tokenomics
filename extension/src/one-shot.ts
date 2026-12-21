@@ -25,7 +25,15 @@
  * signed-out tab isn't read every minute.
  */
 
-import { extractRpc, isPlausibleGeminiSnapshot, mapToSnapshot, parseWindows, type GeminiWindowEntry } from './gemini';
+import {
+  extractRpc,
+  isPlausibleGeminiSnapshot,
+  mapToSnapshot,
+  parseWindows,
+  unknownWindowFacts,
+  type GeminiWindowEntry,
+  type UnknownWindowFact,
+} from './gemini';
 import { fetchGeminiUsageInPage } from './content/gemini-usage-fetch';
 import { fetchSunoBillingInPage } from './content/suno-billing-fetch';
 import { allowedReadWord, errorLabel, isPrivateTab, ONE_SHOT_TIMEOUT_MS, type PageReaderOneShot, type PageReaderPattern, type PageReaderTab } from './page-readers';
@@ -65,8 +73,8 @@ export interface OneShotDeps {
   now?: () => number;
   /** Diagnostics builds: runs first in a silent tab, for the log. */
   probe?: (tabId: number) => Promise<void>;
-  /** Diagnostics builds: the windows parsed from a Gemini answer (shape only is logged). */
-  onGeminiWindows?: (entries: GeminiWindowEntry[]) => void;
+  /** Diagnostics builds: the windows parsed from a Gemini answer (shape and status facts only are logged). */
+  onGeminiWindows?: (entries: GeminiWindowEntry[], unknown: UnknownWindowFact[]) => void;
 }
 
 type ShotResult = Awaited<ReturnType<PageReaderOneShot>>;
@@ -84,7 +92,7 @@ function statusOf(raw: unknown): string {
 export function geminiFromAnswer(
   raw: unknown,
   now: number,
-  onWindows?: (entries: GeminiWindowEntry[]) => void,
+  onWindows?: (entries: GeminiWindowEntry[], unknown: UnknownWindowFact[]) => void,
 ): { snapshot: ProviderUsageSnapshot } | { read: string } {
   const status = statusOf(raw);
   if (status !== 'ok') return { read: status };
@@ -94,7 +102,7 @@ export function geminiFromAnswer(
   if (inner === undefined) return { read: 'no-rpc-entry' };
   if (inner === null) return { read: 'parse-empty' };
   try {
-    onWindows?.(parseWindows(inner));
+    onWindows?.(parseWindows(inner), unknownWindowFacts(inner));
     const snapshot = mapToSnapshot(inner, now);
     return isPlausibleGeminiSnapshot(snapshot, now) ? { snapshot } : { read: 'bad-shape' };
   } catch {

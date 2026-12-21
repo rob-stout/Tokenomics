@@ -464,16 +464,47 @@ test('schema version cached: bridgeState.lastBridgeSchemaVersion reflects respon
 
 import { toBridgeSnapshotSafe } from './bridge';
 
-test('toBridgeSnapshotSafe: empty short-window reset → snapshot left out', () => {
+test('toBridgeSnapshotSafe: empty short-window reset → snapshot left out (any provider but the Gemini app)', () => {
   const snap = {
-    provider: 'geminiConsumer' as const,
-    shortWindow: { label: '5-Hour', utilization: 10, resetsAt: '', windowDurationSec: 18000 },
+    provider: 'suno' as const,
+    shortWindow: { label: 'Monthly', utilization: 10, resetsAt: '', windowDurationSec: 18000 },
     longWindow: null,
     extras: {},
     planLabel: 'Pro',
     capturedAt: Date.UTC(2026, 10, 23),
   };
   assert.equal(toBridgeSnapshotSafe(snap), null);
+});
+
+test('toBridgeSnapshotSafe: the Gemini app\u2019s idle 5-hour window goes to the Mac as its own idle window; weekly kept', () => {
+  const weekly = { label: 'Weekly', utilization: 2, resetsAt: '2026-11-27T00:00:00.000Z', windowDurationSec: 604800 };
+  const snap = {
+    provider: 'geminiConsumer' as const,
+    shortWindow: { label: '5-Hour Window', utilization: 0, resetsAt: '', windowDurationSec: 18000 },
+    longWindow: weekly,
+    extras: {},
+    planLabel: 'Gemini',
+    capturedAt: Date.UTC(2026, 10, 23),
+  };
+  const wire = toBridgeSnapshotSafe(snap);
+  // Swift's Date.distantFuture: the Mac's "no reset" (no countdown, no pace
+  // dot, never "reset passed"), shown with the override, as for idle Claude.
+  assert.deepEqual(wire?.shortWindow, {
+    label: '5-Hour Window',
+    utilization: 0,
+    resetsAt: '4001-01-01T00:00:00Z',
+    windowDurationSec: 18000,
+    sublabelOverride: 'No active session',
+  });
+  assert.equal(
+    (Date.parse('4001-01-01T00:00:00Z') - Date.parse('2001-01-01T00:00:00Z')) / 1000,
+    63113904000,
+    'exactly Date.distantFuture (seconds since the 2001 reference date)',
+  );
+  assert.equal(wire?.longWindow?.resetsAt, '2026-11-27T00:00:00Z');
+  // A running window is sent as it is.
+  const running = toBridgeSnapshotSafe({ ...snap, shortWindow: { ...snap.shortWindow, utilization: 5, resetsAt: '2026-11-23T05:00:00.000Z' } });
+  assert.deepEqual(running?.shortWindow, { label: '5-Hour Window', utilization: 0.05, resetsAt: '2026-11-23T05:00:00Z', windowDurationSec: 18000 });
 });
 
 test('toBridgeSnapshotSafe: empty long-window reset → long window dropped, rest kept', () => {

@@ -30,7 +30,7 @@ import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSna
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import { collectDiagnostics } from './diagnostics/checks';
 import { describeOrphanProbe, orphanProbeInPage } from './diagnostics/orphan-probe';
-import { describeWindowShape, isPlausibleGeminiSnapshot } from './gemini';
+import { describeUnknownWindows, describeWindowShape, isPlausibleGeminiSnapshot, type UnknownWindowFact } from './gemini';
 import { withTimeout } from './timeout';
 import { describeError } from './diagnostics/report';
 import { maybeRunAutoSelfTest, scheduleAutoSelfTest, SELF_TEST_ALARM } from './diagnostics/auto-run';
@@ -756,13 +756,26 @@ registerOneShotStores({
     storeGeminiReading(snapshot, tab, (o) => bootLine(`one-shot GEMINI_USAGE from tab ${tab.id}; ${o}`), true),
   suno: (billing, tab) => storeSunoReading(billing, tab, (o) => bootLine(`one-shot SUNO_BILLING from tab ${tab.id}; ${o}`), true),
   probe: __DIAGNOSTICS__ ? probeSilentTab : undefined,
-  onGeminiWindows: __DIAGNOSTICS__ ? (entries) => bootLine(`gemini windows: ${describeWindowShape(entries)}`) : undefined,
+  onGeminiWindows: __DIAGNOSTICS__ ? (entries, unknown) => bootLine(geminiWindowsLine(entries, unknown)) : undefined,
 });
 
-/** Self-test builds: the windows' shape a content script sent along (numbers and booleans only). */
+/** Self-test builds: last fingerprint per unknown window type, in memory only (this background's life). */
+const unknownWindowsSeen = new Map<number, string>();
+
+/** `gemini windows: types [..], reset [..], lengths [..]; type 6: util zero, …, first`. */
+function geminiWindowsLine(
+  entries: readonly { periodType: number; resetSec?: number; hasReset?: boolean; length: number }[],
+  unknown: readonly Partial<UnknownWindowFact>[],
+): string {
+  const facts = describeUnknownWindows(unknown, unknownWindowsSeen);
+  return `gemini windows: ${describeWindowShape(entries)}${facts ? `; ${facts}` : ''}`;
+}
+
+/** Self-test builds: the windows' shape a content script sent along (status words and types only). */
 function logGeminiShape(shape: unknown): void {
-  if (!Array.isArray(shape)) return;
-  const entries = shape.slice(0, 8).map((e) => {
+  const s = (shape ?? {}) as { windows?: unknown; unknown?: unknown };
+  if (!Array.isArray(s.windows)) return;
+  const entries = s.windows.slice(0, 8).map((e) => {
     const w = (e ?? {}) as { periodType?: unknown; hasReset?: unknown; length?: unknown };
     return {
       periodType: typeof w.periodType === 'number' ? w.periodType : -1,
@@ -770,7 +783,8 @@ function logGeminiShape(shape: unknown): void {
       length: typeof w.length === 'number' ? w.length : -1,
     };
   });
-  bootLine(`gemini windows: ${describeWindowShape(entries)}`);
+  const unknown = Array.isArray(s.unknown) ? (s.unknown as Partial<UnknownWindowFact>[]) : [];
+  bootLine(geminiWindowsLine(entries, unknown));
 }
 
 /** Self-test builds: what a script run now sees in a silent tab (diagnostics/orphan-probe.ts). */
