@@ -45,23 +45,31 @@ const LEGACY_GUARD_VERSION = 3;
 // tab can have navigated elsewhere in between.
 const onGemini = window.top === window && location.hostname === 'gemini.google.com';
 if (onGemini) {
-  const copy = claimPageCopy(document, 'data-tokenomics-gemini-main');
-  // Copies from before page-copy.ts: a window guard. `true` (released builds)
-  // can't be stopped and only duplicates readings, which the background
-  // stores once; a numbered one (test builds) stops on MAIN_TAKEOVER.
-  // Setting it keeps such an older copy, injected later, from starting.
+  // Declared before the copy check below, which can retire this copy at once
+  // (an older copy that started late), so stopping never meets them unset.
+  let timerId: number | undefined;
+  let stopWatching: (() => void) | undefined;
+  let onMessage: ((event: MessageEvent) => void) | undefined;
+  // Set once a newer copy runs the page: this one goes quiet for good.
+  let retired = false;
+  const copy = claimPageCopy(document, 'gemini-main');
+  copy.onRetire(() => {
+    retired = true;
+    if (timerId !== undefined) window.clearInterval(timerId);
+    stopWatching?.();
+    if (onMessage) window.removeEventListener('message', onMessage);
+  });
+  // Copies from before page-copy.ts. The released 1.1.5 copy (window guard
+  // `true`) can't be stopped from here: it keeps its 5-minute poll until the
+  // tab reloads, and it has no consent gate. Its readings arrive alongside
+  // ours; the background drops one that repeats the last within 30 s, which
+  // catches readings sent together, not two copies polling out of step. A
+  // numbered guard (test builds only) stops on MAIN_TAKEOVER; setting it to
+  // 3 keeps such a copy, injected later, from starting.
   (window as unknown as Record<string, unknown>).__tokenomics_gemini_active__ = LEGACY_GUARD_VERSION;
   window.postMessage({ tag: TAG, kind: 'MAIN_TAKEOVER', version: LEGACY_GUARD_VERSION }, '*');
-  // Set once a newer copy has claimed the page: this one goes quiet for good.
-  let retired = false;
-  /** False (and this copy stopped) once a newer copy holds the page. */
-  const stillCurrent = (): boolean => {
-    if (!retired && !copy.isCurrent()) {
-      retired = true;
-      window.clearInterval(timerId);
-    }
-    return !retired;
-  };
+  /** False once a newer copy runs the page (asks the other copies first). */
+  const stillCurrent = (): boolean => !retired && copy.isCurrent();
 
   // ── batchexecute helpers ────────────────────────────────────────────────────
   // Duplicated from src/gemini.ts — DO NOT import from there; this is a
@@ -272,7 +280,7 @@ if (onGemini) {
 
   // ── consent gate ───────────────────────────────────────────────────────────
   const gate = createConsentGate();
-  window.addEventListener('message', (event: MessageEvent) => {
+  onMessage = (event: MessageEvent) => {
     if (event.source !== window) return;
     // Only our tag's messages count, so the page's own traffic costs nothing.
     if ((event.data as { tag?: unknown } | null)?.tag !== TAG || !stillCurrent()) return;
@@ -284,16 +292,19 @@ if (onGemini) {
     if (readId !== null) {
       void fetchAndPost().then((read) => window.postMessage({ tag: TAG, kind: 'READ_DONE', id: readId, read }, '*'));
     }
-  });
-  window.postMessage({ tag: TAG, kind: 'READY' }, '*');
+  };
+  if (!retired) {
+    window.addEventListener('message', onMessage);
+    window.postMessage({ tag: TAG, kind: 'READY' }, '*');
 
-  // Refresh right after you send a prompt (StreamGenerate).
-  watchActivity(/StreamGenerate/, () => void fetchAndPost());
-  const timerId = window.setInterval(() => void fetchAndPost(), POLL_INTERVAL_MS);
+    // Refresh right after you send a prompt (StreamGenerate).
+    stopWatching = watchActivity(/StreamGenerate/, () => void fetchAndPost());
+    timerId = window.setInterval(() => void fetchAndPost(), POLL_INTERVAL_MS);
 
-  // Stop for good only when the page is really going away. A page put in the
-  // back/forward cache (persisted) keeps its timer, which resumes on return.
-  window.addEventListener('pagehide', (event: PageTransitionEvent) => {
-    if (!event.persisted) window.clearInterval(timerId);
-  });
+    // Stop for good only when the page is really going away. A page put in the
+    // back/forward cache (persisted) keeps its timer, which resumes on return.
+    window.addEventListener('pagehide', (event: PageTransitionEvent) => {
+      if (!event.persisted) window.clearInterval(timerId);
+    });
+  }
 }

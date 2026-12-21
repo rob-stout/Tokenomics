@@ -7,15 +7,15 @@
  * extension (or was never there), so nothing is read until the user reloads
  * the tab (seen live in Safari, 2026-12-21).
  *
- * Only on evidence: a tab is injected into only after it failed to answer a
- * "read now" (page-readers.ts `heal`), never on a blind sweep. A browser
- * launch, where every tab already has its manifest copy, injects nothing.
- * The copies guard themselves too (one per page per world; see the content
- * scripts), but Safari may run injected and manifest copies in different
- * worlds, so the probe is what keeps a live tab from getting a second copy.
+ * Only on evidence: a tab is injected into only after its live copy failed
+ * to answer a liveness ping (page-readers.ts), never on a blind sweep, and
+ * never into a tab that isn't loaded (a tab restored at launch but not yet
+ * loaded is left alone; nothing here makes a tab load). The copies settle
+ * among themselves which one runs (page-copy.ts).
  *
- * Safari build only: Chrome and Edge would need the `scripting` permission,
- * which only the Safari build declares. Pure apart from the APIs passed in.
+ * Every browser: `scripting` is in the manifest (Chrome and Edge need
+ * 95+ for a MAIN-world injection; the manifest's own MAIN-world content
+ * script already needs 111). Pure apart from the APIs passed in.
  */
 
 import { errorLabel } from './page-readers';

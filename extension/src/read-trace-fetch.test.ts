@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { endpointLabel, requestFailure, traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
-import { startTrace } from './read-trace-core';
+import { endpointLabel, OPTIONAL_ENDPOINTS, requestFailure, traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
+import { firstFailureIndex, startTrace } from './read-trace-core';
 import { ShapeError } from './shape-error';
 import { TimeoutError } from './timeout';
 
@@ -46,7 +46,7 @@ test('traced fetch: one step per request with label, status and time; same respo
     if (url.includes('usage')) return new Response('', { status: 403 });
     throw new TypeError('Failed to fetch');
   };
-  const f = tracedFetch(t, site, clock);
+  const f = tracedFetch(t, site, { now: clock });
   assert.equal((await f('https://claude.ai/api/organizations')).status, 200);
   assert.equal((await f(`https://claude.ai/api/organizations/${ORG}/usage`)).status, 403);
   await assert.rejects(f('https://claude.ai/api/other'), TypeError);
@@ -114,4 +114,32 @@ test('stored: store and sync recorded, and the read counts as a success', () => 
   const ended = t.end();
   assert.equal(ended?.ok, true);
   assert.deepEqual(ended?.steps.slice(-2), [{ step: 'store', result: 'ok' }, { step: 'sync', result: 'ok', detail: 'scheduled' }]);
+});
+
+test('read errors: an earlier tolerated failure is not why a later throw happened, nor the first failure', () => {
+  const t = startTrace('perplexity', 'alarm');
+  const fetchStub = async (url: string) => new Response('{}', { status: url.endsWith('/quota') ? 403 : 200 });
+  const f = tracedFetch(t, fetchStub, { optional: OPTIONAL_ENDPOINTS.perplexity });
+  return (async () => {
+    await f('https://www.perplexity.ai/rest/rate-limit/all');
+    await f('https://www.perplexity.ai/rest/billing/quota');
+    traceReadError(t, new Error('mapper threw'), kinds);
+    const ended = t.end();
+    assert.deepEqual(ended?.steps.map((s) => `${s.step} ${s.result}${s.tolerated ? '~' : ''}`), [
+      'rate-limits ok',
+      'quota http-403~',
+      'parse error',
+      'store skipped',
+      'sync skipped',
+    ]);
+    assert.equal(ended?.outcome, 'failed');
+    assert.equal(ended && ended.steps[firstFailureIndex(ended) ?? -1]?.step, 'parse');
+  })();
+});
+
+test('read errors: a failing request just before the throw is why; only skips follow', () => {
+  const t = startTrace('claude', 'alarm');
+  t.step('quota', 'http-403', undefined, undefined, true).step('usage', 'http-500');
+  traceReadError(t, new Error('usage fetch failed: 500'), kinds);
+  assert.deepEqual(t.steps().slice(2).map((s) => s.result), ['skipped', 'skipped', 'skipped', 'skipped']);
 });

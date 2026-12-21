@@ -19,8 +19,8 @@ import { bridgeBannerKind } from './popup/popup-logic';
 import { missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from './site-access';
 import { PROVIDER_STATUS_KEYS } from './storage';
 import { PROVIDERS, PROVIDER_META, type ProviderId } from './types';
-import { getLastFailedTraces, getLastTraces } from './read-trace';
-import { isFailure, type ReadTrace, type TraceStep, type TraceSubject } from './read-trace-core';
+import { getTraceRecords, type TraceRecords } from './read-trace';
+import { isGateResult, lastSeen, stepFails, type ReadTrace, type TraceStep, type TraceSubject } from './read-trace-core';
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -58,11 +58,18 @@ export interface ReadTraceStep {
   detail?: string;
 }
 
+/** How a traced read ended (read-trace-core.ts TraceOutcome). */
+export type ReadOutcomeKind = 'ok' | 'failed' | 'not-attempted';
+
 /** One traced read as the report shows it. */
 export interface ReadSummary {
-  /** Whether the read as a whole worked. Only a failed read has its first failing step marked. */
+  /** `outcome === 'ok'`. Only a failed read has its first failing step marked. */
   ok: boolean;
-  /** "3 min ago". */
+  /** Always set by this module; absent only in hand-built summaries (then `ok` decides). */
+  outcome?: ReadOutcomeKind;
+  /** Not attempted: the gate it stopped at, in words ("no tab open"). */
+  reason?: string;
+  /** "3 min ago" (the last time a read of this shape happened). */
   age: string;
   /** What started it ("alarm", "refresh", …). */
   trigger: string;
@@ -71,11 +78,18 @@ export interface ReadSummary {
 
 /** A read trace as `reportFromState` takes it: steps, outcome, when and why. */
 export interface TraceInput {
-  ok: boolean;
-  /** Epoch ms (to the minute). */
+  outcome: ReadOutcomeKind;
+  /** Epoch ms (to the minute) it was last seen. */
   at: number;
   trigger: string;
   steps: readonly ReadTraceStep[];
+}
+
+/** Per provider: the last trace, the last attempted read and the last failure (read-trace.ts TraceRecords). */
+export interface TraceInputs {
+  last?: TraceInput;
+  attempt?: TraceInput;
+  failed?: TraceInput;
 }
 
 export interface ProviderDiagnostics {
@@ -90,9 +104,11 @@ export interface ProviderDiagnostics {
   signedOut: boolean;
   backoffActive: boolean;
   siteAccess: SiteAccess;
-  /** The last traced read. */
+  /** The last traced read, of any kind. */
   lastRead?: ReadSummary;
-  /** The last failed read, when a later one worked. */
+  /** The last attempted read, when the last one was not attempted. */
+  lastAttempt?: ReadSummary;
+  /** The last failed read, when neither of the above is it. */
   lastFailedRead?: ReadSummary;
 }
 
@@ -119,10 +135,8 @@ export interface DiagnosticsState {
   storage: Record<string, unknown>;
   /** Safari: providers with at least one site not yet allowed. */
   missingSiteAccess: ReadonlySet<ProviderId>;
-  /** Last read trace per provider, and `mac-sync`. */
-  traces?: Partial<Record<TraceSubject, TraceInput>>;
-  /** Last failed trace per provider (shown when the last read worked). */
-  failedTraces?: Partial<Record<TraceSubject, TraceInput>>;
+  /** Read traces per provider, and `mac-sync`. */
+  traces?: Partial<Record<TraceSubject, TraceInputs>>;
 }
 
 // ── Gathering (browser) ───────────────────────────────────────────
@@ -151,7 +165,7 @@ export async function buildDiagnosticsReport(): Promise<DiagnosticsReport> {
     });
   }
   // A trace store that can't be read leaves the report without steps, never without a report.
-  const [last, failed] = await Promise.all([getLastTraces().catch(() => ({})), getLastFailedTraces().catch(() => ({}))]);
+  const records = await getTraceRecords().catch(() => ({}));
   return reportFromState({
     now: Date.now(),
     manifestVersion: browser.runtime.getManifest().version,
@@ -159,8 +173,7 @@ export async function buildDiagnosticsReport(): Promise<DiagnosticsReport> {
     safariBuild: SAFARI_BUILD,
     storage,
     missingSiteAccess: missing,
-    traces: traceInputs(last),
-    failedTraces: traceInputs(failed),
+    traces: traceInputs(records),
   });
 }
 
@@ -168,14 +181,23 @@ function stepInput(s: TraceStep): ReadTraceStep {
   const extras: string[] = [];
   if (s.detail !== undefined) extras.push(String(s.detail));
   if (s.ms !== undefined) extras.push(`${s.ms} ms`);
-  return { step: s.step, result: s.result, ok: !isFailure(s.result), ...(extras.length > 0 ? { detail: extras.join(', ') } : {}) };
+  if (s.tolerated) extras.unshift('tolerated');
+  return { step: s.step, result: s.result, ok: !stepFails(s), ...(extras.length > 0 ? { detail: extras.join(', ') } : {}) };
+}
+
+function traceInput(t: ReadTrace): TraceInput {
+  return { outcome: t.outcome, at: lastSeen(t), trigger: t.trigger, steps: t.steps.map(stepInput) };
 }
 
 /** read-trace.ts's traces in the report's own terms. Exported for tests. */
-export function traceInputs(traces: Partial<Record<TraceSubject, ReadTrace>>): Partial<Record<TraceSubject, TraceInput>> {
-  const out: Partial<Record<TraceSubject, TraceInput>> = {};
-  for (const [subject, t] of Object.entries(traces) as [TraceSubject, ReadTrace][]) {
-    out[subject] = { ok: t.ok, at: t.at, trigger: t.trigger, steps: t.steps.map(stepInput) };
+export function traceInputs(records: Partial<Record<TraceSubject, TraceRecords>>): Partial<Record<TraceSubject, TraceInputs>> {
+  const out: Partial<Record<TraceSubject, TraceInputs>> = {};
+  for (const [subject, r] of Object.entries(records) as [TraceSubject, TraceRecords][]) {
+    const entry: TraceInputs = {};
+    if (r.last) entry.last = traceInput(r.last);
+    if (r.attempt) entry.attempt = traceInput(r.attempt);
+    if (r.failed) entry.failed = traceInput(r.failed);
+    out[subject] = entry;
   }
   return out;
 }
@@ -193,8 +215,7 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
       ? numberField(storage[keys.snapshot], 'capturedAt')
       : dateField(native[id], 'capturedAt');
     const backoffUntil = keys?.backoff ? numberField(storage[keys.backoff], 'until') : null;
-    const lastRead = readSummary(state.traces?.[id], now);
-    const failedRead = lastRead?.ok ? readSummary(state.failedTraces?.[id], now) : undefined;
+    const { lastRead, lastAttempt, lastFailedRead } = readSummaries(state.traces?.[id], now);
     return {
       id,
       name: PROVIDER_META[id].displayName,
@@ -210,10 +231,11 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
           ? 'missing'
           : 'granted',
       ...(lastRead ? { lastRead } : {}),
-      ...(failedRead ? { lastFailedRead: failedRead } : {}),
+      ...(lastAttempt ? { lastAttempt } : {}),
+      ...(lastFailedRead ? { lastFailedRead } : {}),
     };
   });
-  const macSyncRead = readSummary(state.traces?.['mac-sync'], now);
+  const macSyncRead = readSummary(state.traces?.['mac-sync']?.last, now);
 
   return {
     createdAt: new Date(Math.floor(now / 60_000) * 60_000).toISOString(),
@@ -227,14 +249,44 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
   };
 }
 
+/** The gate a not-attempted read stopped at, in words. */
+const GATE_REASONS: Record<string, string> = {
+  'no-consent': 'no consent',
+  backoff: 'waiting after a rate limit',
+  'no-tab': 'no tab open',
+  'tab-not-ready': 'the tab needs a reload',
+  'no-access': 'site access not allowed',
+  'no-credentials': 'not signed in on the site yet',
+};
+
+const OUTCOMES: readonly ReadOutcomeKind[] = ['ok', 'failed', 'not-attempted'];
+
 function readSummary(input: TraceInput | undefined, now: number): ReadSummary | undefined {
   if (!input) return undefined;
-  return {
-    ok: input.ok === true,
+  const outcome: ReadOutcomeKind = OUTCOMES.includes(input.outcome) ? input.outcome : 'failed';
+  const steps = input.steps.map(scrubStep);
+  const summary: ReadSummary = {
+    ok: outcome === 'ok',
+    outcome,
     age: ageText(Math.max(0, now - input.at)),
     trigger: scrubTraceText(input.trigger),
-    steps: input.steps.map(scrubStep),
+    steps,
   };
+  if (outcome === 'not-attempted') {
+    const gate = steps.find((s) => isGateResult(s.result));
+    summary.reason = (gate && GATE_REASONS[gate.result]) ?? 'nothing to read';
+  }
+  return summary;
+}
+
+/** What the report shows for one provider: no trace twice. */
+function readSummaries(input: TraceInputs | undefined, now: number) {
+  const lastRead = readSummary(input?.last, now);
+  const attemptInput = input?.last?.outcome === 'not-attempted' ? input.attempt : undefined;
+  const lastAttempt = readSummary(attemptInput, now);
+  const newest = attemptInput ?? input?.last;
+  const failedInput = input?.failed && newest?.outcome !== 'failed' ? input.failed : undefined;
+  return { lastRead, lastAttempt, lastFailedRead: readSummary(failedInput, now) };
 }
 
 /** Coarse on purpose: a bucket, never an exact time. */
@@ -335,7 +387,7 @@ function scrubStep(step: ReadTraceStep): ReadTraceStep {
 
 /** The first failing step of a failed read, or null (a read that worked marks nothing). */
 export function firstFailedStep(read: ReadSummary): ReadTraceStep | null {
-  if (read.ok) return null;
+  if (outcomeOf(read) !== 'failed') return null;
   return read.steps.find(stepFailed) ?? null;
 }
 
@@ -381,21 +433,61 @@ function providerLine(p: ProviderDiagnostics): string {
   return `- ${p.name}: ${parts.join(', ')}`;
 }
 
-function readLines(heading: string, read: ReadSummary): string[] {
+/** A report line, tagged for shortening the issue link. */
+interface Line {
+  text: string;
+  /** Part of a failed read's step list up to its first failure: never cut from the link. */
+  keep?: true;
+}
+
+/** How much detail the text carries. The full report is `0`; the issue link steps down when it's too long. */
+export type ReportDetail = 0 | 1 | 2;
+
+export interface FormatOptions {
+  /** List hidden providers too (off by default: they are summarised in one line). */
+  includeHidden?: boolean;
+  /**
+   * 0: everything. 1: reads that worked keep their one-line summary, not
+   * their steps. 2: also older "Last failed read" blocks shrink to one line
+   * naming the first failure.
+   */
+  detail?: ReportDetail;
+}
+
+function outcomeOf(read: ReadSummary): ReadOutcomeKind {
+  return read.outcome ?? (read.ok ? 'ok' : 'failed');
+}
+
+function outcomeText(read: ReadSummary): string {
+  const outcome = outcomeOf(read);
+  if (outcome === 'not-attempted') return `not attempted (${read.reason ?? 'nothing to read'})`;
+  return outcome === 'ok' ? 'worked' : 'failed';
+}
+
+function readLines(heading: string, read: ReadSummary, showSteps: boolean): Line[] {
   const failed = firstFailedStep(read);
+  const head = `  ${heading} (${read.age}, ${read.trigger}): ${outcomeText(read)}`;
+  // A not-attempted read never reached the site: its one line says why.
+  if (outcomeOf(read) === 'not-attempted') return [{ text: head }];
+  if (!showSteps) {
+    const at = failed ? `, at ${failed.step} (${failed.result})` : '';
+    return [{ text: `${head}${at}` }];
+  }
+  const failedIndex = failed ? read.steps.indexOf(failed) : -1;
   return [
-    `  ${heading} (${read.age}, ${read.trigger}): ${read.ok ? 'worked' : 'failed'}`,
-    ...read.steps.map((s, i) => {
+    { text: head, ...(failed ? { keep: true as const } : {}) },
+    ...read.steps.map((s, i): Line => {
       const detail = s.detail ? ` (${s.detail})` : '';
-      return `    ${i + 1}. ${s.step}: ${s.result}${detail}${s === failed ? '  ← first failure' : ''}`;
+      const text = `    ${i + 1}. ${s.step}: ${s.result}${detail}${i === failedIndex ? '  ← first failure' : ''}`;
+      return i <= failedIndex ? { text, keep: true } : { text };
     }),
   ];
 }
 
-/** The plain-text report the user sees, copies and can paste into an issue. */
-export function formatDiagnosticsReport(report: DiagnosticsReport): string {
+function reportLines(report: DiagnosticsReport, { includeHidden = false, detail = 0 }: FormatOptions): Line[] {
   const created = report.createdAt.replace('T', ' ').replace(/:\d\d\.\d{3}Z$/, ' UTC');
-  const lines = [
+  const steps = (read: ReadSummary) => outcomeOf(read) === 'failed' || detail < 1;
+  const lines: Line[] = [
     'Tokenomics extension problem report',
     `Created: ${created}`,
     '',
@@ -404,16 +496,28 @@ export function formatDiagnosticsReport(report: DiagnosticsReport): string {
     `Build: ${BUILD_NAMES[report.buildTarget]}`,
     `Consent: ${report.consentGiven ? 'given' : 'not given'}`,
     `Mac app sync: ${macSyncText(report.macSync)}`,
-    ...(report.macSyncRead ? readLines('Last sync', report.macSyncRead) : []),
-    '',
-    'Providers:',
-  ];
-  for (const p of report.providers) {
-    lines.push(providerLine(p));
-    if (p.lastRead) lines.push(...readLines('Last read', p.lastRead));
-    if (p.lastFailedRead) lines.push(...readLines('Last failed read', p.lastFailedRead));
+  ].map((text) => ({ text, keep: true as const }));
+  if (report.macSyncRead) lines.push(...readLines('Last sync', report.macSyncRead, steps(report.macSyncRead)));
+  lines.push({ text: '' }, { text: 'Providers:', keep: true });
+  const listed = includeHidden ? report.providers : report.providers.filter((p) => p.enabled);
+  for (const p of listed) {
+    const failing = [p.lastRead, p.lastAttempt].some((r) => r !== undefined && outcomeOf(r) === 'failed');
+    lines.push({ text: providerLine(p), ...(failing ? { keep: true as const } : {}) });
+    if (p.lastRead) lines.push(...readLines('Last read', p.lastRead, steps(p.lastRead)));
+    if (p.lastAttempt) lines.push(...readLines('Last attempt', p.lastAttempt, steps(p.lastAttempt)));
+    // An older failure (the newest read didn't fail): one line once the link needs room.
+    if (p.lastFailedRead) lines.push(...readLines('Last failed read', p.lastFailedRead, detail < 2));
   }
-  return lines.join('\n');
+  const hidden = report.providers.length - listed.length;
+  if (hidden > 0) lines.push({ text: `(${hidden} hidden provider${hidden === 1 ? '' : 's'} not listed)` });
+  return lines;
+}
+
+/** The plain-text report the user sees, copies and can paste into an issue. Hidden providers are summarised unless asked for. */
+export function formatDiagnosticsReport(report: DiagnosticsReport, options: FormatOptions = {}): string {
+  return reportLines(report, options)
+    .map((l) => l.text)
+    .join('\n');
 }
 
 // ── GitHub issue link ─────────────────────────────────────────────
@@ -435,19 +539,36 @@ function issueBody(reportText: string): string {
 
 /**
  * A "new issue" link with the title and report filled in, never longer than
- * `limit`. Past it, whole lines come off the end of the report (a cut never
- * lands inside an escape sequence or a character) and a note says so.
+ * `limit`. The text the user saw goes in when it fits. Otherwise it shrinks
+ * in order: step lists of reads that worked go (their one-line summary
+ * stays), then older "Last failed read" blocks shrink to one line, then
+ * whole lines come off the end, but never the header or a failing read's
+ * steps up to its first failure (those go last, if nothing else fits). A
+ * note says the text was shortened.
  */
-export function githubIssueUrl(report: DiagnosticsReport, reportText: string, limit = ISSUE_URL_LIMIT): string {
+export function githubIssueUrl(
+  report: DiagnosticsReport,
+  reportText: string,
+  limit = ISSUE_URL_LIMIT,
+  options: Pick<FormatOptions, 'includeHidden'> = {},
+): string {
   const build = (body: string) =>
     `${NEW_ISSUE_URL}?title=${encodeURIComponent(issueTitle(report))}&body=${encodeURIComponent(body)}`;
-  let url = build(issueBody(reportText));
-  if (url.length <= limit) return url;
-  const lines = reportText.split('\n');
-  while (lines.length > 0) {
-    lines.pop();
-    url = build(issueBody([...lines, SHORTENED_NOTE].join('\n')));
-    if (url.length <= limit) return url;
+  const fits = (text: string) => build(issueBody(text)).length <= limit;
+  if (fits(reportText)) return build(issueBody(reportText));
+  const shortened = (lines: readonly Line[]) => [...lines.map((l) => l.text), SHORTENED_NOTE].join('\n');
+  let lines: Line[] = [];
+  for (const detail of [1, 2] as const) {
+    lines = reportLines(report, { ...options, detail });
+    if (fits(shortened(lines))) return build(issueBody(shortened(lines)));
+  }
+  // Cut from the end: lines nobody needs first, then (only if it still won't fit) anything.
+  for (const pass of ['spare', 'any'] as const) {
+    for (let i = lines.length - 1; i >= 0; i -= 1) {
+      if (pass === 'spare' && lines[i]?.keep) continue;
+      lines.splice(i, 1);
+      if (fits(shortened(lines))) return build(issueBody(shortened(lines)));
+    }
   }
   return build(issueBody(SHORTENED_NOTE));
 }

@@ -604,15 +604,7 @@ const READER_STATE_STORAGE: Record<ApiKeyProvider, string[]> = {
  * deletes an old plaintext key instead of keeping it.
  */
 export async function getApiKey(provider: ApiKeyProvider): Promise<string | null> {
-  const storageKey = API_KEY_STORAGE[provider];
-  const result = await browser.storage.local.get(storageKey);
-  const raw = result[storageKey];
-  // A pre-1.1.5 plaintext key not yet migrated: still the user's key, so use it.
-  if (typeof raw === 'string') return raw.length > 0 ? raw : null;
-  if (!isEncryptedSecret(raw)) return null;
-  const key = await decryptSecret(raw, keyStore);
-  if (key === null) console.warn(`[tokenomics] ${provider} API key could not be decrypted; treating it as not set`);
-  return key;
+  return (await lookupApiKey(provider)).key;
 }
 
 /** Throws (storing nothing) if the key can't be encrypted. */

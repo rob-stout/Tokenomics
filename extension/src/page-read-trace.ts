@@ -11,7 +11,7 @@
  */
 
 import type { PageReaderPattern, PageReaderQuery, PageReaderTabResult, PageReadOutcome, PageReadSummary } from './page-readers';
-import { isFailure, startTrace, type TraceRecorder, type TraceResult, type TraceStep, type TraceTrigger } from './read-trace-core';
+import { isGateResult, startTrace, stepFails, type TraceRecorder, type TraceResult, type TraceStep, type TraceTrigger } from './read-trace-core';
 
 type Site = PageReadOutcome['site'];
 
@@ -89,11 +89,27 @@ function relayResult(relay: PageReadOutcome['relay']): TraceResult {
   return 'error';
 }
 
-/** A re-attach that put nothing in: no site access, a time limit, or an injection that failed. */
-function reattachFailure(detail: string): TraceResult {
-  if (detail === 'no access') return 'no-access';
-  if (detail.startsWith('TimeoutError')) return 'timeout';
-  return 'inject-failed';
+/**
+ * A re-attach that put nothing in, by its detail (page-readers.ts askTab,
+ * page-reader-background.ts makeHeal). Gates (no consent in the page, no
+ * site access, a tab not loaded or frozen) mean the read was not attempted;
+ * `repair limit` is a repair deliberately not tried again; anything else is
+ * a failed injection (or its time limit).
+ */
+function reattachResult(detail: string): TraceResult {
+  switch (detail) {
+    case 'no access':
+      return 'no-access';
+    case 'no consent':
+      return 'no-consent';
+    case 'tab not loaded':
+    case 'tab frozen':
+      return 'tab-not-ready';
+    case 'repair limit':
+      return 'skipped';
+    default:
+      return detail.startsWith('TimeoutError') ? 'timeout' : 'inject-failed';
+  }
 }
 
 function traceOutcome(t: TraceRecorder, o: PageReadOutcome, folded: readonly TraceStep[]): boolean {
@@ -102,44 +118,56 @@ function traceOutcome(t: TraceRecorder, o: PageReadOutcome, folded: readonly Tra
   const read = readWordResult(o.read);
   t.step('read', read);
   t.step('relay', relayResult(o.relay));
-  for (const s of folded) t.step(s.step, s.result, s.detail, s.ms);
-  return read === 'ok' && o.relay === 'ok' && !folded.some((s) => isFailure(s.result));
+  for (const s of folded) t.step(s.step, s.result, s.detail, s.ms, s.tolerated);
+  return read === 'ok' && o.relay === 'ok' && !folded.some(stepFails);
 }
 
-/** Steps for one tab; true when its reading reached the background and was kept. */
-function traceTab(t: TraceRecorder, site: Site, r: PageReaderTabResult): boolean {
+type TabStatus = 'delivered' | 'not-attempted' | 'failed';
+
+/**
+ * Steps for one tab: `tabs → ping → reattach → ask → page-consent →
+ * main-world → read → relay` (then a folded reading's store/sync).
+ */
+function traceTab(t: TraceRecorder, site: Site, r: PageReaderTabResult): TabStatus {
   if (r.result === 'skipped') {
     t.step('tab', 'skipped', r.reason);
-    return false;
+    return 'not-attempted';
   }
   const folded = takeHeld(site, r.tabId);
+  if (r.ping === 'answered') t.step('ping', 'ok');
   if (r.reattach) {
-    // A re-attach only follows an ask nobody answered.
-    t.step('ask', 'no-answer');
+    // A repair only follows a ping no live copy answered.
     const { attached, detail } = r.reattach;
     if (attached === 'none') {
-      t.step('reattach', reattachFailure(detail));
-      return false;
+      const result = reattachResult(detail);
+      // A tab that can't be repaired for a gate reason (no consent, no
+      // access, not loaded): its silence is explained, not a failure.
+      t.step('ping', 'no-answer', undefined, undefined, isGateResult(result));
+      t.step('reattach', result);
+      return isGateResult(result) ? 'not-attempted' : 'failed';
     }
+    t.step('ping', 'no-answer', undefined, undefined, true);
     t.step('reattach', 'ok', attached === 'some' ? 'partial' : undefined);
   }
-  if (r.result === 'timeout') {
-    t.step('ask', 'timeout');
-    return false;
-  }
-  if (r.result === 'send-failed') {
-    t.step('ask', 'no-answer');
-    return false;
+  if (r.result === 'timeout' || r.result === 'send-failed') {
+    // Its reading may still have arrived (stored while we waited, the answer
+    // itself late or lost): then the read worked, and the missing answer is
+    // only noted.
+    const late = folded.length > 0;
+    t.step('ask', r.result === 'timeout' ? 'timeout' : 'no-answer', undefined, undefined, late);
+    for (const s of folded) t.step(s.step, s.result, s.detail, s.ms, s.tolerated);
+    return late && !folded.some(stepFails) ? 'delivered' : 'failed';
   }
   t.step('ask', 'ok');
-  return traceOutcome(t, r.outcome, folded);
+  return traceOutcome(t, r.outcome, folded) ? 'delivered' : 'failed';
 }
 
 /**
  * The tab lookup. Tabs found (directly, or by the all-tabs fallback after an
- * empty or failed URL query) is `ok (<count>)`. None open is `skipped (0)`:
- * nothing to read is not a failed read, so people who don't use the site
- * never see one. A lookup that failed with no fallback is `error`.
+ * empty or failed URL query) is `ok (<count>)`. None open is `no-tab`, a
+ * gate: the read was not attempted, the same rule as the cookie readers'
+ * Safari tab, so it is never a failure and never replaces one. A lookup
+ * that failed with no fallback is `error`.
  */
 function traceQuery(t: TraceRecorder, q: PageReaderQuery): 'tabs' | 'none' | 'failed' {
   if (q.found > 0) {
@@ -150,15 +178,15 @@ function traceQuery(t: TraceRecorder, q: PageReaderQuery): 'tabs' | 'none' | 'fa
     t.step('tabs', 'error');
     return 'failed';
   }
-  t.step('tabs', 'skipped', 0);
+  t.step('tabs', 'no-tab');
   return 'none';
 }
 
 /**
  * One trace per page-reader site asked in `summary`: the tab lookup, then
  * each tab's hops, then (when its reading arrived during the ask) the
- * reading's store and sync. The read worked when any tab's reading was kept,
- * or when there was no tab to read.
+ * reading's store and sync. The read worked when any tab's reading was
+ * kept; with no tab to ask it was not attempted.
  */
 export function tracePageReads(summary: PageReadSummary, trigger: TraceTrigger, startedAt: number, now: () => number = Date.now): void {
   for (const query of summary.queries) {
@@ -166,13 +194,12 @@ export function tracePageReads(summary: PageReadSummary, trigger: TraceTrigger, 
     if (!site) continue;
     const t = startTrace(site.provider, trigger, { startedAt, now });
     const lookup = traceQuery(t, query);
-    let delivered = false;
-    for (const tab of summary.tabs.filter((r) => r.pattern === query.pattern)) {
-      if (traceTab(t, site.site, tab)) delivered = true;
-    }
-    const asked = summary.tabs.some((r) => r.pattern === query.pattern && r.result !== 'skipped');
-    // No tab to ask (none open, or only private ones) is not a failed read; a failed lookup is.
-    t.outcome(delivered || (!asked && lookup !== 'failed'));
+    const statuses = summary.tabs.filter((r) => r.pattern === query.pattern).map((tab) => traceTab(t, site.site, tab));
+    // Any tab's reading kept: worked. Else any real failure (or a failed
+    // lookup): failed. Else (no tab, only discarded ones, or each stopped at
+    // a gate): not attempted.
+    const failed = lookup === 'failed' || statuses.includes('failed');
+    t.outcome(statuses.includes('delivered') ? 'ok' : failed ? 'failed' : 'not-attempted');
     t.end();
   }
 }

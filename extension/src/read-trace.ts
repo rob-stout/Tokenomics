@@ -9,9 +9,10 @@
  */
 
 import browser from 'webextension-polyfill';
-import { sanitizeStoredTraces, type ReadTrace, type StoredTraces, type TraceSubject } from './read-trace-core';
+import { sanitizeStoredTraces, traceRecords, type ReadTrace, type StoredTraces, type TraceRecords, type TraceSubject } from './read-trace-core';
 
-export type { ReadTrace, TraceStep, TraceSubject } from './read-trace-core';
+export type { ReadTrace, TraceOutcome, TraceRecords, TraceStep, TraceSubject } from './read-trace-core';
+export { traceRecords } from './read-trace-core';
 
 export const READ_TRACES_KEY = 'readTraces';
 
@@ -25,15 +26,16 @@ export async function getLastTraces(): Promise<Partial<Record<TraceSubject, Read
   return (await loadStoredTraces()).last;
 }
 
-/**
- * The last failed trace per provider: the last trace when it failed, else
- * the failure kept from before the success that followed it.
- */
+/** Last, last attempted and last failed trace per provider (and `mac-sync`). */
+export async function getTraceRecords(): Promise<Partial<Record<TraceSubject, TraceRecords>>> {
+  return traceRecords(await loadStoredTraces());
+}
+
+/** The last failed trace per provider, however many reads (ok or not attempted) came after it. */
 export async function getLastFailedTraces(): Promise<Partial<Record<TraceSubject, ReadTrace>>> {
-  const { last, failed } = await loadStoredTraces();
-  const out: Partial<Record<TraceSubject, ReadTrace>> = { ...failed };
-  for (const [subject, trace] of Object.entries(last) as [TraceSubject, ReadTrace][]) {
-    if (!trace.ok) out[subject] = trace;
+  const out: Partial<Record<TraceSubject, ReadTrace>> = {};
+  for (const [subject, r] of Object.entries(await getTraceRecords()) as [TraceSubject, TraceRecords][]) {
+    if (r.failed) out[subject] = r.failed;
   }
   return out;
 }

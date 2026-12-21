@@ -115,21 +115,22 @@ import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
 import { pickBadgeValue } from './badge';
 import { registerMainWorldScripts, toRegisteredScripts, type ManifestContentScript } from './main-world-scripts';
-import { askPageReadersToReadNow, describePageReads } from './page-readers';
+import { askPageReadersToReadNow, describePageReads, settlePong } from './page-readers';
 import {
   checkStalePageReaders,
   continueInstallProbe,
+  forgetRepairs,
   pageReaderHeal,
   pageReadWaiters,
   startInstallProbe,
 } from './page-reader-background';
-import { isDuplicateReading } from './duplicate-readings';
+import { isDuplicateReading, rememberReading } from './duplicate-readings';
 import { missingOrigins, providersForOrigins } from './site-access';
 import { clearSiteTabState, noteSiteTabState, siteAccessFor, type SiteAccess } from './site-transport';
 import type { TabReadProvider } from './site-requests';
 import type { ReadOutcome } from './read-outcome';
 import { formatTraceLine, startTrace, type TraceRecorder, type TraceTrigger } from './read-trace-core';
-import { traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
+import { OPTIONAL_ENDPOINTS, traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
 import { installTraceStore, onTraceStorageChange, resetTraceStore } from './read-trace-store';
 import { holdForReadNow, tracePageReads } from './page-read-trace';
 import { lastTabTrace } from './tab-fetch';
@@ -218,12 +219,14 @@ function startAllReaders(why: TraceTrigger): void {
   detach(redetectChatGPTPlan('install', why));
 }
 
-browser.runtime.onInstalled.addListener(async () => {
-  // Safari: content scripts in tabs open before this install or update are
-  // cut off. Ask those tabs to read now; one that doesn't answer gets its
-  // scripts back (page-reader-background.ts). No-op on Chrome and Edge.
+browser.runtime.onInstalled.addListener(async (details) => {
+  // Content scripts in tabs open before this install or update are cut off
+  // (or were never there). Ask those tabs to read now; one with no live copy
+  // gets its scripts back (page-reader-background.ts). Not for a browser
+  // update (Chrome's `chrome_update`), where every tab keeps its copy.
   const probeStarted = Date.now();
-  void startInstallProbe()
+  const ownChange = details.reason === 'install' || details.reason === 'update';
+  if (ownChange) void startInstallProbe()
     .then((summary) => {
       if (summary) tracePageReads(summary, 'install', probeStarted);
       if (__DIAGNOSTICS__ && summary) bootLine(`install probe: ${describePageReads(summary)}`);
@@ -298,16 +301,16 @@ browser.alarms.onAlarm.addListener(async (alarm) => {
     // A window can reset with no new reading (Gemini/Suno read only while their
     // tab is open); re-evaluating each minute drops it from the badge.
     void updateBadge();
-    // Safari: an open Gemini/Suno tab whose reading went stale is asked to
-    // read now, and repaired if its script is cut off. Consent-gated here
-    // because the heartbeat itself runs without consent.
-    if (__SAFARI_BUILD__) void probeOrCheckStale();
+    // An open Gemini/Suno tab whose reading went stale is asked to read now,
+    // and repaired if its script is cut off. Consent-gated here because the
+    // heartbeat itself runs without consent.
+    void probeOrCheckStale();
   }
 });
 
 /**
- * Safari, each heartbeat: for the first 10 minutes after an install or
- * update, look again for the open page-reader tabs (Safari's tabs.query can
+ * Each heartbeat: for the first 10 minutes after an install or update, look
+ * again for the open page-reader tabs not found yet (Safari's tabs.query can
  * miss them at first); otherwise the stale check, which is consent-gated
  * because the heartbeat itself runs without consent.
  */
@@ -417,6 +420,15 @@ browser.runtime.onMessage.addListener(
       return { kind: 'ACK' };
     }
 
+    // A page reader's live copy answering a liveness ping (status only): the
+    // tab needs no repair, and its repair count starts afresh.
+    if (msg.kind === 'PAGE_READER_PONG') {
+      if (settlePong(pageReadWaiters, sender.tab?.id, sender.url ?? sender.tab?.url, msg) === 'settled') {
+        void forgetRepairs(sender.tab?.id);
+      }
+      return { kind: 'ACK' };
+    }
+
     // A page reader's answer to Refresh's "read now": status words only, no
     // user data, so it is matched before the consent gate.
     if (msg.kind === 'PAGE_READ_DONE') {
@@ -432,8 +444,9 @@ browser.runtime.onMessage.addListener(
     // Self-test builds: each page-reader copy says when it starts, takes a
     // page over or retires (page-copy.ts), so copies per tab can be counted.
     if (msg.kind === 'PAGE_READER_STATUS') {
-      if (__DIAGNOSTICS__) {
-        const copy = /^[a-z0-9]{1,16}$/.test(msg.copy) ? msg.copy : 'invalid';
+      // Nothing about a private window goes in the log, not even that it has a tab.
+      if (__DIAGNOSTICS__ && sender.tab?.incognito !== true) {
+        const copy = /^[a-z0-9]{1,24}$/.test(msg.copy) ? msg.copy : 'invalid';
         const status = ['started', 'took over', 'retired'].includes(msg.status) ? msg.status : 'invalid';
         bootLine(`page reader copy ${msg.site === 'suno' ? 'suno' : 'gemini'} ${copy} in tab ${sender.tab?.id ?? '?'}: ${status}`);
       }
@@ -441,14 +454,16 @@ browser.runtime.onMessage.addListener(
     }
 
     // Self-test builds: say a page reader's reading arrived (never its values).
-    const received = (outcome: string) =>
-      bootLine(`received ${msg.kind} from tab ${sender.tab?.id ?? '?'}; ${outcome}`);
+    const fromPrivateTab = sender?.tab?.incognito === true;
+    const received = (outcome: string) => {
+      if (!fromPrivateTab) bootLine(`received ${msg.kind} from tab ${sender.tab?.id ?? '?'}; ${outcome}`);
+    };
 
     // Before consent, drop anything that carries user data (tokens, usage).
     // CHATGPT_SET_PLAN is a plain user preference from the options page.
     if (msg.kind !== 'CHATGPT_SET_PLAN' && !(await hasConsent())) {
       if (msg.kind === 'GEMINI_USAGE' || msg.kind === 'SUNO_BILLING') {
-        startTrace(msg.kind === 'GEMINI_USAGE' ? 'geminiConsumer' : 'suno', 'page').step('consent', 'no-consent').end();
+        if (!fromPrivateTab) startTrace(msg.kind === 'GEMINI_USAGE' ? 'geminiConsumer' : 'suno', 'page').step('consent', 'no-consent').end();
         if (__DIAGNOSTICS__) received('dropped: no consent');
       }
       return { kind: 'ACK' };
@@ -471,11 +486,12 @@ browser.runtime.onMessage.addListener(
           if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
           throw err;
         }
+        rememberReading(`gemini:${sender.tab?.id}`, msg.snapshot);
         if (__DIAGNOSTICS__) received('stored');
         scheduleBridgeSend('snapshot');
         traceStored(t);
       } finally {
-        endPageReading(t, 'gemini', sender.tab?.id);
+        endPageReading(t, 'gemini', sender.tab);
       }
       await updateBadge();
       console.log('[tokenomics] gemini consumer snapshot received', msg.snapshot);
@@ -532,11 +548,12 @@ browser.runtime.onMessage.addListener(
           if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
           throw err;
         }
+        rememberReading(`suno:${sender.tab?.id}`, msg.billing);
         if (__DIAGNOSTICS__) received('stored');
         scheduleBridgeSend('snapshot');
         traceStored(t);
       } finally {
-        endPageReading(t, 'suno', sender.tab?.id);
+        endPageReading(t, 'suno', sender.tab);
       }
       await updateBadge();
       console.log('[tokenomics] suno snapshot received', snapshot);
@@ -761,7 +778,13 @@ async function accessOrNote(provider: TabReadProvider, t: TraceRecorder): Promis
  * tab: then the reading is that read's answer, and its steps go into the
  * read-now trace instead (one read, one trace).
  */
-function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tabId: number | undefined): void {
+function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tab: { id?: number; incognito?: boolean } | undefined): void {
+  // A private window's reading leaves no trace (no step, count or log line says it was there).
+  if (tab?.incognito === true) {
+    t.discard();
+    return;
+  }
+  const tabId = tab?.id;
   if (typeof tabId === 'number' && pageReadWaiters.waitingOn(tabId)) {
     holdForReadNow(site, tabId, t.steps());
     t.discard();
@@ -803,7 +826,7 @@ async function tracedAccess(provider: TabReadProvider, t: TraceRecorder): Promis
     const result = access.ok ? 'ok' : access.state === 'no-tab' ? 'no-tab' : 'tab-not-ready';
     t.step('tab', result, lastTabTrace(provider)?.tabs);
   }
-  return access.ok ? { ok: true, siteFetch: tracedFetch(t, access.siteFetch) } : access;
+  return access.ok ? { ok: true, siteFetch: tracedFetch(t, access.siteFetch, { optional: OPTIONAL_ENDPOINTS[provider] }) } : access;
 }
 
 /**
@@ -813,9 +836,10 @@ async function tracedAccess(provider: TabReadProvider, t: TraceRecorder): Promis
  */
 async function endTrace(t: TraceRecorder, provider: ProviderId): Promise<void> {
   try {
-    // Only when the site was actually tried: a skipped read (no consent, backoff) proves nothing.
-    const failed = t.firstFailure();
-    if (__SAFARI_BUILD__ && failed && failed.step !== 'consent' && failed.step !== 'backoff') {
+    // Only for a real failure, or no usable tab (which a missing grant can
+    // cause). Not for a skipped read (consent, backoff) or a tolerated 403.
+    const noTab = t.steps().some((s) => s.step === 'tab' && (s.result === 'no-tab' || s.result === 'tab-not-ready'));
+    if (__SAFARI_BUILD__ && (t.hasFailure() || noTab)) {
       const missing = await missingOrigins(provider, browser.permissions);
       t.step('access', missing.length > 0 ? 'no-access' : 'ok', missing.length > 0 ? missing.length : undefined);
     }
@@ -831,6 +855,15 @@ async function withTrace<T>(provider: ProviderId, why: TraceTrigger, read: (t: T
   const t = startTrace(provider, why);
   try {
     return await read(t);
+  } catch (err) {
+    // Thrown where the reader didn't record why (before its own try, or
+    // after its steps all said ok): the trace must not end as a success.
+    if (!t.hasFailure()) {
+      if (t.last()?.step === 'parse') t.step('store', 'store-failed');
+      else t.step('read', 'error');
+    }
+    t.outcome(false);
+    throw err;
   } finally {
     await endTrace(t, provider);
   }
@@ -1347,10 +1380,18 @@ async function readChatGPT(t: TraceRecorder): Promise<ReadOutcome> {
     return 'fresh';
   }
 
-  // No exact reading: a failed request already says why; answers that
-  // couldn't be read say it here. Either way the read didn't get its numbers.
-  t.step('parse', t.hasFailure() ? 'skipped' : 'bad-shape');
-  t.outcome(false);
+  // No exact reading. Three cases:
+  // - a request the exact path needs failed (session error, network): a
+  //   failed read, even though the estimate below still runs;
+  // - an allowance endpoint answered 2xx but couldn't be read: bad shape,
+  //   failed;
+  // - the allowance endpoints were refused (tolerated, e.g. a plan without
+  //   them): the estimate is this user's normal reading, so the read worked.
+  const steps = t.steps();
+  const unreadable = steps.some((s) => (s.step === 'codex-usage' || s.step === 'chat-limits') && s.result === 'ok');
+  const exactFailed = t.hasFailure() || unreadable;
+  t.step('parse', unreadable ? 'bad-shape' : 'skipped');
+  t.outcome(!exactFailed);
   // Fallback: local-counter estimate (token/endpoint unavailable).
   const [events, plan] = await Promise.all([getChatGPTEvents(), getChatGPTPlanEffective()]);
   if (events.length === 0 && plan === 'unknown') {

@@ -13,7 +13,8 @@
 import type { SiteFetch } from './site-fetch';
 import { ShapeError } from './shape-error';
 import { TimeoutError } from './timeout';
-import type { TraceRecorder, TraceResult, TraceStepName } from './read-trace-core';
+import { stepFails, type TraceRecorder, type TraceResult, type TraceStepName } from './read-trace-core';
+import type { ProviderId } from './types';
 
 // ── Endpoint labels ────────────────────────────────────────────────────────
 
@@ -98,19 +99,46 @@ export function requestFailure(err: unknown): TraceResult {
 // ── The traced fetch ───────────────────────────────────────────────────────
 
 /**
+ * Endpoints each reader can do without: it catches their failure and reads
+ * on (a plan lookup, an allowance a free plan doesn't have, a session probe
+ * with a fallback). A failure there is recorded as tolerated, so it is never
+ * the first failure and never fails the read by itself. Read from the
+ * provider modules (perplexity.ts getOptionalJson / fetchPlan /
+ * assertSignedIn, chatgpt.ts fetchExactChatGPTReading / detectChatGPTPlan,
+ * grok.ts fetchPlanInfo / fetchCreditsPool, udio.ts subscriptions,
+ * leonardo.ts fetchLeonardoSessionCredentials).
+ */
+export const OPTIONAL_ENDPOINTS: Partial<Record<ProviderId, readonly TraceStepName[]>> = {
+  perplexity: ['session', 'settings', 'quota', 'credits'],
+  chatgpt: ['account', 'codex-usage', 'chat-limits'],
+  grok: ['subscriptions', 'credits'],
+  udio: ['subscriptions'],
+  leonardo: ['session'],
+};
+
+export interface TracedFetchOptions {
+  /** Endpoint labels whose failure the reader tolerates (OPTIONAL_ENDPOINTS). */
+  optional?: readonly TraceStepName[];
+  now?: () => number;
+}
+
+/**
  * `siteFetch` that records each request on `trace`. Behaves exactly like the
  * fetch it wraps: same response, same rejection.
  */
-export function tracedFetch(trace: TraceRecorder, siteFetch: SiteFetch, now: () => number = Date.now): SiteFetch {
+export function tracedFetch(trace: TraceRecorder, siteFetch: SiteFetch, options: TracedFetchOptions = {}): SiteFetch {
+  const now = options.now ?? Date.now;
+  const optional = new Set(options.optional ?? []);
   return async (url, init) => {
     const label = endpointLabel(url);
+    const tolerated = optional.has(label);
     const started = now();
     try {
       const res = await siteFetch(url, init);
-      trace.step(label, httpResult(res.status), undefined, now() - started);
+      trace.step(label, httpResult(res.status), undefined, now() - started, tolerated);
       return res;
     } catch (err) {
-      trace.step(label, requestFailure(err), undefined, now() - started);
+      trace.step(label, requestFailure(err), undefined, now() - started, tolerated);
       throw err;
     }
   };
@@ -157,8 +185,11 @@ export function traceReadError(trace: TraceRecorder, err: unknown, kinds: ReadEr
     skipRest(trace, 'parse');
     return;
   }
-  // A rate limit, or a request that failed: its step already says why.
-  if (kinds.isRateLimit(err) || trace.hasFailure()) {
+  // A rate limit, or the request just before the throw failed: its step
+  // already says why. Only the last step counts: an earlier, tolerated
+  // failure (an optional endpoint) didn't stop the read.
+  const last = trace.last();
+  if (kinds.isRateLimit(err) || (last !== undefined && stepFails(last))) {
     for (const step of TAIL) trace.step(step, 'skipped');
     return;
   }

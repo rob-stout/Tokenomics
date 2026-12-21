@@ -3,77 +3,144 @@
  * that runs.
  *
  * Copies pile up: an extension update or reload cuts the old content script
- * off without removing it, the background then injects a fresh copy into a
- * tab that stopped answering (reattach.ts), and Safari may put that copy in
- * the same world as the old one or in another. Seen live in Safari 27.2: a
- * cut-off copy still reports `browser.runtime.id`, so "is the old copy
- * alive?" can't be answered from inside the page.
+ * off without removing it, and the background then injects a fresh copy into
+ * a tab that stopped answering (reattach.ts), in the same world as the old
+ * one or in another (Chrome always uses a fresh one). Seen live in Safari
+ * 27.2: a cut-off copy still reports `browser.runtime.id`, so "is the old
+ * copy alive?" can't be answered from inside the page.
  *
- * So every copy, when it starts, claims the page with its own random token
- * in an attribute on <html> (the one place every world and every extension
- * load can see), and checks before each read, relay or answer that the
- * token is still its own. A copy that finds another token there retires.
- * A healthy page never gets a second copy (nothing is injected into a tab
- * that answers), so the copy from page load keeps it.
+ * So the copies settle it among themselves with events on `document`, which
+ * every world in the page shares, leaving nothing in the DOM:
+ *   - each copy has a key: its start time, then a random tiebreak;
+ *   - on start it announces its key; a copy hearing a strictly newer key
+ *     retires (and says so, so the newer one knows it took over); a copy
+ *     hearing an older key announces its own back, so an older copy that
+ *     started late (or missed the first event) learns it is not the newest;
+ *   - before each read or answer a copy asks "who's here?", and every live
+ *     copy announces again: on-demand convergence, no timers.
+ * A copy only ever retires on hearing another, newer key, so a page with one
+ * copy can't retire it. An injected copy starts after the one it replaces,
+ * so it is newer by construction.
  *
- * Pure: no browser APIs (the document is passed in), so it can be bundled
- * into MAIN-world scripts and tested. The token is page-visible and carries
- * nothing but randomness.
+ * The event detail is a plain string (it crosses isolated worlds). The
+ * event name is neutral, and a page that forges one can at worst stop our
+ * reading in that tab, which it could already do by other means.
+ *
+ * Pure: the event target and event factory are passed in, so it can be
+ * bundled into MAIN-world scripts and tested.
  */
 
-export interface AttributeRoot {
-  getAttribute(name: string): string | null;
-  setAttribute(name: string, value: string): void;
+/** The shared event's name: neutral, no product name. */
+export const COPY_EVENT = 'x-copy-sync';
+
+export interface CopyTarget {
+  addEventListener(type: string, listener: (event: Event) => void): void;
+  removeEventListener(type: string, listener: (event: Event) => void): void;
+  dispatchEvent(event: Event): boolean;
 }
 
 export interface PageCopy {
+  /** This copy's key (diagnostics only). */
   readonly token: string;
-  /** True when another copy held the page before this one claimed it. */
+  /** True once an older copy has said it gave way to this one. */
   readonly tookOver: boolean;
-  /** Whether this copy still holds the page. False for good once lost. */
+  /**
+   * Whether this copy still runs the page: asks the other copies first, so
+   * a newer one that started unheard is found now. False for good once lost.
+   */
   isCurrent(): boolean;
+  /** Called once, when this copy retires. */
+  onRetire(callback: () => void): void;
 }
 
-export function newCopyToken(): string {
-  return `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+type Kind = 'here' | 'ask' | 'yield';
+
+/** `<site>|<kind>|<time>.<random>`: plain string, nothing but timing and randomness. */
+function encode(site: string, kind: Kind, key: string): string {
+  return `${site}|${kind}|${key}`;
 }
 
-/**
- * Claims the page for this copy. Without <html> yet (a script that runs
- * before the document element exists) the claim is made at the first check
- * instead: nothing can have claimed it earlier.
- */
+function decode(detail: unknown, site: string): { kind: Kind; key: string } | null {
+  if (typeof detail !== 'string') return null;
+  const [s, kind, key] = detail.split('|');
+  if (s !== site || (kind !== 'here' && kind !== 'ask' && kind !== 'yield') || !key || !/^\d+\.[a-z0-9]+$/.test(key)) {
+    return null;
+  }
+  return { kind, key };
+}
+
+/** Positive when `a` is newer than `b`: start time first, then the tiebreak. */
+export function compareKeys(a: string, b: string): number {
+  const [ta = '', ra = ''] = a.split('.');
+  const [tb = '', rb = ''] = b.split('.');
+  const dt = Number(ta) - Number(tb);
+  if (dt !== 0) return dt;
+  return ra < rb ? -1 : ra > rb ? 1 : 0;
+}
+
+export function newCopyKey(now: number = Date.now(), random: () => number = Math.random): string {
+  return `${now}.${random().toString(36).slice(2, 10) || '0'}`;
+}
+
 export function claimPageCopy(
-  doc: { documentElement: AttributeRoot | null },
-  attribute: string,
-  token: string = newCopyToken(),
+  target: CopyTarget,
+  site: string,
+  {
+    key = newCopyKey(),
+    makeEvent = (detail: string) => new CustomEvent(COPY_EVENT, { detail }),
+  }: { key?: string; makeEvent?: (detail: string) => Event } = {},
 ): PageCopy {
-  let claimed = false;
-  let lost = false;
+  let retired = false;
   let tookOver = false;
-  const claim = (): void => {
-    const root = doc.documentElement;
-    if (!root) return;
-    tookOver = root.getAttribute(attribute) !== null;
-    root.setAttribute(attribute, token);
-    claimed = true;
+  const onRetired: (() => void)[] = [];
+  const send = (kind: Kind) => target.dispatchEvent(makeEvent(encode(site, kind, key)));
+
+  const retire = (): void => {
+    if (retired) return;
+    retired = true;
+    target.removeEventListener(COPY_EVENT, listener);
+    send('yield');
+    for (const callback of onRetired.splice(0)) {
+      try {
+        callback();
+      } catch {
+        // Stopping is best effort; the copy is quiet either way.
+      }
+    }
   };
-  claim();
+
+  function listener(event: Event): void {
+    if (retired) return;
+    const heard = decode((event as CustomEvent<unknown>).detail, site);
+    if (!heard || heard.key === key) return;
+    const order = compareKeys(heard.key, key);
+    if (heard.kind === 'yield') {
+      if (order < 0) tookOver = true;
+      return;
+    }
+    if (order > 0) {
+      retire();
+      return;
+    }
+    // An older copy announced or asked: tell it a newer one is here.
+    if (heard.kind === 'here' || heard.kind === 'ask') send('here');
+  }
+
+  target.addEventListener(COPY_EVENT, listener);
+  send('here');
+
   return {
-    token,
+    token: key.replace('.', ''),
     get tookOver() {
       return tookOver;
     },
     isCurrent() {
-      if (lost) return false;
-      const root = doc.documentElement;
-      if (!root) return true;
-      if (!claimed) {
-        claim();
-        return true;
-      }
-      lost = root.getAttribute(attribute) !== token;
-      return !lost;
+      if (!retired) send('ask');
+      return !retired;
+    },
+    onRetire(callback) {
+      if (retired) callback();
+      else onRetired.push(callback);
     },
   };
 }
