@@ -19,6 +19,8 @@ import { bridgeBannerKind } from './popup/popup-logic';
 import { missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from './site-access';
 import { PROVIDER_STATUS_KEYS } from './storage';
 import { PROVIDERS, PROVIDER_META, type ProviderId } from './types';
+import { getLastFailedTraces, getLastTraces } from './read-trace';
+import { isFailure, type ReadTrace, type TraceStep, type TraceSubject } from './read-trace-core';
 
 // ── Types ─────────────────────────────────────────────────────────
 
@@ -44,14 +46,36 @@ export type MacSyncState =
 export type SiteAccess = 'granted' | 'missing' | 'not-applicable';
 
 /**
- * One step of a provider's read, filled in by the reader's tracing (not yet
- * wired). `ok` says whether the step passed; when a producer leaves it out,
- * a result that doesn't start with "ok" counts as a failure.
+ * One step of a read (read-trace.ts). `ok` says whether the step passed
+ * (`ok` and `skipped` do); when a producer leaves it out, a result that
+ * doesn't start with "ok" counts as a failure. `detail`: a count, a
+ * duration or a fixed label.
  */
 export interface ReadTraceStep {
   step: string;
   result: string;
   ok?: boolean;
+  detail?: string;
+}
+
+/** One traced read as the report shows it. */
+export interface ReadSummary {
+  /** Whether the read as a whole worked. Only a failed read has its first failing step marked. */
+  ok: boolean;
+  /** "3 min ago". */
+  age: string;
+  /** What started it ("alarm", "refresh", …). */
+  trigger: string;
+  steps: ReadTraceStep[];
+}
+
+/** A read trace as `reportFromState` takes it: steps, outcome, when and why. */
+export interface TraceInput {
+  ok: boolean;
+  /** Epoch ms (to the minute). */
+  at: number;
+  trigger: string;
+  steps: readonly ReadTraceStep[];
 }
 
 export interface ProviderDiagnostics {
@@ -66,7 +90,10 @@ export interface ProviderDiagnostics {
   signedOut: boolean;
   backoffActive: boolean;
   siteAccess: SiteAccess;
-  trace?: ReadTraceStep[];
+  /** The last traced read. */
+  lastRead?: ReadSummary;
+  /** The last failed read, when a later one worked. */
+  lastFailedRead?: ReadSummary;
 }
 
 export interface DiagnosticsReport {
@@ -77,6 +104,8 @@ export interface DiagnosticsReport {
   buildTarget: BuildTarget;
   consentGiven: boolean;
   macSync: MacSyncState;
+  /** The last exchange with the Mac app, traced. */
+  macSyncRead?: ReadSummary;
   providers: ProviderDiagnostics[];
 }
 
@@ -90,7 +119,10 @@ export interface DiagnosticsState {
   storage: Record<string, unknown>;
   /** Safari: providers with at least one site not yet allowed. */
   missingSiteAccess: ReadonlySet<ProviderId>;
-  traces?: Partial<Record<ProviderId, readonly ReadTraceStep[]>>;
+  /** Last read trace per provider, and `mac-sync`. */
+  traces?: Partial<Record<TraceSubject, TraceInput>>;
+  /** Last failed trace per provider (shown when the last read worked). */
+  failedTraces?: Partial<Record<TraceSubject, TraceInput>>;
 }
 
 // ── Gathering (browser) ───────────────────────────────────────────
@@ -118,6 +150,8 @@ export async function buildDiagnosticsReport(): Promise<DiagnosticsReport> {
       if ((results[i] ?? []).length > 0) missing.add(p);
     });
   }
+  // A trace store that can't be read leaves the report without steps, never without a report.
+  const [last, failed] = await Promise.all([getLastTraces().catch(() => ({})), getLastFailedTraces().catch(() => ({}))]);
   return reportFromState({
     now: Date.now(),
     manifestVersion: browser.runtime.getManifest().version,
@@ -125,7 +159,25 @@ export async function buildDiagnosticsReport(): Promise<DiagnosticsReport> {
     safariBuild: SAFARI_BUILD,
     storage,
     missingSiteAccess: missing,
+    traces: traceInputs(last),
+    failedTraces: traceInputs(failed),
   });
+}
+
+function stepInput(s: TraceStep): ReadTraceStep {
+  const extras: string[] = [];
+  if (s.detail !== undefined) extras.push(String(s.detail));
+  if (s.ms !== undefined) extras.push(`${s.ms} ms`);
+  return { step: s.step, result: s.result, ok: !isFailure(s.result), ...(extras.length > 0 ? { detail: extras.join(', ') } : {}) };
+}
+
+/** read-trace.ts's traces in the report's own terms. Exported for tests. */
+export function traceInputs(traces: Partial<Record<TraceSubject, ReadTrace>>): Partial<Record<TraceSubject, TraceInput>> {
+  const out: Partial<Record<TraceSubject, TraceInput>> = {};
+  for (const [subject, t] of Object.entries(traces) as [TraceSubject, ReadTrace][]) {
+    out[subject] = { ok: t.ok, at: t.at, trigger: t.trigger, steps: t.steps.map(stepInput) };
+  }
+  return out;
 }
 
 // ── Building (pure) ───────────────────────────────────────────────
@@ -141,7 +193,8 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
       ? numberField(storage[keys.snapshot], 'capturedAt')
       : dateField(native[id], 'capturedAt');
     const backoffUntil = keys?.backoff ? numberField(storage[keys.backoff], 'until') : null;
-    const trace = state.traces?.[id];
+    const lastRead = readSummary(state.traces?.[id], now);
+    const failedRead = lastRead?.ok ? readSummary(state.failedTraces?.[id], now) : undefined;
     return {
       id,
       name: PROVIDER_META[id].displayName,
@@ -156,9 +209,11 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
         : state.missingSiteAccess.has(id)
           ? 'missing'
           : 'granted',
-      ...(trace ? { trace: trace.map(scrubStep) } : {}),
+      ...(lastRead ? { lastRead } : {}),
+      ...(failedRead ? { lastFailedRead: failedRead } : {}),
     };
   });
+  const macSyncRead = readSummary(state.traces?.['mac-sync'], now);
 
   return {
     createdAt: new Date(Math.floor(now / 60_000) * 60_000).toISOString(),
@@ -167,7 +222,18 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
     buildTarget: state.safariBuild ? 'safari' : 'chromium',
     consentGiven: isConsentGranted(storage[CONSENT_KEY]),
     macSync: macSyncState(storage['bridgeState'], now),
+    ...(macSyncRead ? { macSyncRead } : {}),
     providers,
+  };
+}
+
+function readSummary(input: TraceInput | undefined, now: number): ReadSummary | undefined {
+  if (!input) return undefined;
+  return {
+    ok: input.ok === true,
+    age: ageText(Math.max(0, now - input.at)),
+    trigger: scrubTraceText(input.trigger),
+    steps: input.steps.map(scrubStep),
   };
 }
 
@@ -263,7 +329,14 @@ function scrubStep(step: ReadTraceStep): ReadTraceStep {
     step: scrubTraceText(step.step),
     result: scrubTraceText(step.result),
     ...(typeof step.ok === 'boolean' ? { ok: step.ok } : {}),
+    ...(typeof step.detail === 'string' ? { detail: scrubTraceText(step.detail) } : {}),
   };
+}
+
+/** The first failing step of a failed read, or null (a read that worked marks nothing). */
+export function firstFailedStep(read: ReadSummary): ReadTraceStep | null {
+  if (read.ok) return null;
+  return read.steps.find(stepFailed) ?? null;
 }
 
 function stepFailed(step: ReadTraceStep): boolean {
@@ -308,13 +381,14 @@ function providerLine(p: ProviderDiagnostics): string {
   return `- ${p.name}: ${parts.join(', ')}`;
 }
 
-function traceLines(trace: readonly ReadTraceStep[]): string[] {
-  const firstFailure = trace.findIndex(stepFailed);
+function readLines(heading: string, read: ReadSummary): string[] {
+  const failed = firstFailedStep(read);
   return [
-    '  Read steps:',
-    ...trace.map(
-      (s, i) => `    ${i + 1}. ${s.step}: ${s.result}${i === firstFailure ? '  ← first failure' : ''}`,
-    ),
+    `  ${heading} (${read.age}, ${read.trigger}): ${read.ok ? 'worked' : 'failed'}`,
+    ...read.steps.map((s, i) => {
+      const detail = s.detail ? ` (${s.detail})` : '';
+      return `    ${i + 1}. ${s.step}: ${s.result}${detail}${s === failed ? '  ← first failure' : ''}`;
+    }),
   ];
 }
 
@@ -330,12 +404,14 @@ export function formatDiagnosticsReport(report: DiagnosticsReport): string {
     `Build: ${BUILD_NAMES[report.buildTarget]}`,
     `Consent: ${report.consentGiven ? 'given' : 'not given'}`,
     `Mac app sync: ${macSyncText(report.macSync)}`,
+    ...(report.macSyncRead ? readLines('Last sync', report.macSyncRead) : []),
     '',
     'Providers:',
   ];
   for (const p of report.providers) {
     lines.push(providerLine(p));
-    if (p.trace && p.trace.length > 0) lines.push(...traceLines(p.trace));
+    if (p.lastRead) lines.push(...readLines('Last read', p.lastRead));
+    if (p.lastFailedRead) lines.push(...readLines('Last failed read', p.lastFailedRead));
   }
   return lines.join('\n');
 }

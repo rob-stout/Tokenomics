@@ -12,8 +12,11 @@ import {
   NEW_ISSUE_URL,
   reportFromState,
   scrubTraceText,
+  traceInputs,
   type DiagnosticsState,
 } from './diagnostics-report';
+import { READ_TRACES_KEY } from './read-trace';
+import type { ReadTrace } from './read-trace-core';
 
 const NOW = Date.UTC(2026, 11, 21, 14, 3, 27);
 const MIN = 60_000;
@@ -149,22 +152,102 @@ test('format: readable header and one line per provider', () => {
   assert.match(text, /\n- Codex CLI: shown, read by the Mac app, no reading\n/);
 });
 
-test('format: a trace is listed and its first failing step is marked', () => {
+test('format: a failed read is listed and its first failing step is marked', () => {
   const text = formatDiagnosticsReport(
     reportFromState(
       state({
         traces: {
-          leonardo: [
-            { step: 'find tab', result: 'ok' },
-            { step: 'fetch usage', result: 'HTTP 401' },
-            { step: 'parse', result: 'skipped', ok: false },
-          ],
+          leonardo: {
+            ok: false,
+            at: NOW - 2 * MIN,
+            trigger: 'alarm',
+            steps: [
+              { step: 'tab', result: 'ok', ok: true, detail: '1' },
+              { step: 'balance', result: 'http-401', ok: false, detail: '88 ms' },
+              { step: 'parse', result: 'skipped', ok: true },
+            ],
+          },
         },
       }),
     ),
   );
-  assert.match(text, /- Leonardo: .*\n  Read steps:\n    1\. find tab: ok\n    2\. fetch usage: HTTP 401  ← first failure\n    3\. parse: skipped\n/);
+  assert.match(
+    text,
+    /- Leonardo: .*\n  Last read \(2 min ago, alarm\): failed\n    1\. tab: ok \(1\)\n    2\. balance: http-401 \(88 ms\)  ← first failure\n    3\. parse: skipped\n/,
+  );
   assert.equal(text.match(/first failure/g)?.length, 1);
+});
+
+test('format: a read that worked marks nothing, and the failure kept from before it is shown', () => {
+  const report = reportFromState(
+    state({
+      traces: {
+        perplexity: { ok: true, at: NOW - MIN, trigger: 'alarm', steps: [{ step: 'quota', result: 'http-403', ok: false }, { step: 'store', result: 'ok', ok: true }] },
+      },
+      failedTraces: {
+        perplexity: { ok: false, at: NOW - 3 * 60 * MIN, trigger: 'refresh', steps: [{ step: 'rate-limits', result: 'timeout', ok: false }] },
+        claude: { ok: false, at: NOW - MIN, trigger: 'alarm', steps: [{ step: 'usage', result: 'http-500', ok: false }] },
+      },
+    }),
+  );
+  const text = formatDiagnosticsReport(report);
+  assert.match(text, /- Perplexity: .*\n  Last read \(1 min ago, alarm\): worked\n    1\. quota: http-403\n    2\. store: ok\n  Last failed read \(3 h ago, refresh\): failed\n    1\. rate-limits: timeout  ← first failure$/);
+  assert.equal(text.match(/first failure/g)?.length, 1);
+  // A kept failure is only shown next to a read that worked.
+  assert.equal(report.providers.find((p) => p.id === 'claude')?.lastFailedRead, undefined);
+});
+
+test('format: the mac-sync trace sits under the Mac app sync line', () => {
+  const text = formatDiagnosticsReport(
+    reportFromState(
+      state({
+        traces: {
+          'mac-sync': {
+            ok: false,
+            at: NOW,
+            trigger: 'alarm',
+            steps: [
+              { step: 'consent', result: 'ok', ok: true },
+              { step: 'host', result: 'sync-failed', ok: false, detail: 'no-host, 14 ms' },
+            ],
+          },
+        },
+      }),
+    ),
+  );
+  assert.match(text, /\nMac app sync: never connected\n  Last sync \(just now, alarm\): failed\n    1\. consent: ok\n    2\. host: sync-failed \(no-host, 14 ms\)  ← first failure\n\nProviders:/);
+});
+
+test('build: traces stored by the background reach the report (and a cleared store leaves none)', async () => {
+  resetMockBrowser();
+  (globalThis as any).browser.runtime.getManifest = () => ({ version: '1.1.6' });
+  const at = Math.floor(Date.now() / MIN) * MIN;
+  const claude: ReadTrace = {
+    provider: 'claude',
+    trigger: 'alarm',
+    at,
+    ms: 412,
+    ok: false,
+    steps: [
+      { step: 'consent', result: 'ok' },
+      { step: 'tab', result: 'ok', detail: 2 },
+      { step: 'usage', result: 'http-403', ms: 88 },
+      { step: 'parse', result: 'skipped' },
+    ],
+  };
+  mockLocal.data[READ_TRACES_KEY] = { last: { claude }, failed: {} };
+  const report = await buildDiagnosticsReport();
+  const read = report.providers.find((p) => p.id === 'claude')?.lastRead;
+  assert.deepEqual(read?.steps, [
+    { step: 'consent', result: 'ok', ok: true },
+    { step: 'tab', result: 'ok', ok: true, detail: '2' },
+    { step: 'usage', result: 'http-403', ok: false, detail: '88 ms' },
+    { step: 'parse', result: 'skipped', ok: true },
+  ]);
+  assert.equal(read?.ok, false);
+  delete mockLocal.data[READ_TRACES_KEY];
+  assert.equal((await buildDiagnosticsReport()).providers.find((p) => p.id === 'claude')?.lastRead, undefined);
+  assert.deepEqual(traceInputs({}), {});
 });
 
 // ── Nothing personal gets out ────────────────────────────────────
@@ -203,13 +286,18 @@ test('report: no usage values, plans, emails, ids, tokens, cookies, URLs or keys
         nativeSnapshots: { codex: { capturedAt: new Date(NOW).toISOString(), planLabel: 'FakePlanPro', accountEmail: FAKE_EMAIL } },
       },
       traces: {
-        claude: [
-          { step: `GET ${FAKE_URL}`, result: `HTTP 401 for ${FAKE_EMAIL}` },
-          { step: 'read cookie', result: FAKE_COOKIE },
-          { step: 'auth', result: `Bearer ${FAKE_TOKEN}` },
-          { step: 'key', result: FAKE_KEY },
-          { step: 'parse', result: 'session at 73.4% weekly 41%' },
-        ],
+        claude: {
+          ok: false,
+          at: NOW - MIN,
+          trigger: `alarm ${FAKE_EMAIL}`,
+          steps: [
+            { step: `GET ${FAKE_URL}`, result: `HTTP 401 for ${FAKE_EMAIL}` },
+            { step: 'read cookie', result: FAKE_COOKIE },
+            { step: 'auth', result: `Bearer ${FAKE_TOKEN}` },
+            { step: 'key', result: FAKE_KEY, detail: FAKE_ORG },
+            { step: 'parse', result: 'session at 73.4% weekly 41%' },
+          ],
+        },
       },
     }),
   );

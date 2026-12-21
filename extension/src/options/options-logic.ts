@@ -78,6 +78,9 @@ export function providerStatusLine(p: ProviderDiagnostics): string {
   }
   if (p.signedOut) parts.push('Signed out');
   if (p.backoffActive) parts.push('Waiting after a rate limit');
+  // The last try failed: name the step, so the line says where (one short clause).
+  const failed = p.lastRead && !p.lastRead.ok ? p.lastRead.steps.find((s) => s.ok === false) : undefined;
+  if (failed) parts.push(`Last try failed at ${failed.step} (${failed.result})`);
   return parts.join(' · ');
 }
 

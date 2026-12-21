@@ -114,6 +114,21 @@ test('providerStatusLine: sign-out and rate-limit waits are added', () => {
   );
 });
 
+test('providerStatusLine: a failed last try names its first failing step; a read that worked adds nothing', () => {
+  const read = (ok: boolean) => ({
+    ok,
+    age: '3 min ago',
+    trigger: 'alarm',
+    steps: [
+      { step: 'consent', result: 'ok', ok: true },
+      { step: 'quota', result: 'http-403', ok: false, detail: '88 ms' },
+      { step: 'usage', result: 'http-500', ok: false },
+    ],
+  });
+  assert.equal(providerStatusLine(diag({ lastRead: read(false) })), 'Last read 3 min ago · Last try failed at quota (http-403)');
+  assert.equal(providerStatusLine(diag({ lastRead: read(true) })), 'Last read 3 min ago');
+});
+
 test('navKeyFor: each route names the row that opened it', () => {
   assert.equal(navKeyFor({ kind: 'home' }), null);
   assert.equal(navKeyFor({ kind: 'provider', id: 'chatgpt' }), 'provider:chatgpt');
