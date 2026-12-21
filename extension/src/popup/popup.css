@@ -1,21 +1,22 @@
 @import './tokens.css';
 
-/* Text size (Settings › Preferences). Type and the provider icons beside it
-   scale; padding and bar geometry don't, as on the Mac. Default is 1 and
-   400px, exactly the popup as it was before the setting existed. */
+/* Text size (Settings › Preferences), the Mac's ladder. Type and the provider
+   icons beside it scale; padding and bar geometry don't, as on the Mac.
+   Compact (no attribute) is 1 and 400px, exactly the popup as it was before
+   the setting existed; Medium and Large widen like the Mac popover (+40, +90). */
 :root {
   --text-scale: 1;
   --popup-width: 400px;
 }
 
-:root[data-text-size='compact'] {
-  --text-scale: 0.9;
-  --popup-width: 368px;
+:root[data-text-size='medium'] {
+  --text-scale: 1.15;
+  --popup-width: 440px;
 }
 
 :root[data-text-size='large'] {
-  --text-scale: 1.2;
-  --popup-width: 460px;
+  --text-scale: 1.3;
+  --popup-width: 490px;
 }
 
 *,
@@ -223,7 +224,9 @@ html.display-mode-shrinking .popup {
 .tab--selected {
   /* Fixed so the strip doesn't shift between tabs: fits the longest name
      ("ElevenLabs") with 16px either side, matching the Mac. */
-  flex: 0 0 calc(106px * var(--text-scale));
+  /* Only the icon and name grow with the text size; the 32px of padding and
+     5px gap stay put (37 + 69 = the original 106px at Compact). */
+  flex: 0 0 calc(37px + 69px * var(--text-scale));
   gap: 5px;
   padding: 6px 16px;
   color: var(--widget-name);

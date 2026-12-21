@@ -29,6 +29,6 @@ test('delete my data: read traces and text size are gone, and a pending trace is
 
   assert.equal(mockLocal.data[READ_TRACES_KEY], undefined);
   assert.equal(mockLocal.data[TEXT_SIZE_KEY], undefined);
-  assert.equal(await getTextSize(), 'default');
+  assert.equal(await getTextSize(), 'compact');
   assert.deepEqual(await getLastTraces(), {});
 });

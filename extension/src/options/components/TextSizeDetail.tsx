@@ -1,4 +1,4 @@
-import { TEXT_SIZE_LABELS, TEXT_SIZES, type TextSize } from '../../text-size';
+import { TEXT_SCALE, TEXT_SIZE_LABELS, TEXT_SIZES, type TextSize } from '../../text-size';
 import { DetailView, SettingsSection } from './rows';
 
 interface Props {
@@ -8,10 +8,13 @@ interface Props {
 }
 
 const HELPERS: Record<TextSize, string> = {
-  compact: 'Smaller text in a narrower popup.',
-  default: 'The standard size.',
-  large: 'Bigger text in a wider popup.',
+  compact: 'The standard size.',
+  medium: 'Bigger text in a wider popup.',
+  large: 'The biggest text, in the widest popup.',
 };
+
+/** The popup's bar label size (popup.css .usage-bar__label), for the sample line. */
+const SAMPLE_BASE_PX = 11;
 
 /** Like the Mac's Text Size screen: choosing a size applies it straight away. */
 export function TextSizeDetail({ value, onChange, onBack }: Props) {
@@ -41,6 +44,13 @@ export function TextSizeDetail({ value, onChange, onBack }: Props) {
             </label>
           ))}
         </div>
+      </SettingsSection>
+
+      <SettingsSection id="section-text-size-sample" label="Sample">
+        {/* Decorative: the radio above already says which size is chosen. */}
+        <p class="text-size-sample" aria-hidden="true" style={{ fontSize: `${SAMPLE_BASE_PX * TEXT_SCALE[value]}px` }}>
+          Session · Resets in 2h 59m
+        </p>
       </SettingsSection>
     </DetailView>
   );

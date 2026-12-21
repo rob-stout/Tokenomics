@@ -936,3 +936,15 @@ body {
     padding: var(--s-5) var(--s-3);
   }
 }
+
+/* ── Text size sample ────────────────────────────────────── */
+
+.text-size-sample {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  color: var(--widget-label);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
