@@ -22,7 +22,7 @@ interface Props {
 
 export function ProviderDetail({ id, onBack }: Props) {
   const meta = PROVIDER_META[id];
-  const [visibility, toggle] = useProviderVisibility();
+  const { visibility, loaded, toggle } = useProviderVisibility();
   const status = useProviderStatus(id);
   const shown = isShown(visibility, id);
 
@@ -37,8 +37,9 @@ export function ProviderDetail({ id, onBack }: Props) {
       <SettingsSection id="section-visibility" label="Visibility">
         <ToggleRow
           label={`Show ${meta.displayName}`}
-          helper="Turn off to hide it from the popup and the menu bar."
+          helper="Turn off to hide it from the popup (and the Mac app, when connected)."
           checked={shown}
+          disabled={!loaded}
           switchLabel={`Show ${meta.displayName}`}
           onChange={(next) => toggle(id, next)}
         />

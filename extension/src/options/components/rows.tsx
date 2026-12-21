@@ -2,10 +2,12 @@
  * The settings page's building blocks, after the Mac settings: a small
  * uppercase section label over a card of rows, each row an icon, a label with
  * a short description, and a trailing value, chevron, link arrow or switch.
+ * Every row keeps a 12px trailing slot (chevron, link arrow, or empty beside
+ * a switch), so switches and values line up down the page.
  */
 
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef } from 'preact/hooks';
+import { useId, useLayoutEffect, useRef } from 'preact/hooks';
 import { IconChevronLeft, IconChevronRight, IconExternal } from './icons';
 
 // ── Section ──────────────────────────────────────────────────────
@@ -17,17 +19,19 @@ interface SectionProps {
   description?: ComponentChildren;
   /** Sits under the card. */
   footer?: ComponentChildren;
+  /** Content laid out on the page itself rather than in a card of rows. */
+  plain?: boolean;
   children: ComponentChildren;
 }
 
-export function SettingsSection({ id, label, description, footer, children }: SectionProps) {
+export function SettingsSection({ id, label, description, footer, plain = false, children }: SectionProps) {
   return (
     <section class="settings-section" aria-labelledby={id}>
       <h2 class="settings-section__label" id={id}>
         {label}
       </h2>
       {description ? <p class="settings-section__description">{description}</p> : null}
-      <div class="settings-card">{children}</div>
+      {plain ? children : <div class="settings-card">{children}</div>}
       {footer ? <div class="settings-section__footer">{footer}</div> : null}
     </section>
   );
@@ -41,13 +45,17 @@ interface RowTextProps {
   helper?: ComponentChildren;
 }
 
-function RowText({ icon, label, helper }: RowTextProps) {
+function RowText({ icon, label, helper, helperId }: RowTextProps & { helperId?: string }) {
   return (
     <>
       {icon ? <span class="settings-row__icon">{icon}</span> : null}
       <span class="settings-row__body">
         <span class="settings-row__label">{label}</span>
-        {helper ? <span class="settings-row__helper">{helper}</span> : null}
+        {helper ? (
+          <span class="settings-row__helper" id={helperId}>
+            {helper}
+          </span>
+        ) : null}
       </span>
     </>
   );
@@ -93,27 +101,47 @@ export function LinkRow({ href, ...text }: LinkRowProps) {
 interface ToggleRowProps extends RowTextProps {
   checked: boolean;
   onChange: (next: boolean) => void;
-  /** The switch's accessible name; defaults to the label. */
+  /** The switch's accessible name. */
   switchLabel: string;
+  disabled?: boolean;
 }
 
-export function ToggleRow({ checked, onChange, switchLabel, ...text }: ToggleRowProps) {
+export function ToggleRow({ checked, onChange, switchLabel, disabled = false, ...text }: ToggleRowProps) {
+  const helperId = useId();
   return (
     // A label, so a click anywhere on the row flips the switch (its first button).
     <label class="settings-row settings-row--toggle">
-      <RowText {...text} />
-      <Switch checked={checked} label={switchLabel} onChange={onChange} />
+      <RowText {...text} helperId={helperId} />
+      <Switch
+        checked={checked}
+        label={switchLabel}
+        describedBy={text.helper ? helperId : undefined}
+        disabled={disabled}
+        onChange={onChange}
+      />
+      <span class="settings-row__trail settings-row__trail--empty" aria-hidden="true" />
     </label>
   );
 }
 
-export function Switch({ checked, label, onChange }: { checked: boolean; label: string; onChange: (next: boolean) => void }) {
+interface SwitchProps {
+  checked: boolean;
+  label: string;
+  describedBy?: string;
+  /** Not ready yet (e.g. settings still loading); shown and announced as unavailable. */
+  disabled?: boolean;
+  onChange: (next: boolean) => void;
+}
+
+export function Switch({ checked, label, describedBy, disabled = false, onChange }: SwitchProps) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
       aria-label={label}
+      aria-describedby={describedBy}
+      disabled={disabled}
       class={`toggle-switch${checked ? ' toggle-switch--on' : ''}`}
       onClick={() => onChange(!checked)}
     >
@@ -128,6 +156,7 @@ export function InfoRow({ value, ...text }: RowTextProps & { value?: ComponentCh
     <div class="settings-row">
       <RowText {...text} />
       {value ? <span class="settings-row__value">{value}</span> : null}
+      <span class="settings-row__trail settings-row__trail--empty" aria-hidden="true" />
     </div>
   );
 }
@@ -147,8 +176,9 @@ interface DetailProps {
 
 /**
  * A drill-in page, like the Mac's nested settings: Back returns to the list
- * (Escape too, handled by the page). Focus lands on the title on open, so a
- * screen reader announces where it is and Tab continues from the top.
+ * (Escape and the browser's Back too, handled by the page). Focus lands on
+ * the title on open, so a screen reader announces where it is and Tab
+ * continues from the top.
  */
 export function DetailView({ title, icon, subtitle, meta, onBack, children }: DetailProps) {
   const heading = useRef<HTMLHeadingElement>(null);
@@ -158,7 +188,7 @@ export function DetailView({ title, icon, subtitle, meta, onBack, children }: De
   return (
     <div class="detail">
       <header class="options-page__header detail__header">
-        <button type="button" class="back-button" onClick={onBack}>
+        <button type="button" class="back-button" aria-label="Back to Settings" onClick={onBack}>
           <IconChevronLeft />
           Settings
         </button>

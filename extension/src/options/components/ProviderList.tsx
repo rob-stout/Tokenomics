@@ -9,16 +9,13 @@ import browser from 'webextension-polyfill';
 import type { ProviderOrderSetting } from '../../bridge-types';
 import { dropIndex, effectiveOrder, groupByBrand, moveInOrder } from '../../provider-order';
 import { PROVIDER_META, type ProviderId } from '../../types';
-import { applyOrderChange } from '../options-logic';
+import { applyOrderChange, pressStep, reorderAnnouncement, type RowPress } from '../options-logic';
 import { PROVIDER_ABOUT } from '../provider-copy';
 import { isShown, useProviderVisibility } from '../use-visibility';
 import { IconChevronRight } from './icons';
 import { SettingsSection, Switch } from './rows';
 
 const IS_MAC = /Mac/i.test(navigator.platform);
-
-/** How far the pointer moves before a press on a row becomes a drag, not a click. */
-const DRAG_THRESHOLD_PX = 4;
 
 async function loadOrder(): Promise<ProviderOrderSetting | undefined> {
   const result = await browser.storage.local.get('providerOrder');
@@ -37,17 +34,21 @@ interface Props {
 }
 
 export function ProviderList({ onOpen }: Props) {
-  const [visibility, toggle] = useProviderVisibility();
+  const { visibility, loaded, toggle } = useProviderVisibility();
   const [orderSetting, setOrderSetting] = useState<ProviderOrderSetting | undefined>(undefined);
   const [dragId, setDragId] = useState<ProviderId | null>(null);
   // Live order while dragging, so the other rows slide out of the way under the pointer.
   const [preview, setPreview] = useState<ProviderId[] | null>(null);
   const [pointerY, setPointerY] = useState(0);
+  // Polite screen-reader line after a keyboard move.
+  const [announcement, setAnnouncement] = useState('');
   const grabOffset = useRef(0);
   // A press that hasn't moved far enough to be a drag yet.
-  const pressed = useRef<{ id: ProviderId; y: number; pointerId: number } | null>(null);
+  const pressed = useRef<(RowPress & { id: ProviderId }) | null>(null);
   // Set when a drag ends, so the click that follows it doesn't open the provider.
   const justDragged = useRef(false);
+  // The handle a keyboard move came from; it keeps focus after the rows re-order.
+  const keyboardMoved = useRef<ProviderId | null>(null);
   const groupRef = useRef<HTMLDivElement>(null);
   const lastTops = useRef(new Map<string, number>());
   const savedOrder = effectiveOrder(orderSetting?.order);
@@ -71,15 +72,32 @@ export function ProviderList({ onOpen }: Props) {
     // Optimistic so the row moves immediately; the stamped setting replaces it.
     setOrderSetting({ order: next, lastChangedAt: orderSetting?.lastChangedAt ?? '' });
     void applyOrderChange(next, orderSetting, saveOrder).then(setOrderSetting);
+    return next;
   };
 
   const rows = () =>
     Array.from(groupRef.current?.querySelectorAll<HTMLElement>('[data-provider]') ?? []);
 
+  // Drops a press or a drag without saving anything (button released where we
+  // couldn't see it, capture lost, window left).
+  const cancelDrag = () => {
+    pressed.current = null;
+    if (!dragId) return;
+    justDragged.current = true;
+    setDragId(null);
+    setPreview(null);
+  };
+
+  useEffect(() => {
+    window.addEventListener('blur', cancelDrag);
+    return () => window.removeEventListener('blur', cancelDrag);
+  });
+
   const pressRow = (e: PointerEvent, id: ProviderId) => {
     // A drag that ended off the row never got its click; don't let it eat this one.
     justDragged.current = false;
-    // The switch keeps its click; everything else on the row can pick the row up.
+    // The switch and the handle's keyboard keep their own behaviour; the rest of
+    // the row can be picked up.
     if (e.button !== 0 || (e.target as HTMLElement).closest('[role="switch"]')) return;
     pressed.current = { id, y: e.clientY, pointerId: e.pointerId };
   };
@@ -87,8 +105,11 @@ export function ProviderList({ onOpen }: Props) {
   const moveDrag = (e: PointerEvent) => {
     const press = pressed.current;
     if (press && !dragId) {
-      if (Math.abs(e.clientY - press.y) < DRAG_THRESHOLD_PX) return;
-      // Far enough: it's a drag. Capture so the row keeps the pointer past its edges.
+      const step = pressStep(press, e);
+      if (step === 'cancel') pressed.current = null;
+      if (step !== 'start') return;
+      // Far enough with the button held: it's a drag. Capture so the row keeps
+      // the pointer past its edges.
       const row = e.currentTarget as HTMLElement;
       row.setPointerCapture(press.pointerId);
       grabOffset.current = press.y - row.getBoundingClientRect().top;
@@ -98,6 +119,11 @@ export function ProviderList({ onOpen }: Props) {
       return;
     }
     if (!dragId || !preview || !groupRef.current) return;
+    if (press && e.pointerId !== press.pointerId) return;
+    if ((e.buttons & 1) === 0) {
+      cancelDrag();
+      return;
+    }
     setPointerY(e.clientY);
     // Same midpoint rule as the popup tabs and the Mac popover: a row only moves once
     // the pointer passes its middle, so it can't flip back and forth under the cursor.
@@ -112,7 +138,9 @@ export function ProviderList({ onOpen }: Props) {
     setPreview(next);
   };
 
-  const endDrag = () => {
+  const endDrag = (e: PointerEvent) => {
+    const press = pressed.current;
+    if (press && e.pointerId !== press.pointerId) return;
     pressed.current = null;
     if (!dragId) return;
     const final = preview;
@@ -131,6 +159,15 @@ export function ProviderList({ onOpen }: Props) {
     const target = e.target as HTMLElement;
     if (target.closest('[role="switch"], .order-handle')) return;
     onOpen(id);
+  };
+
+  const moveByKey = (e: KeyboardEvent, id: ProviderId, index: number) => {
+    const delta = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
+    if (!delta || (delta < 0 && index === 0) || (delta > 0 && index === order.length - 1)) return;
+    e.preventDefault();
+    const next = commitOrder(moveInOrder(order, id, delta), id);
+    keyboardMoved.current = id;
+    setAnnouncement(reorderAnnouncement(PROVIDER_META[id].displayName, next, id));
   };
 
   // The dragged row follows the pointer; the rest slide (FLIP) into their new slots.
@@ -156,18 +193,26 @@ export function ProviderList({ onOpen }: Props) {
         row.style.transition = '';
       }
     }
+    // Moving a row's DOM node can drop focus; put it back on the handle that moved.
+    // Once, on the render that moved it (the move's own blur fires before this).
+    const moved = keyboardMoved.current;
+    if (moved) {
+      keyboardMoved.current = null;
+      const handle = group.querySelector<HTMLElement>(`[data-handle="${moved}"]`);
+      if (handle && document.activeElement !== handle) handle.focus();
+    }
   });
 
   return (
     <SettingsSection
       id="section-providers"
       label="Providers"
-      description={
-        <>
-          Turn a provider off to hide it from the menu bar and popup. Drag to set the tab order. In the toolbar
-          popup, {IS_MAC ? '⌘' : 'Ctrl'}-drag a tab ({IS_MAC ? 'Ctrl' : '⌘'}-drag on {IS_MAC ? 'Windows' : 'Mac'}).
-          Both sync automatically when the Mac app is connected; providers only one side has are skipped.
-        </>
+      description="Drag to reorder. Turn off to hide."
+      footer={
+        <p class="settings-section__note">
+          In the toolbar popup, {IS_MAC ? '⌘' : 'Ctrl'}-drag a tab to reorder it. Order and visibility sync with the
+          Mac app when it’s connected.
+        </p>
       }
     >
       <div class="provider-list" ref={groupRef}>
@@ -183,19 +228,16 @@ export function ProviderList({ onOpen }: Props) {
               onPointerDown={(e) => pressRow(e, id)}
               onPointerMove={moveDrag}
               onPointerUp={endDrag}
-              onPointerCancel={endDrag}
+              onPointerCancel={cancelDrag}
+              onLostPointerCapture={cancelDrag}
               onClick={(e) => clickRow(e, id)}
             >
               <button
                 type="button"
                 class="order-handle"
+                data-handle={id}
                 aria-label={`Reorder ${meta.displayName}. Use the up and down arrow keys.`}
-                onKeyDown={(e) => {
-                  const delta = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0;
-                  if (!delta || (delta < 0 && index === 0) || (delta > 0 && index === order.length - 1)) return;
-                  e.preventDefault();
-                  commitOrder(moveInOrder(order, id, delta), id);
-                }}
+                onKeyDown={(e) => moveByKey(e, id, index)}
               >
                 ⠿
               </button>
@@ -216,6 +258,7 @@ export function ProviderList({ onOpen }: Props) {
               <Switch
                 checked={shown}
                 label={`${shown ? 'Hide' : 'Show'} ${meta.displayName}`}
+                disabled={!loaded}
                 onChange={(next) => toggle(id, next)}
               />
               <span class="settings-row__trail" aria-hidden="true">
@@ -225,6 +268,9 @@ export function ProviderList({ onOpen }: Props) {
           );
         })}
       </div>
+      <p class="visually-hidden" aria-live="polite">
+        {announcement}
+      </p>
     </SettingsSection>
   );
 }

@@ -9,7 +9,7 @@ import { useEffect, useState } from 'preact/hooks';
 import browser from 'webextension-polyfill';
 import type { ProviderVisibilitySetting } from '../bridge-types';
 import type { ProviderId } from '../types';
-import { applyVisibilityToggle } from './options-logic';
+import { applyVisibilityToggleFresh } from './options-logic';
 
 type VisibilityMap = Record<string, ProviderVisibilitySetting>;
 
@@ -31,11 +31,25 @@ export function isShown(visibility: VisibilityMap, id: ProviderId): boolean {
   return visibility[id]?.enabled ?? true;
 }
 
-export function useProviderVisibility(): [VisibilityMap, (id: ProviderId, enabled: boolean) => void] {
+/**
+ * `loaded` is false until storage has answered; toggles are ignored until
+ * then (the switches show as unavailable), and each save starts from what
+ * storage holds at that moment, so neither an early click nor a stale page
+ * can write the other providers' settings away.
+ */
+export function useProviderVisibility(): {
+  visibility: VisibilityMap;
+  loaded: boolean;
+  toggle: (id: ProviderId, enabled: boolean) => void;
+} {
   const [visibility, setVisibility] = useState<VisibilityMap>({});
+  const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    void loadVisibility().then(setVisibility);
+    void loadVisibility().then((map) => {
+      setVisibility(map);
+      setLoaded(true);
+    });
     // Live storage updates (Mac app may sync visibility while the page is open).
     const handler = (changes: Record<string, browser.Storage.StorageChange>, area: string) => {
       if (area !== 'local' || !('providerVisibility' in changes)) return;
@@ -47,10 +61,11 @@ export function useProviderVisibility(): [VisibilityMap, (id: ProviderId, enable
   }, []);
 
   const toggle = (id: ProviderId, enabled: boolean) => {
+    if (!loaded) return;
     // Optimistic update first, then async persist + bridge send.
     setVisibility((prev) => ({ ...prev, [id]: { enabled, lastChangedAt: new Date().toISOString() } }));
-    void applyVisibilityToggle(id, enabled, visibility, saveVisibility).then(setVisibility);
+    void applyVisibilityToggleFresh(id, enabled, loadVisibility, saveVisibility).then(setVisibility);
   };
 
-  return [visibility, toggle];
+  return { visibility, loaded, toggle };
 }
