@@ -30,7 +30,7 @@ import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSna
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import { collectDiagnostics } from './diagnostics/checks';
 import { describeOrphanProbe, orphanProbeInPage } from './diagnostics/orphan-probe';
-import { isPlausibleGeminiSnapshot } from './gemini';
+import { describeWindowShape, isPlausibleGeminiSnapshot } from './gemini';
 import { withTimeout } from './timeout';
 import { describeError } from './diagnostics/report';
 import { maybeRunAutoSelfTest, scheduleAutoSelfTest, SELF_TEST_ALARM } from './diagnostics/auto-run';
@@ -489,6 +489,7 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'GEMINI_USAGE') {
+      if (__DIAGNOSTICS__) logGeminiShape(msg.shape);
       // From a live content script: the site needs no one-shot cadence any more.
       if (await storeGeminiReading(msg.snapshot, sender.tab, received)) await clearOneShotSite('https://gemini.google.com/*').catch(() => undefined);
       return { kind: 'ACK' };
@@ -755,7 +756,22 @@ registerOneShotStores({
     storeGeminiReading(snapshot, tab, (o) => bootLine(`one-shot GEMINI_USAGE from tab ${tab.id}; ${o}`), true),
   suno: (billing, tab) => storeSunoReading(billing, tab, (o) => bootLine(`one-shot SUNO_BILLING from tab ${tab.id}; ${o}`), true),
   probe: __DIAGNOSTICS__ ? probeSilentTab : undefined,
+  onGeminiWindows: __DIAGNOSTICS__ ? (entries) => bootLine(`gemini windows: ${describeWindowShape(entries)}`) : undefined,
 });
+
+/** Self-test builds: the windows' shape a content script sent along (numbers and booleans only). */
+function logGeminiShape(shape: unknown): void {
+  if (!Array.isArray(shape)) return;
+  const entries = shape.slice(0, 8).map((e) => {
+    const w = (e ?? {}) as { periodType?: unknown; hasReset?: unknown; length?: unknown };
+    return {
+      periodType: typeof w.periodType === 'number' ? w.periodType : -1,
+      hasReset: w.hasReset === true,
+      length: typeof w.length === 'number' ? w.length : -1,
+    };
+  });
+  bootLine(`gemini windows: ${describeWindowShape(entries)}`);
+}
 
 /** Self-test builds: what a script run now sees in a silent tab (diagnostics/orphan-probe.ts). */
 async function probeSilentTab(tabId: number): Promise<void> {

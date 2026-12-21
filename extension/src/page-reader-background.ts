@@ -137,6 +137,8 @@ export interface OneShotStores {
   suno: OneShotDeps['storeSuno'];
   /** Diagnostics builds: the orphan probe for a silent tab. */
   probe?: OneShotDeps['probe'];
+  /** Diagnostics builds: the Gemini windows' shape from a one-shot read. */
+  onGeminiWindows?: OneShotDeps['onGeminiWindows'];
 }
 
 let stores: OneShotStores | null = null;
@@ -183,6 +185,7 @@ export function pageReaderOneShot(): PageReaderOneShot | undefined {
       },
     },
     probe: target.probe,
+    onGeminiWindows: target.onGeminiWindows,
   });
   return oneShot;
 }

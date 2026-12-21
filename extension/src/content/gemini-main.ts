@@ -4,6 +4,12 @@ import { readNowId } from './main-world-read';
 import { claimPageCopy, COPY_LABEL } from './page-copy';
 import { fetchGeminiUsageInPage, MAX_GEMINI_RESPONSE_CHARS } from './gemini-usage-fetch';
 import type { PageReadResult } from '../page-readers';
+// The parsing is gemini.ts's own (bundled into this script by esbuild), so
+// the page, the one-shot read and the tests all map windows the same way.
+import { extractRpc, mapToSnapshot, parseWindows } from '../gemini';
+
+// Build define (build.mjs): true only in self-test builds.
+declare const __DIAGNOSTICS__: boolean;
 /**
  * MAIN-world content script for Gemini consumer usage.
  *
@@ -24,8 +30,8 @@ import type { PageReadResult } from '../page-readers';
  *   2. Once tokens appear, replay the jSf9Qc batchexecute RPC from the page's
  *      own session credentials (XSRF + f.sid + bl). These tokens expire with the
  *      session and are not available in the service worker.
- *   3. Parse the response via extractRpc + mapToSnapshot (duplicated from
- *      gemini.ts — this script is a standalone IIFE; it cannot import modules).
+ *   3. Parse the response with gemini.ts extractRpc + mapToSnapshot (bundled
+ *      in; the same code the background uses for a one-shot read).
  *   4. Post { tag, kind: 'GEMINI_USAGE', snapshot } via window.postMessage('*').
  *   5. Re-poll every 5 min while the tab is alive; clear on pagehide.
  *   6. On READ_NOW from the relay (the popup's Refresh), read once more
@@ -71,122 +77,6 @@ if (onGemini) {
   /** False once a newer copy runs the page (asks the other copies first). */
   const stillCurrent = (): boolean => !retired && copy.isCurrent();
 
-  // ── batchexecute helpers ────────────────────────────────────────────────────
-  // Duplicated from src/gemini.ts — DO NOT import from there; this is a
-  // MAIN-world IIFE with no module system available at runtime.
-
-  /**
-   * Strip the batchexecute envelope; return the decoded inner payload for
-   * rpcid. `undefined` when the response has no entry for rpcid at all, null
-   * when it has one whose payload doesn't decode.
-   */
-  function extractRpc(text: string, rpcid: string): unknown | null | undefined {
-    for (const line of text.split('\n')) {
-      if (!line.startsWith('[["wrb.fr"')) continue;
-      let outer: unknown;
-      try {
-        outer = JSON.parse(line);
-      } catch {
-        continue;
-      }
-      if (!Array.isArray(outer)) continue;
-      for (const entry of outer as unknown[]) {
-        if (
-          Array.isArray(entry) &&
-          (entry as unknown[])[0] === 'wrb.fr' &&
-          (entry as unknown[])[1] === rpcid &&
-          typeof (entry as unknown[])[2] === 'string'
-        ) {
-          try {
-            return JSON.parse((entry as unknown[])[2] as string);
-          } catch {
-            return null;
-          }
-        }
-      }
-    }
-    return undefined;
-  }
-
-  /** Safely coerce an unknown value to a finite number; returns 0 otherwise. */
-  function num(v: unknown): number {
-    return typeof v === 'number' && Number.isFinite(v) ? v : 0;
-  }
-
-  /**
-   * Utilization 0-1. Newer payloads carry the window's cap at index 6, which
-   * makes (cap - remaining) / cap exact; older ones only have the index1
-   * fraction, so fall back to that.
-   */
-  function utilizationFraction(win: unknown): number {
-    const w = win as unknown[] | null;
-    const remaining = w?.[0];
-    const cap = w?.[6];
-    if (
-      typeof cap === 'number' && Number.isFinite(cap) && cap > 0 &&
-      typeof remaining === 'number' && Number.isFinite(remaining)
-    ) {
-      return (cap - remaining) / cap;
-    }
-    return num(w?.[1]);
-  }
-
-  const FIVE_HOUR_SEC = 5 * 3600;
-  const WEEK_SEC = 7 * 86400;
-  const PERIOD_LABEL: Record<number, string> = { 1: '5-Hour Window', 2: 'Weekly' };
-
-  /**
-   * Map the decoded jSf9Qc payload to a ProviderUsageSnapshot shape.
-   *
-   * index0 = remaining compute units (unused here — counts down with use).
-   * index1 = utilization fraction 0–1 (used / cap) → utilization% = index1 * 100.
-   * Confirmed via a before/after capture 2026-06-02: a task that burned 227 units
-   * took index0 600→373 and index1 0→0.38 = 227/600.
-   */
-  function mapToSnapshot(inner: unknown, now: number): unknown {
-    const windows: unknown[] =
-      Array.isArray((inner as unknown[] | null)?.[1])
-        ? (inner as unknown[])[1] as unknown[]
-        : [];
-
-    let shortWindow: unknown | null = null;
-    let longWindow: unknown | null = null;
-
-    for (const win of windows) {
-      const utilFraction = utilizationFraction(win);
-      const periodType = num((win as unknown[])?.[2]);
-      const resetSec = num(((win as unknown[])?.[3] as unknown[][])?.[0]?.[0]);
-
-      const entry = {
-        label: PERIOD_LABEL[periodType] ?? `Window ${periodType}`,
-        utilization: Math.min(100, Math.max(0, Math.round(utilFraction * 100))),
-        resetsAt: resetSec > 0 ? new Date(resetSec * 1000).toISOString() : '',
-        windowDurationSec: periodType === 2 ? WEEK_SEC : FIVE_HOUR_SEC,
-      };
-
-      if (periodType === 2) {
-        longWindow = entry;
-      } else {
-        shortWindow = entry;
-      }
-    }
-
-    return {
-      provider: 'geminiConsumer',
-      shortWindow: shortWindow ?? {
-        label: '5-Hour Window',
-        utilization: 0,
-        resetsAt: '',
-        windowDurationSec: FIVE_HOUR_SEC,
-      },
-      longWindow,
-      extras: {},
-      planLabel: 'Gemini',
-      capturedAt: now,
-      estimated: false,
-    };
-  }
-
   // ── RPC replay ──────────────────────────────────────────────────────────────
 
   // Overlapping callers (the timer, a READ_NOW from each live relay) share
@@ -222,7 +112,12 @@ if (onGemini) {
       if (inner === null) return 'parse-empty';
 
       const snapshot = mapToSnapshot(inner, Date.now());
-      window.postMessage({ tag: TAG, kind: 'GEMINI_USAGE', snapshot }, '*');
+      // Self-test builds: the windows' shape (types, reset present, entry
+      // lengths; no usage numbers), to learn new payload shapes live.
+      const shape = __DIAGNOSTICS__
+        ? parseWindows(inner).map((w) => ({ periodType: w.periodType, hasReset: w.resetSec > 0, length: w.length }))
+        : undefined;
+      window.postMessage({ tag: TAG, kind: 'GEMINI_USAGE', snapshot, ...(shape ? { shape } : {}) }, '*');
       return 'ok';
     } catch {
       // Never surface errors to the page — we are a silent observer.

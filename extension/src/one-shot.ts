@@ -25,7 +25,7 @@
  * signed-out tab isn't read every minute.
  */
 
-import { extractRpc, isPlausibleGeminiSnapshot, mapToSnapshot } from './gemini';
+import { extractRpc, isPlausibleGeminiSnapshot, mapToSnapshot, parseWindows, type GeminiWindowEntry } from './gemini';
 import { fetchGeminiUsageInPage } from './content/gemini-usage-fetch';
 import { fetchSunoBillingInPage } from './content/suno-billing-fetch';
 import { allowedReadWord, errorLabel, isPrivateTab, ONE_SHOT_TIMEOUT_MS, type PageReaderOneShot, type PageReaderPattern, type PageReaderTab } from './page-readers';
@@ -65,6 +65,8 @@ export interface OneShotDeps {
   now?: () => number;
   /** Diagnostics builds: runs first in a silent tab, for the log. */
   probe?: (tabId: number) => Promise<void>;
+  /** Diagnostics builds: the windows parsed from a Gemini answer (shape only is logged). */
+  onGeminiWindows?: (entries: GeminiWindowEntry[]) => void;
 }
 
 type ShotResult = Awaited<ReturnType<PageReaderOneShot>>;
@@ -79,14 +81,20 @@ function statusOf(raw: unknown): string {
 }
 
 /** A Gemini answer to a reading, or a status word. Pure; unit-tested with hostile input. */
-export function geminiFromAnswer(raw: unknown, now: number): { snapshot: ProviderUsageSnapshot } | { read: string } {
+export function geminiFromAnswer(
+  raw: unknown,
+  now: number,
+  onWindows?: (entries: GeminiWindowEntry[]) => void,
+): { snapshot: ProviderUsageSnapshot } | { read: string } {
   const status = statusOf(raw);
   if (status !== 'ok') return { read: status };
   const text = (raw as { text?: unknown }).text;
   if (typeof text !== 'string' || text.length > MAX_RESPONSE_CHARS) return { read: 'bad-shape' };
   const inner = extractRpc(text, 'jSf9Qc');
-  if (inner === null || inner === undefined) return { read: text.includes('"jSf9Qc"') ? 'parse-empty' : 'no-rpc-entry' };
+  if (inner === undefined) return { read: 'no-rpc-entry' };
+  if (inner === null) return { read: 'parse-empty' };
   try {
+    onWindows?.(parseWindows(inner));
     const snapshot = mapToSnapshot(inner, now);
     return isPlausibleGeminiSnapshot(snapshot, now) ? { snapshot } : { read: 'bad-shape' };
   } catch {
@@ -164,7 +172,7 @@ export function makeOneShot(deps: OneShotDeps): PageReaderOneShot {
         (err: unknown): ShotResult => ({ read: 'ok', relay: 'failed', detail: errorLabel(err) }),
       );
     if (isGemini) {
-      const got = geminiFromAnswer(answer, now());
+      const got = geminiFromAnswer(answer, now(), deps.onGeminiWindows);
       return 'read' in got ? { read: got.read, relay: 'skipped' } : stored(deps.storeGemini(got.snapshot, tab));
     }
     const got = sunoFromAnswer(answer);

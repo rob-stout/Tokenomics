@@ -130,7 +130,7 @@ test('a real registration failure is still reported', async () => {
 // ── the MAIN scripts themselves: no double run, consent still gates ──────────
 
 async function bundle(entry: string): Promise<string> {
-  const out = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', logLevel: 'silent' });
+  const out = await build({ entryPoints: [entry], bundle: true, write: false, format: 'iife', logLevel: 'silent', define: { __DIAGNOSTICS__: 'false' } });
   return out.outputFiles[0].text;
 }
 

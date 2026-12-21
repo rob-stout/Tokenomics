@@ -14,7 +14,7 @@ export interface GeminiRelayDeps {
   tag: string;
   hasConsent: () => Promise<boolean>;
   /** `runtime.sendMessage` with the GEMINI_USAGE message. */
-  sendUsage: (snapshot: ProviderUsageSnapshot) => Promise<unknown>;
+  sendUsage: (snapshot: ProviderUsageSnapshot, shape?: unknown) => Promise<unknown>;
   mainHopTimeoutMs?: number;
 }
 
@@ -30,20 +30,21 @@ export function createGeminiRelay(deps: GeminiRelayDeps): GeminiRelay {
   let lastRelay: Promise<RelayReport> = Promise.resolve({ relay: 'skipped' });
 
   /** Never rejects. A failure is kept (not thrown) so "read now" can report it. */
-  async function relaySnapshot(snapshot: ProviderUsageSnapshot): Promise<RelayReport> {
+  async function relaySnapshot(snapshot: ProviderUsageSnapshot, shape?: unknown): Promise<RelayReport> {
     // Nothing leaves the page until the user agrees on the consent screen.
     if (!(await deps.hasConsent().catch(() => false))) return { relay: 'skipped' };
     // A failure (e.g. the background asleep) waits for the next 5-min timer
     // tick in gemini-main.ts.
-    return relayToBackground(() => deps.sendUsage(snapshot));
+    return relayToBackground(() => deps.sendUsage(snapshot, shape));
   }
 
   return {
     onWindowMessage(event) {
       if (event.source !== deps.win) return;
-      const data = event.data as { tag?: string; kind?: string; snapshot?: ProviderUsageSnapshot } | null;
+      const data = event.data as { tag?: string; kind?: string; snapshot?: ProviderUsageSnapshot; shape?: unknown } | null;
       if (data?.tag !== deps.tag || data.kind !== 'GEMINI_USAGE' || !data.snapshot) return;
-      lastRelay = relaySnapshot(data.snapshot);
+      // `shape`: self-test builds only (gemini-main.ts); checked again in the background.
+      lastRelay = relaySnapshot(data.snapshot, data.shape);
     },
     async readNow() {
       const asked = await readThroughMainWorld(

@@ -72,8 +72,8 @@ if (mayStartPageReader(window, 'gemini.google.com')) {
       win: window,
       tag: TAG,
       hasConsent: mayReadHere,
-      sendUsage: (snapshot) => {
-        const message: ExtensionMessage = { kind: 'GEMINI_USAGE', snapshot };
+      sendUsage: (snapshot, shape) => {
+        const message: ExtensionMessage = { kind: 'GEMINI_USAGE', snapshot, ...(shape !== undefined ? { shape } : {}) };
         return sendOrReject(message);
       },
     });

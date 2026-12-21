@@ -21,7 +21,8 @@ export type ExtensionMessage =
   | { kind: 'REVOKE_CONSENT' }
   | { kind: 'CHATGPT_MESSAGE'; model: string | null; ts: number }
   | { kind: 'CHATGPT_SET_PLAN'; plan: Exclude<ChatGPTPlan, 'unknown'> | 'auto' }
-  | { kind: 'GEMINI_USAGE'; snapshot: ProviderUsageSnapshot }
+  /** `shape`: self-test builds only, the windows' types/reset/lengths (gemini.ts describeWindowShape). */
+  | { kind: 'GEMINI_USAGE'; snapshot: ProviderUsageSnapshot; shape?: unknown }
   /** Firebase ID token grabbed from IndexedDB on elevenlabs.io by the content script. */
   | { kind: 'ELEVENLABS_TOKEN'; token: string }
   /** A content script saw you send or generate something on this site: refresh it now. */

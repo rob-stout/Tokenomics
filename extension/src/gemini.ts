@@ -13,7 +13,9 @@
  * Since late Nov 2026 each window has 7 elements and index6 = the window's cap
  * (e.g. [12096,0,2,[[secs,nanos]],null,null,12096]); see utilizationFraction().
  *
- * periodType 1 = 5-Hour rolling window, periodType 2 = Weekly window.
+ * periodType 1 = 5-Hour rolling window, periodType 2 = Weekly window. Other
+ * types appear too (type 6, seen live Dec 2026 with no reset time right after
+ * a 5-hour window ran out); see pickWindows for how they are shown.
  *   - index0 = remaining compute units (counts DOWN as you use Gemini)
  *   - index1 = utilization as a 0–1 fraction (i.e. used / cap)
  * So utilization% = index1 * 100. (Confirmed 2026-06-02 via a before/after
@@ -28,23 +30,17 @@ import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 const FIVE_HOUR_SEC = 5 * 3600;
 const WEEK_SEC = 7 * 86400;
 
-// Human-readable labels for the popover / widget surfaces.
-const PERIOD_LABEL: Record<number, string> = {
-  1: '5-Hour Window',
-  2: 'Weekly',
-};
-
 /**
  * Strip the batchexecute envelope and return the decoded inner payload for
- * the given rpcid. Returns null on any parse failure so callers can fail
- * gracefully rather than crash.
+ * the given rpcid: `undefined` when the response has no entry for it, null
+ * when it has one whose payload doesn't decode. Never throws.
  *
  * The envelope looks like:
  *   )]}'
  *   <length>\n
  *   [["wrb.fr","jSf9Qc","<JSON-escaped inner payload>",null,null,null,"generic"],…]
  */
-export function extractRpc(responseText: string, rpcid: string): unknown | null {
+export function extractRpc(responseText: string, rpcid: string): unknown | null | undefined {
   for (const line of responseText.split('\n')) {
     if (!line.startsWith('[["wrb.fr"')) continue;
     let outer: unknown;
@@ -69,7 +65,7 @@ export function extractRpc(responseText: string, rpcid: string): unknown | null 
       }
     }
   }
-  return null;
+  return undefined;
 }
 
 /**
@@ -82,43 +78,7 @@ export function mapToSnapshot(
   inner: unknown,
   now: number = Date.now(),
 ): ProviderUsageSnapshot {
-  // inner = [schemaVer, [ window, … ], boolFlag]
-  const windows: unknown[] =
-    Array.isArray((inner as unknown[] | null)?.[1]) ? (inner as unknown[])[1] as unknown[] : [];
-
-  let shortWindow: WindowUsage | null = null;
-  let longWindow: WindowUsage | null = null;
-
-  for (const w of windows) {
-    // index0 is *remaining* units (not cap) — unused for the bar; index1 is the
-    // utilization fraction (used / cap, 0–1). See the header note.
-    const utilFraction = utilizationFraction(w);
-    const periodType = num((w as unknown[])?.[2]);
-    // Reset is in [[epochSec, nanos]] — we only need epochSec for the ISO timestamp.
-    const resetSec = num(((w as unknown[])?.[3] as unknown[][])?.[0]?.[0]);
-
-    const win: WindowUsage = {
-      label: PERIOD_LABEL[periodType] ?? `Window ${periodType}`,
-      // index1 is already used/cap as a 0–1 fraction — scale to the 0–100 the
-      // Mac model expects. Clamp for display safety.
-      utilization: Math.min(100, Math.max(0, Math.round(utilFraction * 100))),
-      // resetSec === 0 means we couldn't parse it — leave resetsAt empty; callers
-      // will render "–" or skip the countdown rather than showing epoch start.
-      resetsAt: resetSec > 0 ? new Date(resetSec * 1000).toISOString() : '',
-      windowDurationSec: periodType === 2 ? WEEK_SEC : FIVE_HOUR_SEC,
-    };
-
-    // Route by periodType: 1 → shortWindow (5h), 2 → longWindow (weekly).
-    if (periodType === 2) {
-      longWindow = win;
-    } else {
-      // Any non-2 periodType lands in shortWindow. periodType 1 is the only
-      // confirmed value; future schema versions may add others — keep them here
-      // rather than silently dropping them.
-      shortWindow = win;
-    }
-  }
-
+  const { shortWindow, longWindow } = pickWindows(parseWindows(inner), now);
   return {
     provider: 'geminiConsumer',
     // Fallback shortWindow so the snapshot is always renderable even if the
@@ -141,6 +101,99 @@ export function mapToSnapshot(
     // Real numbers from the endpoint — not a local counter like ChatGPT.
     estimated: false,
   };
+}
+
+/** One window entry of the payload, reduced to what the mapping needs. */
+export interface GeminiWindowEntry {
+  periodType: number;
+  /** 0–100, rounded and clamped. */
+  utilization: number;
+  /** Seconds since the epoch, 0 when the entry has none. */
+  resetSec: number;
+  /** How many elements the entry had (7 since late Nov 2026). */
+  length: number;
+}
+
+/** The payload's window entries, in order. Pure. */
+export function parseWindows(inner: unknown): GeminiWindowEntry[] {
+  // inner = [schemaVer, [ window, … ], boolFlag]
+  const windows: unknown[] = Array.isArray((inner as unknown[] | null)?.[1]) ? ((inner as unknown[])[1] as unknown[]) : [];
+  return windows.map((w) => ({
+    periodType: num((w as unknown[])?.[2]),
+    // index0 is *remaining* units; the utilization comes from the cap (index6)
+    // or the index1 fraction. See the header note.
+    utilization: Math.min(100, Math.max(0, Math.round(utilizationFraction(w) * 100))),
+    // Reset is in [[epochSec, nanos]] — only epochSec matters.
+    resetSec: num(((w as unknown[])?.[3] as unknown[][])?.[0]?.[0]),
+    length: Array.isArray(w) ? w.length : 0,
+  }));
+}
+
+const FIVE_HOUR_TYPE = 1;
+const WEEKLY_TYPE = 2;
+
+/**
+ * Which entries fill the two bars, and how they're named. Deterministic:
+ *   - short bar: the 5-hour window (type 1) if there is one; otherwise the
+ *     best other non-weekly entry (one with a reset time first, then the
+ *     higher utilization, then the lower type), named "Current usage", the
+ *     words Google's own usage page uses (seen live: type 6, no reset, 0%
+ *     right after a 5-hour window ran out). Never named "Window N".
+ *   - long bar: the weekly window (type 2); with none, a leftover entry with
+ *     a reset time, named "Weekly" if that reset is five to eight days out,
+ *     else "Usage".
+ *   - an entry whose length isn't known (any type but 1 and 2, or a long-bar
+ *     entry not reset about a week out) gets windowDurationSec 0, which
+ *     draws no elapsed-time dot here or on the Mac (both skip a 0 duration).
+ * A type-6 entry never takes the short bar from a real type-1 window.
+ */
+export function pickWindows(entries: readonly GeminiWindowEntry[], now: number): { shortWindow: WindowUsage | null; longWindow: WindowUsage | null } {
+  const better = (a: GeminiWindowEntry, b: GeminiWindowEntry) =>
+    Number(b.resetSec > 0) - Number(a.resetSec > 0) || b.utilization - a.utilization || a.periodType - b.periodType;
+  const fiveHour = entries.filter((e) => e.periodType === FIVE_HOUR_TYPE).sort(better)[0];
+  const others = entries.filter((e) => e.periodType !== FIVE_HOUR_TYPE && e.periodType !== WEEKLY_TYPE).sort(better);
+  const short = fiveHour ?? others[0];
+  const weekly = entries.filter((e) => e.periodType === WEEKLY_TYPE).sort(better)[0];
+  const leftover = weekly ?? others.find((e) => e !== short && e.resetSec > 0);
+
+  const shortWindow: WindowUsage | null = short
+    ? {
+        label: short.periodType === FIVE_HOUR_TYPE ? '5-Hour Window' : 'Current usage',
+        utilization: short.utilization,
+        resetsAt: isoOrEmpty(short.resetSec),
+        windowDurationSec: short.periodType === FIVE_HOUR_TYPE ? FIVE_HOUR_SEC : 0,
+      }
+    : null;
+  let longWindow: WindowUsage | null = null;
+  if (leftover) {
+    const daysOut = (leftover.resetSec * 1000 - now) / 86_400_000;
+    const weekish = leftover.periodType === WEEKLY_TYPE || (leftover.resetSec > 0 && daysOut >= 5 && daysOut <= 8);
+    longWindow = {
+      label: weekish ? 'Weekly' : 'Usage',
+      utilization: leftover.utilization,
+      resetsAt: isoOrEmpty(leftover.resetSec),
+      windowDurationSec: weekish ? WEEK_SEC : 0,
+    };
+  }
+  return { shortWindow, longWindow };
+}
+
+/** resetSec 0 means none could be read: leave it empty rather than show the epoch. */
+function isoOrEmpty(resetSec: number): string {
+  return resetSec > 0 ? new Date(resetSec * 1000).toISOString() : '';
+}
+
+/**
+ * Self-test builds: the shape of the windows, numbers and booleans only (no
+ * utilization or remaining values), to learn new payload shapes live.
+ * `types [6,2], reset [no,yes], lengths [7,7]`.
+ */
+export function describeWindowShape(entries: readonly { periodType: number; resetSec?: number; hasReset?: boolean; length: number }[]): string {
+  const list = entries.slice(0, 8);
+  const types = list.map((e) => (Number.isInteger(e.periodType) && e.periodType >= 0 && e.periodType < 1000 ? e.periodType : -1));
+  const resets = list.map((e) => ((e.hasReset ?? (e.resetSec ?? 0) > 0) ? 'yes' : 'no'));
+  const lengths = list.map((e) => (Number.isInteger(e.length) && e.length >= 0 && e.length < 100 ? e.length : -1));
+  return `types [${types.join(',')}], reset [${resets.join(',')}], lengths [${lengths.join(',')}]`;
 }
 
 /**
@@ -187,7 +240,8 @@ export function isPlausibleGeminiSnapshot(snapshot: unknown, now: number): snaps
     if (!win || typeof win !== 'object') return false;
     if (typeof win.utilization !== 'number' || !Number.isFinite(win.utilization) || win.utilization < 0 || win.utilization > 100) return false;
     if (typeof win.label !== 'string' || win.label.length > 40) return false;
-    if (typeof win.windowDurationSec !== 'number' || !Number.isFinite(win.windowDurationSec) || win.windowDurationSec <= 0) return false;
+    // 0: a window whose length isn't known (pickWindows), drawn without a pace dot.
+    if (typeof win.windowDurationSec !== 'number' || !Number.isFinite(win.windowDurationSec) || win.windowDurationSec < 0) return false;
     if (win.resetsAt === '') return true;
     if (typeof win.resetsAt !== 'string') return false;
     const at = Date.parse(win.resetsAt);
