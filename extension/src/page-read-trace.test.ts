@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { readWordResult, tracePageReads } from './page-read-trace';
+import { clearHeldReadings, holdForReadNow, readWordResult, tracePageReads } from './page-read-trace';
 import { firstFailureIndex, setTraceSink, type ReadTrace } from './read-trace-core';
 import type { PageReadSummary } from './page-readers';
 
@@ -37,11 +37,65 @@ test('gemini: a read-now that landed is an ok trace built from the tab’s outco
   assert.deepEqual(line(gemini), ['tabs ok (1)', 'ask ok', 'page-consent ok', 'main-world ok', 'read ok', 'relay ok']);
 });
 
-test('gemini: no tab open ends at `tabs no-tab`', () => {
+test('gemini: no tab open is not a failure — `tabs skipped (0)`, trace ok', () => {
   const [gemini] = traced({ asked: 0, answered: 0, queries: [{ pattern: GEMINI, found: 0 }], tabs: [] });
-  assert.equal(gemini?.ok, false);
-  assert.deepEqual(line(gemini), ['tabs no-tab']);
-  assert.equal(firstFailure(gemini), 'tabs');
+  assert.equal(gemini?.ok, true);
+  assert.deepEqual(line(gemini), ['tabs skipped (0)']);
+  // Also when Safari's URL query came back empty and the all-tabs fallback found none.
+  const [fallback] = traced({ asked: 0, answered: 0, queries: [{ pattern: GEMINI, found: 0, fallback: { total: 4, withUrl: 2 } }], tabs: [] });
+  assert.deepEqual(line(fallback), ['tabs skipped (0)']);
+  assert.equal(fallback?.ok, true);
+});
+
+test('gemini: a lookup that threw with no fallback is a failure; a fallback that found the tab is not', () => {
+  const [failed] = traced({ asked: 0, answered: 0, queries: [{ pattern: GEMINI, found: 0, error: 'Error: no tabs api' }], tabs: [] });
+  assert.equal(failed?.ok, false);
+  assert.deepEqual(line(failed), ['tabs error']);
+  const [found] = traced({
+    asked: 1,
+    answered: 1,
+    queries: [{ pattern: GEMINI, found: 1, error: 'Error: query failed', fallback: { total: 3, withUrl: 3 } }],
+    tabs: [{ pattern: GEMINI, tabId: 7, result: 'answered', outcome: { site: 'gemini', consent: true, read: 'ok', relay: 'ok' } }],
+  });
+  assert.equal(found?.ok, true);
+  assert.equal(line(found)?.[0], 'tabs ok (1)');
+});
+
+test('gemini: a reading that arrived during the read-now is folded into its trace (one read, one trace)', () => {
+  clearHeldReadings();
+  holdForReadNow('gemini', 7, [
+    { step: 'consent', result: 'ok' },
+    { step: 'store', result: 'store-failed' },
+  ]);
+  const [gemini] = traced({
+    asked: 1,
+    answered: 1,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [{ pattern: GEMINI, tabId: 7, result: 'answered', outcome: { site: 'gemini', consent: true, read: 'ok', relay: 'ok' } }],
+  });
+  assert.deepEqual(line(gemini), ['tabs ok (1)', 'ask ok', 'page-consent ok', 'read ok', 'relay ok', 'store store-failed']);
+  assert.equal(gemini?.ok, false, 'the reading arrived but was not kept');
+  assert.equal(firstFailure(gemini), 'store');
+  // Taken once: the next read-now of that tab doesn't repeat it.
+  const [again] = traced({
+    asked: 1,
+    answered: 1,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [{ pattern: GEMINI, tabId: 7, result: 'answered', outcome: { site: 'gemini', consent: true, read: 'ok', relay: 'ok' } }],
+  });
+  assert.equal(again?.ok, true);
+  assert.equal(line(again)?.length, 5);
+});
+
+test('suno: only a private tab open is not a failure', () => {
+  const [suno] = traced({
+    asked: 0,
+    answered: 0,
+    queries: [{ pattern: SUNO, found: 1 }],
+    tabs: [{ pattern: SUNO, tabId: null, result: 'skipped', reason: 'incognito' }],
+  });
+  assert.equal(suno?.ok, true);
+  assert.deepEqual(line(suno), ['tabs ok (1)', 'tab skipped (incognito)']);
 });
 
 test('gemini: the site refused the in-page request; the first failure is the read', () => {
@@ -73,6 +127,14 @@ test('gemini: a silent tab that could not be repaired (no access) names the repa
   });
   assert.deepEqual(line(gemini), ['tabs ok (1)', 'ask no-answer', 'reattach no-access']);
   assert.equal(firstFailure(gemini), 'ask');
+  // c81a040: a re-attach that ran out of time reports its error label.
+  const [slow] = traced({
+    asked: 1,
+    answered: 0,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [{ pattern: GEMINI, tabId: 7, result: 'timeout', reattach: { before: 'timeout', attached: 'none', detail: 'TimeoutError: re-attach took longer than 3000 ms' } }],
+  });
+  assert.deepEqual(line(slow)?.slice(-1), ['reattach timeout']);
 });
 
 test('suno and gemini asked together give one trace each; skipped tabs say why', () => {

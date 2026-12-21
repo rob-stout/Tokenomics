@@ -277,6 +277,8 @@ export interface PageReadWaiters {
   ): 'settled' | 'unknown-id' | 'wrong-site';
   /** Gives up on an ask (its send failed). */
   cancel(tabId: number, id: string): void;
+  /** Whether a "read now" sent to this tab is still waiting for its answer. */
+  waitingOn(tabId: number): boolean;
 }
 
 function hostOfPattern(pattern: string): string {
@@ -325,6 +327,11 @@ export function createPageReadWaiters(): PageReadWaiters {
     },
     cancel(tabId, id) {
       finish(keyOf(tabId, id), null);
+    },
+    waitingOn(tabId) {
+      const prefix = `${tabId}:`;
+      for (const key of pending.keys()) if (key.startsWith(prefix)) return true;
+      return false;
     },
   };
 }

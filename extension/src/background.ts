@@ -131,7 +131,7 @@ import type { ReadOutcome } from './read-outcome';
 import { formatTraceLine, startTrace, type TraceRecorder, type TraceTrigger } from './read-trace-core';
 import { traceReadError, traceReadOk, traceStored, tracedFetch } from './read-trace-fetch';
 import { installTraceStore, onTraceStorageChange, resetTraceStore } from './read-trace-store';
-import { tracePageReads } from './page-read-trace';
+import { holdForReadNow, tracePageReads } from './page-read-trace';
 import { lastTabTrace } from './tab-fetch';
 import { directFetch } from './site-fetch';
 
@@ -475,7 +475,7 @@ browser.runtime.onMessage.addListener(
         scheduleBridgeSend('snapshot');
         traceStored(t);
       } finally {
-        t.end();
+        endPageReading(t, 'gemini', sender.tab?.id);
       }
       await updateBadge();
       console.log('[tokenomics] gemini consumer snapshot received', msg.snapshot);
@@ -536,7 +536,7 @@ browser.runtime.onMessage.addListener(
         scheduleBridgeSend('snapshot');
         traceStored(t);
       } finally {
-        t.end();
+        endPageReading(t, 'suno', sender.tab?.id);
       }
       await updateBadge();
       console.log('[tokenomics] suno snapshot received', snapshot);
@@ -755,6 +755,20 @@ async function accessOrNote(provider: TabReadProvider, t: TraceRecorder): Promis
 }
 
 // ── Read traces ─────────────────────────────────────────────
+
+/**
+ * Ends a page reader's reading trace, unless a "read now" is waiting on its
+ * tab: then the reading is that read's answer, and its steps go into the
+ * read-now trace instead (one read, one trace).
+ */
+function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tabId: number | undefined): void {
+  if (typeof tabId === 'number' && pageReadWaiters.waitingOn(tabId)) {
+    holdForReadNow(site, tabId, t.steps());
+    t.discard();
+    return;
+  }
+  t.end();
+}
 
 const TRACE_TRIGGER: Record<PollTrigger, TraceTrigger> = {
   install: 'install',

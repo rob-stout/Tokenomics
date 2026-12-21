@@ -275,6 +275,8 @@ export interface TraceRecorder {
   hasFailure(): boolean;
   /** The first step that failed, if any. */
   firstFailure(): TraceStep | undefined;
+  /** The steps so far (a copy). */
+  steps(): TraceStep[];
   /** Says how the read ended when the steps alone don't (a tolerated failure, or a skip that's fine). */
   outcome(ok: boolean): void;
   /** Ends the trace once (later calls return null) and hands it to the sink. */
@@ -320,6 +322,7 @@ export function startTrace(provider: TraceSubject, trigger: TraceTrigger, option
     last: () => steps[steps.length - 1],
     hasFailure: () => steps.some((s) => isFailure(s.result)),
     firstFailure: () => steps.find((s) => isFailure(s.result)),
+    steps: () => [...steps],
     outcome(ok) {
       explicitOk = ok;
     },
