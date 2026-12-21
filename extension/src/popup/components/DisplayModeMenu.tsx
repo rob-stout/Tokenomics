@@ -10,6 +10,12 @@ interface Props {
   onTogglePin: (provider: ProviderId) => void;
 }
 
+/** The footer's mode icons at the optical size of the refresh arrow and gear
+    beside them (the pin keeps its proportion to the ring; the menu heading's
+    pin stays small). */
+const MODE_PIN_SIZE = 14;
+const MODE_CHEVRON_SIZE = 7;
+
 // ── Popup height while the menu is open ──────────────────────────
 
 /**
@@ -143,8 +149,8 @@ export function DisplayModeMenu({
         title="Toolbar display"
         onClick={() => setOpen((prev) => !prev)}
       >
-        {isSmart ? <IconCircleCircle /> : <IconPinFill />}
-        <IconChevronDown />
+        {isSmart ? <IconCircleCircle /> : <IconPinFill size={MODE_PIN_SIZE} />}
+        <IconChevronDown size={MODE_CHEVRON_SIZE} />
       </button>
 
       {open ? (
