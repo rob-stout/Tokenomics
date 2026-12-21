@@ -1,13 +1,17 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import {
   buildDiagnosticsReport,
   formatDiagnosticsReport,
   githubIssueUrl,
   type DiagnosticsReport,
 } from '../../diagnostics-report';
+import { IconExternal } from './icons';
 import { DetailView } from './rows';
 
 const IS_MAC = /Mac/i.test(navigator.platform);
+
+/** Whole lines tall (CSS sizes the box from rows), so no line is cut in half. */
+const REPORT_ROWS = 16;
 
 type CopyState = 'idle' | 'copied' | 'failed';
 
@@ -41,6 +45,7 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
   const [failed, setFailed] = useState(false);
   const [copy, setCopy] = useState<CopyState>('idle');
   const field = useRef<HTMLTextAreaElement>(null);
+  const [more, setMore] = useState(false);
 
   useEffect(() => {
     void buildDiagnosticsReport().then(setReport, () => setFailed(true));
@@ -58,6 +63,13 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
     setCopy((await copyText(text, field.current)) ? 'copied' : 'failed');
   };
 
+  // Fade the box's bottom edge while there's more report below, so it reads as scrollable.
+  const updateMore = () => {
+    const el = field.current;
+    setMore(!!el && el.scrollTop + el.clientHeight < el.scrollHeight - 1);
+  };
+  useLayoutEffect(updateMore, [text]);
+
   return (
     <DetailView title="Report a problem" onBack={onBack}>
       <p class="detail__lede">
@@ -65,21 +77,25 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
         before you share it.
       </p>
 
-      {failed ? (
-        <p class="key-row__status key-row__status--error" role="status">
-          Sorry, the report couldn’t be made. Reopen settings and try again.
-        </p>
-      ) : (
+      {/* Always in the page, so the failure is announced when it happens. */}
+      <p class="key-row__status key-row__status--error" role="alert">
+        {failed ? 'Sorry, the report couldn’t be made. Reopen settings and try again.' : ''}
+      </p>
+
+      {failed ? null : (
         <>
-          <textarea
-            ref={field}
-            class="report__text"
-            readOnly
-            spellcheck={false}
-            aria-label="Problem report"
-            rows={Math.min(18, Math.max(8, text.split('\n').length))}
-            value={report ? text : 'Preparing the report…'}
-          />
+          <div class={`report__box${more ? ' report__box--more' : ''}`}>
+            <textarea
+              ref={field}
+              class="report__text"
+              readOnly
+              spellcheck={false}
+              aria-label="Problem report"
+              rows={REPORT_ROWS}
+              value={report ? text : 'Preparing the report…'}
+              onScroll={updateMore}
+            />
+          </div>
           <div class="report__actions">
             <button
               type="button"
@@ -92,6 +108,7 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
             {report ? (
               <a class="button" href={githubIssueUrl(report, text)} target="_blank" rel="noreferrer noopener">
                 Open GitHub issue
+                <IconExternal />
                 <span class="visually-hidden"> (opens in a new tab)</span>
               </a>
             ) : null}

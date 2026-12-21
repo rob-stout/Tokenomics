@@ -86,7 +86,7 @@ function buildOptions(autoPlan: ChatGPTPlan): RadioOption[] {
   ];
 }
 
-/** ChatGPT's plan override, used for the message estimate when exact usage isn't available. */
+/** ChatGPT's plan override, used for the message estimate when exact usage isn’t available. */
 export function ChatGPTPlanSection() {
   const [autoPlan, setAutoPlan] = useState<ChatGPTPlan>('unknown');
   // null means no override is set (radio shows 'auto').
@@ -141,7 +141,7 @@ export function ChatGPTPlanSection() {
       description={
         <>
           Override the plan Tokenomics uses to estimate your ChatGPT message quotas (only used when exact usage
-          isn't available). Auto-detect reads your plan directly from the ChatGPT session — only override if
+          isn’t available). Auto-detect reads your plan directly from the ChatGPT session — only override if
           detection gets it wrong.
         </>
       }

@@ -131,7 +131,7 @@ export function ApiKeySection({ provider, name, hint }: Props) {
             autocomplete="off"
             spellcheck={false}
             aria-label={`${name} API key`}
-            placeholder={hasKey ? 'Key saved — paste a new one to replace it' : 'Paste API key'}
+            placeholder={hasKey ? 'Paste a new key to replace' : 'Paste API key'}
             value={draft}
             onInput={(e) => setDraft((e.currentTarget as HTMLInputElement).value)}
           />
@@ -149,11 +149,14 @@ export function ApiKeySection({ provider, name, hint }: Props) {
             </button>
           ) : null}
         </div>
-        {status ? (
-          <p class={`key-row__status key-row__status--${status.tone}`} role="status">
-            {status.text}
-          </p>
-        ) : null}
+        {/* Both regions stay in the page so screen readers hear every change;
+            errors interrupt (alert), everything else waits its turn (status). */}
+        <p class={`key-row__status key-row__status--${status?.tone ?? 'ok'}`} role="status">
+          {status && status.tone !== 'error' ? status.text : ''}
+        </p>
+        <p class="key-row__status key-row__status--error" role="alert">
+          {status?.tone === 'error' ? status.text : ''}
+        </p>
       </div>
     </SettingsSection>
   );
