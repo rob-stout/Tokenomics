@@ -887,3 +887,26 @@ export async function getUdioBackoff(): Promise<BackoffState | null> {
 export async function setUdioBackoff(state: BackoffState | null): Promise<void> {
   return setBackoffForKey(KEYS.udioBackoff, state);
 }
+
+// ── API key lookup with its state (read traces) ─────────────
+
+export type ApiKeyLookup = { key: string; state: 'ok' } | { key: null; state: 'none' | 'undecryptable' };
+
+/**
+ * getApiKey, also saying whether a stored key failed to decrypt, so a read
+ * trace can tell "no key" from "key store error". The same single storage
+ * read; the key itself never leaves the background.
+ */
+export async function lookupApiKey(provider: ApiKeyProvider): Promise<ApiKeyLookup> {
+  const storageKey = API_KEY_STORAGE[provider];
+  const raw = (await browser.storage.local.get(storageKey))[storageKey];
+  // A pre-1.1.5 plaintext key not yet migrated: still the user's key, so use it.
+  if (typeof raw === 'string') return raw.length > 0 ? { key: raw, state: 'ok' } : { key: null, state: 'none' };
+  if (!isEncryptedSecret(raw)) return { key: null, state: 'none' };
+  const key = await decryptSecret(raw, keyStore);
+  if (key === null) {
+    console.warn(`[tokenomics] ${provider} API key could not be decrypted; treating it as not set`);
+    return { key: null, state: 'undecryptable' };
+  }
+  return { key, state: 'ok' };
+}

@@ -169,8 +169,8 @@ const GET_USER_DETAILS_QUERY = `
  * @param idToken  - Auth0 access token captured by the MAIN-world content script.
  * @param userSub  - User's cognitoId (UUID; unchanged across the Auth0 migration).
  */
-async function fetchUserDetails(idToken: string, userSub: string): Promise<UserDetails> {
-  const res = await fetch(GRAPHQL_URL, {
+async function fetchUserDetails(idToken: string, userSub: string, fetchFn: SiteFetch): Promise<UserDetails> {
+  const res = await fetchFn(GRAPHQL_URL, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${idToken}`,
@@ -210,8 +210,8 @@ interface MeResponse {
 /** Renewal inputs: balance = subscriptionTokens, purchased = paidTokens (see renewal.ts). */
 export type LeoPoll = RenewalPoll;
 
-export async function fetchLeonardoUsageWithApiKey(apiKey: string): Promise<LeoPoll> {
-  const res = await fetch(ME_URL, {
+export async function fetchLeonardoUsageWithApiKey(apiKey: string, fetchFn: SiteFetch = directFetch): Promise<LeoPoll> {
+  const res = await fetchFn(ME_URL, {
     headers: { Authorization: `Bearer ${apiKey}`, accept: 'application/json' },
   });
 
@@ -299,8 +299,9 @@ export async function fetchLeonardoSessionCredentials(
 export async function fetchLeonardoUsage(
   idToken: string,
   userSub: string,
+  fetchFn: SiteFetch = directFetch,
 ): Promise<LeoPoll> {
-  const details = await fetchUserDetails(idToken, userSub);
+  const details = await fetchUserDetails(idToken, userSub, fetchFn);
   const now = Date.now();
   return {
     snapshot: mapToSnapshot(details, now),

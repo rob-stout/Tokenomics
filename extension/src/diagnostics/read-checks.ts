@@ -15,6 +15,7 @@ import { lastTabTrace, type TabTrace } from '../tab-fetch';
 import { getGeminiConsumerSnapshot, getSunoSnapshot } from '../storage';
 import { askPageReadersToReadNow, describePageReads, type PageReaderPattern } from '../page-readers';
 import { pageReaderHeal, pageReadWaiters } from '../page-reader-background';
+import { tracePageReads } from '../page-read-trace';
 import type { ProviderId } from '../types';
 import { describeError, type CheckResult } from './report';
 
@@ -110,11 +111,13 @@ async function pageReaderResult(provider: ProviderId, started: number): Promise<
   const page = PAGE_READERS[provider];
   const name = `read.${provider}`;
   if (!page) return { name, status: 'skip', detail: 'no reader', ms: 0 };
+  const askedAt = Date.now();
   const reads = await askPageReadersToReadNow(browser.tabs, pageReadWaiters, {
     timeoutMs: SELF_TEST_PAGE_READ_TIMEOUT_MS,
     patterns: [page.pattern],
     heal: pageReaderHeal(),
   });
+  tracePageReads(reads, 'self-test', askedAt);
   // Read after the page read, so its age shows whether that read landed.
   const snapshot = await page.snapshot();
   const reading = snapshot ? `last reading ${age(Date.now() - snapshot.capturedAt)}` : 'no reading yet';
