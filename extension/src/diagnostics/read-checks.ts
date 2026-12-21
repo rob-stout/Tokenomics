@@ -14,7 +14,7 @@ import { hostOf, missingOrigins } from '../site-access';
 import { lastTabTrace, type TabTrace } from '../tab-fetch';
 import { getGeminiConsumerSnapshot, getSunoSnapshot } from '../storage';
 import { askPageReadersToReadNow, describePageReads, type PageReaderPattern } from '../page-readers';
-import { pageReaderHeal, pageReadWaiters } from '../page-reader-background';
+import { pageReadWaiters, repairOptions } from '../page-reader-background';
 import { tracePageReads } from '../page-read-trace';
 import type { ProviderId } from '../types';
 import { describeError, type CheckResult } from './report';
@@ -115,7 +115,7 @@ async function pageReaderResult(provider: ProviderId, started: number): Promise<
   const reads = await askPageReadersToReadNow(browser.tabs, pageReadWaiters, {
     timeoutMs: SELF_TEST_PAGE_READ_TIMEOUT_MS,
     patterns: [page.pattern],
-    heal: pageReaderHeal(),
+    ...repairOptions(),
   });
   tracePageReads(reads, 'self-test', askedAt);
   // Read after the page read, so its age shows whether that read landed.

@@ -2,7 +2,7 @@ import { watchActivity } from './after-activity';
 import { createConsentGate, gateSignal } from './consent-gate';
 import { readNowId } from './main-world-read';
 import { claimPageCopy, COPY_LABEL } from './page-copy';
-import { TimeoutError, withTimeout } from '../timeout';
+import { fetchGeminiUsageInPage } from './gemini-usage-fetch';
 import type { PageReadResult } from '../page-readers';
 /**
  * MAIN-world content script for Gemini consumer usage.
@@ -37,6 +37,8 @@ import type { PageReadResult } from '../page-readers';
 const TAG = '__tokenomics_gemini_msg__';
 const POLL_INTERVAL_MS = 5 * 60 * 1000;
 const REQUEST_TIMEOUT_MS = 15_000;
+/** The usage answer is a few KB; anything far larger is not it. */
+const MAX_RESPONSE_CHARS = 200_000;
 /** Above any numbered window guard an older test build may have set. */
 const LEGACY_GUARD_VERSION = 3;
 
@@ -211,45 +213,11 @@ if (onGemini) {
   async function readOnce(): Promise<PageReadResult> {
     if (!stillCurrent() || !gate.allowed) return 'gated';
     try {
-      const wiz = (window as unknown as Record<string, unknown>).WIZ_global_data as
-        | Record<string, string>
-        | undefined ?? {};
-
-      // If session tokens are absent the user is likely logged out — skip
-      // silently rather than firing a 400 at the batchexecute endpoint.
-      if (!wiz.SNlM0e && !wiz.FdrFJe) return 'no-tokens';
-
-      const params = new URLSearchParams({
-        rpcids: 'jSf9Qc',
-        'source-path': '/usage',
-        bl: wiz.cfb2h ?? '',
-        'f.sid': wiz.FdrFJe ?? '',
-        hl: 'en',
-        _reqid: String(Math.floor(Math.random() * 1e6)),
-        rt: 'c',
-      });
-
-      const body = new URLSearchParams();
-      body.set('f.req', JSON.stringify([[['jSf9Qc', '[]', null, 'generic']]]));
-      if (wiz.SNlM0e) body.set('at', wiz.SNlM0e);
-
-      let text: string;
-      try {
-        const got = await withTimeout('gemini usage', REQUEST_TIMEOUT_MS, async (signal) => {
-          const res = await fetch('/_/BardChatUi/data/batchexecute?' + params.toString(), {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-            body: body.toString(),
-            signal,
-          });
-          return res.ok ? { text: await res.text() } : { status: res.status };
-        });
-        if ('status' in got) return `http-${got.status}`;
-        text = got.text;
-      } catch (err) {
-        return err instanceof TimeoutError ? 'timeout' : 'network-error';
-      }
+      // The request itself is shared with the background's one-shot read
+      // (gemini-usage-fetch.ts); no session tokens means signed out.
+      const got = await fetchGeminiUsageInPage(REQUEST_TIMEOUT_MS, MAX_RESPONSE_CHARS);
+      if (got.status !== 'ok' || !('text' in got)) return got.status;
+      const text = got.text;
       const inner = extractRpc(text, 'jSf9Qc');
       if (inner === undefined) return 'no-rpc-entry';
       if (!inner) return 'parse-empty';

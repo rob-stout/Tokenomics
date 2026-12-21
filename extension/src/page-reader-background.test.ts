@@ -153,3 +153,11 @@ test('stale check: someone who never opens these sites costs one tab listing per
   for (let minute = 1; minute < 12; minute += 1) await checkStalePageReaders(now + minute * 60_000);
   assert.equal(queries.length, 1, 'no tab query on the following heartbeats');
 });
+
+test('stale check: a site read by one-shots (its tab cut off) is read every 5 minutes, others every 12', async () => {
+  const { staleAfterFor, ORPHAN_STALE_AFTER_MS } = await import('./page-reader-background');
+  const now = 100 * STALE_AFTER_MS;
+  assert.equal(staleAfterFor(now - 60_000, now), ORPHAN_STALE_AFTER_MS);
+  assert.equal(staleAfterFor(undefined, now), STALE_AFTER_MS);
+  assert.equal(staleAfterFor(now - 31 * 60_000, now), STALE_AFTER_MS, 'a half-hour-old one-shot no longer counts');
+});

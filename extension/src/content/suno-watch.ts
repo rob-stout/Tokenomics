@@ -22,7 +22,7 @@ import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
 import { mayReadHere } from './may-read';
 import { extensionConnected, removeMessageListenerQuietly, sendOrReject, sendQuietly } from './quiet-runtime';
-import { readSessionToken } from '../suno';
+import { readSessionToken, SUNO_BILLING_URL } from '../suno';
 import { mayStartPageReader, pageReadListener, type PageReaderStatus } from '../page-readers';
 import { claimPageCopy, COPY_LABEL } from './page-copy';
 import { createSunoReader, worthRetrying } from './suno-reader';
@@ -30,7 +30,6 @@ import { createSunoReader, worthRetrying } from './suno-reader';
 // Build define (build.mjs): true only in self-test builds.
 declare const __DIAGNOSTICS__: boolean;
 
-const BILLING_URL = 'https://studio-api.prod.suno.com/api/billing/info/';
 // Under 5 min so the Mac app's per-provider freshness window stays satisfied.
 const POLL_INTERVAL_MS = 4 * 60 * 1000;
 const MIN_GAP_MS = 60 * 1000;
@@ -80,7 +79,7 @@ if (mayStartPageReader(window, 'suno.com')) {
     const reader = createSunoReader({
       hasConsent: mayReadHere,
       readToken: () => readSessionToken(document.cookie),
-      fetchBilling: (token, signal) => fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` }, signal }),
+      fetchBilling: (token, signal) => fetch(SUNO_BILLING_URL, { headers: { Authorization: `Bearer ${token}` }, signal }),
       sendBilling: (billing) => {
         const message: ExtensionMessage = { kind: 'SUNO_BILLING', billing };
         return sendOrReject(message);

@@ -244,3 +244,41 @@ test('gemini: a read-now that timed out after its reading was stored worked; the
   assert.equal(plain?.outcome, 'failed');
   assert.equal(firstFailure(plain), 'ask');
 });
+
+// ── one-shot reads (one-shot.ts) ─────────────────────────────────────────────
+
+function oneShotTab(read: string, relay: 'ok' | 'skipped' | 'failed' = read === 'ok' ? 'ok' : 'skipped') {
+  return traced({
+    asked: 1,
+    answered: 1,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [
+      {
+        pattern: GEMINI,
+        tabId: 7,
+        result: 'answered',
+        via: 'one-shot',
+        outcome: { site: 'gemini', consent: true, read, relay },
+        reattach: { before: 'no ping answer', attached: 'none', detail: 'not injected' },
+      },
+    ],
+  })[0];
+}
+
+test('one-shot: a tab read from the background is a healthy read (the silent copy is only noted)', () => {
+  const ok = oneShotTab('ok');
+  assert.deepEqual(line(ok), ['tabs ok (1)', 'ping no-answer', 'one-shot ok']);
+  assert.equal(ok?.outcome, 'ok');
+  assert.equal(firstFailure(ok), undefined);
+});
+
+test('one-shot: only a read that can’t run in the tab asks for a reload; signed out and backoff say so', () => {
+  const cannot = oneShotTab('cannot-run');
+  assert.deepEqual(line(cannot)?.slice(-1), ['one-shot needs-reload']);
+  assert.equal(firstFailure(cannot), 'one-shot');
+  assert.deepEqual(line(oneShotTab('no-tokens'))?.slice(-1), ['one-shot signed-out']);
+  const limited = oneShotTab('rate-limited');
+  assert.deepEqual(line(limited)?.slice(-1), ['one-shot backoff']);
+  assert.equal(limited?.outcome, 'not-attempted');
+  assert.equal(oneShotTab('ok', 'failed')?.outcome, 'failed');
+});

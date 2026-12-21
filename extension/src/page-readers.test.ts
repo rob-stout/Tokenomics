@@ -506,3 +506,58 @@ test('ping: a tab in the background (throttled) gets longer to answer than the o
   assert.equal(pingTimeoutFor({}), slow);
   assert.ok(slow > fast);
 });
+
+// ── One-shot reads (one-shot.ts) ─────────────────────────────────────────────
+
+test('one-shot (Safari): a silent tab is read once from the background, no injection, no second ask', async () => {
+  const f = fakeTabs({ [SUNO]: [{ id: 2, active: true }] }, { 2: 'silent' });
+  let healed = 0;
+  const shots: number[] = [];
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 30,
+    patterns: [SUNO],
+    heal: async () => ((healed += 1), { attached: 'all', detail: 'x' }),
+    injectWatchers: false,
+    oneShot: async (_p, tab) => (shots.push(tab.id), { read: 'ok', relay: 'ok' }),
+  });
+  assert.equal(healed, 0);
+  assert.deepEqual(shots, [2]);
+  assert.deepEqual(f.sent.map((s) => (s.message as { kind: string }).kind), ['PAGE_READER_PING'], 'only the ping went to the tab');
+  assert.equal(summary.answered, 1);
+  assert.equal(describePageReads(summary), 'suno.com: query 1 tab; tab 2: no ping answer; one-shot read ok, stored');
+});
+
+test('one-shot (Chrome, Edge): the fallback after an injected copy that still doesn’t answer', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 1, active: true }] }, { 1: 'silent' });
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 30,
+    patterns: [GEMINI],
+    heal: async () => ({ attached: 'all', detail: 'gemini-main ok, gemini-watch ok' }),
+    oneShot: async () => ({ read: 'no-tokens', relay: 'skipped' }),
+  });
+  assert.equal(
+    describePageReads(summary),
+    'gemini.google.com: query 1 tab; tab 1: no ping answer; reattach all (gemini-main ok, gemini-watch ok); one-shot read no-tokens, not stored',
+  );
+});
+
+test('one-shot: a live copy (ping answered) is never read from the background', async () => {
+  const f = fakeTabs({ [GEMINI]: [{ id: 1, active: true }] });
+  let shots = 0;
+  await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 200, patterns: [GEMINI], oneShot: async () => ((shots += 1), { read: 'ok', relay: 'ok' }) });
+  assert.equal(shots, 0);
+});
+
+test('one-shot: one that hangs is given up on (bounded), and a tab not loaded is never read', async () => {
+  const f = fakeTabs({ [SUNO]: [{ id: 2, active: true }, { id: 3, active: true, status: 'loading' }] }, { 2: 'silent', 3: 'silent' });
+  let shots = 0;
+  const summary = await askPageReadersToReadNow(f.api, f.waiters, {
+    timeoutMs: 30,
+    patterns: [SUNO],
+    injectWatchers: false,
+    oneShotTimeoutMs: 30,
+    oneShot: () => ((shots += 1), new Promise(() => undefined)),
+  });
+  assert.equal(shots, 1);
+  assert.match(describePageReads(summary), /tab 2: no ping answer; one-shot read timeout \(TimeoutError: one-shot read took longer than 30 ms\), not stored; tab 3: no ping answer; reattach failed \(tab not loaded\)/);
+});

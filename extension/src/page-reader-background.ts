@@ -20,11 +20,14 @@ import {
   askPageReadersToReadNow,
   createPageReadWaiters,
   PAGE_READER_TAB_PATTERNS,
+  type AskOptions,
   type PageReaderHeal,
+  type PageReaderOneShot,
   type PageReaderPattern,
   type PageReadSummary,
 } from './page-readers';
 import { describeInject, hasAccess, injectInto, oneInjectionPerTab, type ReattachApi } from './reattach';
+import { makeOneShot, type ExecuteScriptApi, type OneShotDeps } from './one-shot';
 import { getGeminiConsumerSnapshot, getSunoSnapshot, hasConsent } from './storage';
 import { SAFARI_BUILD } from './site-access';
 
@@ -126,6 +129,80 @@ export function pageReaderHeal(): PageReaderHeal | undefined {
   return heal;
 }
 
+// ── One-shot reads (one-shot.ts) ────────────────────────────────────────────
+
+/** Where the reading of a one-shot goes: the normal store paths, given by background.ts. */
+export interface OneShotStores {
+  gemini: OneShotDeps['storeGemini'];
+  suno: OneShotDeps['storeSuno'];
+  /** Diagnostics builds: the orphan probe for a silent tab. */
+  probe?: OneShotDeps['probe'];
+}
+
+let stores: OneShotStores | null = null;
+let oneShot: PageReaderOneShot | null = null;
+
+export function registerOneShotStores(next: OneShotStores): void {
+  stores = next;
+  oneShot = null;
+}
+
+const ONE_SHOT_FAILURES_KEY = 'tokenomicsPageReaderOneShotFailures';
+/** Sites whose last reading came from a one-shot (their tab's copy is cut off), and when. */
+const ONE_SHOT_SITES_KEY = 'tokenomicsPageReaderOneShotSites';
+
+/** The background read for a tab no copy answers in. Undefined without a scripting API or stores. */
+export function pageReaderOneShot(): PageReaderOneShot | undefined {
+  const scripting = (browser as unknown as { scripting?: { executeScript?: unknown } }).scripting;
+  if (typeof scripting?.executeScript !== 'function' || !stores) return undefined;
+  const target = stores;
+  oneShot ??= makeOneShot({
+    scripting: scripting as unknown as ExecuteScriptApi,
+    hasConsent,
+    hasAccess: (pattern) => browser.permissions.contains({ origins: [pattern] }),
+    storeGemini: async (snapshot, tabId) => {
+      await target.gemini(snapshot, tabId);
+      await noteOneShotSite('https://gemini.google.com/*');
+    },
+    storeSuno: async (billing, tabId) => {
+      await target.suno(billing, tabId);
+      await noteOneShotSite('https://suno.com/*');
+    },
+    failures: {
+      get: async () => ((await session()?.get(ONE_SHOT_FAILURES_KEY))?.[ONE_SHOT_FAILURES_KEY] ?? {}) as Record<string, number[]>,
+      set: async (log) => void (await session()?.set({ [ONE_SHOT_FAILURES_KEY]: log })),
+    },
+    probe: target.probe,
+  });
+  return oneShot;
+}
+
+async function noteOneShotSite(pattern: PageReaderPattern, now: number = Date.now()): Promise<void> {
+  const store = session();
+  if (!store) return;
+  const sites = ((await store.get(ONE_SHOT_SITES_KEY))[ONE_SHOT_SITES_KEY] ?? {}) as Record<string, number>;
+  await store.set({ [ONE_SHOT_SITES_KEY]: { ...sites, [pattern]: now } });
+}
+
+/**
+ * The repair options every "read now" uses. Safari: no injection (a copy
+ * injected into a tab whose copy an update cut off can't message the new
+ * background), straight to the one-shot read; slower limits for the first
+ * minute after an install or update, when Safari is slow to run anything.
+ * Chrome and Edge: inject the content scripts, and fall back to the one-shot.
+ */
+export function repairOptions({ justInstalled = false }: { justInstalled?: boolean } = {}): Pick<
+  AskOptions,
+  'heal' | 'oneShot' | 'injectWatchers' | 'healTimeoutMs' | 'oneShotTimeoutMs'
+> {
+  const options: ReturnType<typeof repairOptions> = { heal: pageReaderHeal(), oneShot: pageReaderOneShot(), injectWatchers: !SAFARI_BUILD };
+  if (SAFARI_BUILD && justInstalled) {
+    options.healTimeoutMs = 10_000;
+    options.oneShotTimeoutMs = 12_000;
+  }
+  return options;
+}
+
 // ── After install / update ──────────────────────────────────────────────────
 
 /**
@@ -163,7 +240,8 @@ export function installProbeActive(probe: unknown, now: number): probe is Instal
 async function runProbe(probe: InstallProbe): Promise<PageReadSummary | null> {
   const repair = pageReaderHeal();
   if (!repair) return null;
-  const summary = await askPageReadersToReadNow(browser.tabs, pageReadWaiters, { patterns: probe.sites, heal: repair });
+  const justInstalled = Date.now() > probe.until - INSTALL_PROBE_WINDOW_MS && Date.now() - (probe.until - INSTALL_PROBE_WINDOW_MS) < 60_000;
+  const summary = await askPageReadersToReadNow(browser.tabs, pageReadWaiters, { patterns: probe.sites, ...repairOptions({ justInstalled }) });
   const found = new Set(sitesFound(summary));
   await session()?.set({ [INSTALL_PROBE_KEY]: { until: probe.until, sites: probe.sites.filter((s) => !found.has(s)) } });
   return summary;
@@ -195,6 +273,17 @@ export async function continueInstallProbe(now: number = Date.now()): Promise<Pa
  */
 export const STALE_AFTER_MS = 12 * 60_000;
 
+/**
+ * A site whose tab's copy is cut off (its last reading came from a one-shot
+ * within the last half hour) has no timer of its own reading it: the stale
+ * check reads it at the content script's own cadence instead.
+ */
+export const ORPHAN_STALE_AFTER_MS = 5 * 60_000;
+
+export function staleAfterFor(lastOneShotAt: number | undefined, now: number): number {
+  return typeof lastOneShotAt === 'number' && lastOneShotAt <= now && now - lastOneShotAt < 30 * 60_000 ? ORPHAN_STALE_AFTER_MS : STALE_AFTER_MS;
+}
+
 /** Whether to ask a site's open tab to read now. Pure; unit-tested. */
 export function staleCheckDue(now: number, capturedAt: number | null, lastTryAt: number | null, staleMs = STALE_AFTER_MS): boolean {
   const stale = capturedAt === null || now - capturedAt > staleMs;
@@ -223,10 +312,11 @@ export async function checkStalePageReaders(now: number = Date.now()): Promise<{
   const repair = pageReaderHeal();
   if (!repair || !store) return [];
   const tries = ((await store.get(LAST_TRY_KEY))[LAST_TRY_KEY] ?? {}) as Record<string, number>;
+  const oneShotSites = ((await store.get(ONE_SHOT_SITES_KEY))[ONE_SHOT_SITES_KEY] ?? {}) as Record<string, number>;
   const due: PageReaderPattern[] = [];
   for (const { pattern, snapshot } of STALE_SITES) {
     const capturedAt = (await snapshot())?.capturedAt ?? null;
-    if (staleCheckDue(now, capturedAt, tries[pattern] ?? null)) due.push(pattern);
+    if (staleCheckDue(now, capturedAt, tries[pattern] ?? null, staleAfterFor(oneShotSites[pattern], now))) due.push(pattern);
   }
   if (due.length === 0) return [];
   for (const pattern of due) tries[pattern] = now;
@@ -235,7 +325,7 @@ export async function checkStalePageReaders(now: number = Date.now()): Promise<{
   return Promise.all(
     open.map(async (pattern) => ({
       pattern,
-      reads: await askPageReadersToReadNow(browser.tabs, pageReadWaiters, { patterns: [pattern], heal: repair }),
+      reads: await askPageReadersToReadNow(browser.tabs, pageReadWaiters, { patterns: [pattern], ...repairOptions() }),
     })),
   );
 }

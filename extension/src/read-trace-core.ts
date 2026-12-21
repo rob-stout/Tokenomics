@@ -99,6 +99,8 @@ export const TRACE_STEPS = [
   'main-world',
   'read',
   'relay',
+  // A tab no copy answered, read once from the background (one-shot.ts)
+  'one-shot',
   // Mac bridge
   'snapshots',
   'host',

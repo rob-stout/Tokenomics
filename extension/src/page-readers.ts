@@ -83,7 +83,7 @@ export function isPageReadRequest(message: unknown): message is PageReadRequest 
 
 /** The status words a read may report. */
 const READ_WORD =
-  /^(ok|gated|no-tokens|no-consent|no-token|network-error|timeout|no-rpc-entry|parse-empty|script-error|none|http-\d{3})$/;
+  /^(ok|gated|no-tokens|no-consent|no-token|network-error|timeout|no-rpc-entry|parse-empty|bad-shape|script-error|wrong-site|cannot-run|rate-limited|none|http-\d{3})$/;
 
 /**
  * A read word from a message, or `invalid`. The MAIN-world half posts it
@@ -480,9 +480,27 @@ type AskResult =
   | { result: 'send-failed'; error: string };
 
 export type PageReaderTabResult =
-  /** `ping`: a live copy answered the liveness ping first (repair-capable builds). */
-  | ({ pattern: PageReaderPattern; tabId: number; reattach?: ReattachNote; ping?: 'answered' } & AskResult)
+  /**
+   * `ping`: a live copy answered the liveness ping first (repair-capable
+   * builds). `via: 'one-shot'`: no live copy answered, so the background read
+   * the tab itself (one-shot.ts); the outcome's `read` is that read's word
+   * and `relay` whether its reading was stored.
+   */
+  | ({ pattern: PageReaderPattern; tabId: number; reattach?: ReattachNote; ping?: 'answered'; via?: 'one-shot' } & AskResult)
   | { pattern: PageReaderPattern; tabId: number | null; result: 'skipped'; reason: 'discarded' | 'no-id' };
+
+/**
+ * Reads a tab once without its content scripts (the background's
+ * executeScript, result as the return value) and stores the reading. Never
+ * rejects. `read`: a status word; `relay`: `ok` when a reading was stored.
+ */
+export type PageReaderOneShot = (
+  pattern: PageReaderPattern,
+  tab: PageReaderTab & { id: number },
+) => Promise<{ read: string; relay: RelayResult; detail?: string }>;
+
+/** How long a one-shot read may take (the in-page request has a bit less). */
+export const ONE_SHOT_TIMEOUT_MS = 6_000;
 
 /** Injects a page reader's scripts into one tab again. Never rejects. */
 export type PageReaderHeal = (
@@ -499,6 +517,17 @@ export interface AskOptions {
    * more (another `timeoutMs` at most). Absent on Chrome and Edge.
    */
   heal?: PageReaderHeal;
+  /**
+   * Reads a tab whose copy doesn't answer, from the background (one-shot.ts):
+   * after the repair (Chrome, Edge) or instead of it (`injectWatchers:
+   * false`, Safari, where an injected copy can't reach the background).
+   */
+  oneShot?: PageReaderOneShot;
+  /** Whether a silent tab gets its content scripts injected (default true). */
+  injectWatchers?: boolean;
+  /** Longer limits for the first minute after an install or update (Safari is slow then). */
+  healTimeoutMs?: number;
+  oneShotTimeoutMs?: number;
 }
 
 export interface PageReadSummary {
@@ -585,31 +614,50 @@ async function askTab(
   waiters: PageReadWaiters,
   pattern: PageReaderPattern,
   tab: PageReaderTab & { id: number },
-  timeoutMs: number,
-  newId: () => string,
-  heal: PageReaderHeal | undefined,
+  options: AskOptions & { timeoutMs: number; newId: () => string },
 ): Promise<PageReaderTabResult> {
+  const { timeoutMs, newId, heal, oneShot, injectWatchers = true } = options;
   const tabId = tab.id;
-  if (!heal) return { pattern, tabId, ...(await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId)) };
+  if (!heal && !oneShot) return { pattern, tabId, ...(await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId)) };
   // A live copy answers the ping at once; only a tab with no live copy (its
   // copy is missing or cut off by an extension reload or update) is
   // repaired. A live but slow one just gets its read's full time.
   const ping = await pingOnce(tabs, waiters, pattern, tabId, newId, pingTimeoutFor(tab));
   if (ping.alive) return { pattern, tabId, ping: 'answered', ...(await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId)) };
+  const silent: AskResult = ping.sendError !== undefined ? { result: 'send-failed', error: ping.sendError } : { result: 'timeout' };
   const blocked = repairBlocked(tab);
-  const healed = blocked
-    ? { attached: 'none' as const, detail: blocked }
-    : await withTimeout('re-attach', HEAL_TIMEOUT_MS, () => heal(pattern, tabId)).catch(
-        (err: unknown): Awaited<ReturnType<PageReaderHeal>> => ({ attached: 'none', detail: errorLabel(err) }),
-      );
-  const reattach: ReattachNote = { before: ping.before, attached: healed.attached, detail: healed.detail };
-  if (healed.attached === 'none') {
-    const first: AskResult = ping.sendError !== undefined ? { result: 'send-failed', error: ping.sendError } : { result: 'timeout' };
-    return { pattern, tabId, ...first, reattach };
+  if (blocked) return { pattern, tabId, ...silent, reattach: { before: ping.before, attached: 'none', detail: blocked } };
+  let reattach: ReattachNote | undefined;
+  let last: AskResult = silent;
+  if (heal && injectWatchers) {
+    const healed = await withTimeout('re-attach', options.healTimeoutMs ?? HEAL_TIMEOUT_MS, () => heal(pattern, tabId)).catch(
+      (err: unknown): Awaited<ReturnType<PageReaderHeal>> => ({ attached: 'none', detail: errorLabel(err) }),
+    );
+    reattach = { before: ping.before, attached: healed.attached, detail: healed.detail };
+    if (healed.attached !== 'none') {
+      // A partial injection (e.g. only the relay went in) is still worth asking.
+      last = await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId);
+      if (last.result === 'answered' || !oneShot) return { pattern, tabId, ...last, reattach };
+    } else if (!oneShot) {
+      return { pattern, tabId, ...silent, reattach };
+    }
   }
-  // A partial injection (e.g. only the relay went in) is still worth asking.
-  const second = await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId);
-  return { pattern, tabId, ...second, reattach };
+  if (!oneShot) return { pattern, tabId, ...last, ...(reattach ? { reattach } : {}) };
+  // No copy answers: read the tab once from here, result as the return value.
+  const shot = await withTimeout('one-shot read', options.oneShotTimeoutMs ?? ONE_SHOT_TIMEOUT_MS, () => oneShot(pattern, tab)).catch(
+    (err: unknown) => ({ read: err instanceof TimeoutError ? 'timeout' : 'cannot-run', relay: 'skipped' as const, detail: errorLabel(err) }),
+  );
+  const site: PageReadOutcome['site'] = pattern === 'https://suno.com/*' ? 'suno' : 'gemini';
+  const outcome: PageReadOutcome = { site, consent: shot.read !== 'no-consent', read: allowedReadWord(shot.read), relay: shot.relay };
+  if (shot.detail) outcome.error = shot.detail.slice(0, 120);
+  return {
+    pattern,
+    tabId,
+    result: 'answered',
+    outcome,
+    via: 'one-shot',
+    reattach: reattach ?? { before: ping.before, attached: 'none', detail: 'not injected' },
+  };
 }
 
 function skipReason(tab: PageReaderTab): 'discarded' | 'no-id' | null {
@@ -628,8 +676,9 @@ function skipReason(tab: PageReaderTab): 'discarded' | 'no-id' | null {
 export async function askPageReadersToReadNow(
   tabs: PageReaderTabsApi,
   waiters: PageReadWaiters,
-  { timeoutMs = PAGE_READ_TIMEOUT_MS, patterns = PAGE_READER_TAB_PATTERNS, newId = randomId, heal }: AskOptions = {},
+  options: AskOptions = {},
 ): Promise<PageReadSummary> {
+  const { timeoutMs = PAGE_READ_TIMEOUT_MS, patterns = PAGE_READER_TAB_PATTERNS, newId = randomId } = options;
   const found = await Promise.all(
     patterns.map(async (pattern) => ({ pattern, ...(await findSiteTabs(tabs, pattern)) })),
   );
@@ -640,7 +689,7 @@ export async function askPageReadersToReadNow(
     for (const tab of t) {
       const reason = skipReason(tab);
       if (reason !== null) skipped.push({ pattern, tabId: tab.id ?? null, result: 'skipped', reason });
-      else asking.push(askTab(tabs, waiters, pattern, tab as PageReaderTab & { id: number }, timeoutMs, newId, heal));
+      else asking.push(askTab(tabs, waiters, pattern, tab as PageReaderTab & { id: number }, { ...options, timeoutMs, newId }));
     }
   }
   const asked = await Promise.all(asking);
@@ -670,6 +719,12 @@ export function describeOutcome(outcome: PageReadOutcome): string {
 export function describeTabResult(r: PageReaderTabResult): string {
   const head = `tab ${r.tabId ?? '?'}`;
   if (r.result === 'skipped') return `${head}: skipped (${r.reason})`;
+  if (r.via === 'one-shot' && r.result === 'answered') {
+    const injected = r.reattach && r.reattach.detail !== 'not injected' ? `; reattach ${r.reattach.attached} (${r.reattach.detail})` : '';
+    const stored = r.outcome.relay === 'ok' ? 'stored' : 'not stored';
+    const why = r.outcome.error ? ` (${r.outcome.error})` : '';
+    return `${head}: ${r.reattach?.before ?? 'no answer'}${injected}; one-shot read ${r.outcome.read}${why}, ${stored}`;
+  }
   if (!r.reattach) return `${head}: ${describeAsk(r)}`;
   const verdict = { all: 'reattached', some: 'partly reattached', none: 'reattach failed' }[r.reattach.attached];
   const note = `${r.reattach.before}; ${verdict} (${r.reattach.detail})`;

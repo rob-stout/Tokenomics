@@ -74,7 +74,14 @@ export function readWordResult(word: string): TraceResult {
       return 'timeout';
     case 'no-rpc-entry':
     case 'parse-empty':
+    case 'bad-shape':
       return 'bad-shape';
+    // A one-shot read that couldn't run in the tab: reloading it is the fix.
+    case 'cannot-run':
+      return 'needs-reload';
+    // Too many failed one-shots in this tab lately: left alone for a while.
+    case 'rate-limited':
+      return 'backoff';
     case 'none':
       return 'skipped';
     default:
@@ -127,6 +134,24 @@ function traceOutcome(t: TraceRecorder, o: PageReadOutcome, folded: readonly Tra
 type TabStatus = 'delivered' | 'not-attempted' | 'failed';
 
 /**
+ * A tab no copy answered, read once from the background (one-shot.ts):
+ * `ping no-answer` and any repair are only noted, the `one-shot` step is the
+ * read, then the reading's own store and sync. A one-shot that works is a
+ * healthy read; one that can't run in the tab is `needs-reload`.
+ */
+function traceOneShot(t: TraceRecorder, r: PageReaderTabResult & { result: 'answered' }, folded: readonly TraceStep[]): TabStatus {
+  t.step('ping', 'no-answer', undefined, undefined, true);
+  if (r.reattach && r.reattach.detail !== 'not injected') {
+    t.step('reattach', r.reattach.attached === 'none' ? reattachResult(r.reattach.detail) : 'ok', undefined, undefined, true);
+  }
+  const read = readWordResult(r.outcome.read);
+  t.step('one-shot', read);
+  for (const s of folded) t.step(s.step, s.result, s.detail, s.ms, s.tolerated);
+  if (isGateResult(read)) return 'not-attempted';
+  return read === 'ok' && r.outcome.relay !== 'failed' && !folded.some(stepFails) ? 'delivered' : 'failed';
+}
+
+/**
  * Steps for one tab: `tabs → ping → reattach → ask → page-consent →
  * main-world → read → relay` (then a folded reading's store/sync).
  */
@@ -136,6 +161,7 @@ function traceTab(t: TraceRecorder, site: Site, r: PageReaderTabResult): TabStat
     return 'not-attempted';
   }
   const folded = takeHeld(site, r.tabId);
+  if (r.via === 'one-shot' && r.result === 'answered') return traceOneShot(t, r, folded);
   if (r.ping === 'answered') t.step('ping', 'ok');
   if (r.reattach) {
     // A repair only follows a ping no live copy answered.

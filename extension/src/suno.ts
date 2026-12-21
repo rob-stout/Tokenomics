@@ -79,6 +79,19 @@ export function readSessionToken(cookieString: string): string | null {
  * Everything else (ids, prices, payment details) is dropped here, in the page.
  * Pure; tolerant of any input shape.
  */
+/** Suno's billing endpoint (read from the suno.com tab with its session token). */
+export const SUNO_BILLING_URL = 'https://studio-api.prod.suno.com/api/billing/info/';
+
+/** The response fields pickBilling reads (and the one-shot read brings back from the page). */
+export const SUNO_BILLING_FIELDS = [
+  'total_credits_left',
+  'monthly_limit',
+  'monthly_usage',
+  'credits',
+  'is_active',
+  'subscription_type',
+] as const;
+
 export function pickBilling(raw: unknown): SunoBilling {
   const obj = isRecord(raw) ? raw : {};
   const out: SunoBilling = {};

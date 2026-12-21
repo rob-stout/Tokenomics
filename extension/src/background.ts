@@ -26,9 +26,11 @@ import { skipForBackoff, type PollTrigger } from './poll-gate';
 const SUNO_DAILY_CREDITS = 50;
 const LEONARDO_DAILY_TOKENS = 150;
 
-import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll } from './suno';
+import { hasBillingNumbers as hasSunoBillingNumbers, mapToSnapshot as mapSunoSnapshot, toRenewalPoll as sunoRenewalPoll, type SunoBilling } from './suno';
 import type { ExtensionMessage, ExtensionResponse } from './messages';
 import { collectDiagnostics } from './diagnostics/checks';
+import { describeOrphanProbe, orphanProbeInPage } from './diagnostics/orphan-probe';
+import { withTimeout } from './timeout';
 import { describeError } from './diagnostics/report';
 import { maybeRunAutoSelfTest, scheduleAutoSelfTest, SELF_TEST_ALARM } from './diagnostics/auto-run';
 import { registerSelfTestReader } from './diagnostics/read-checks';
@@ -120,8 +122,9 @@ import { askPageReadersToReadNow, describePageReads, settlePong } from './page-r
 import {
   checkStalePageReaders,
   continueInstallProbe,
-  pageReaderHeal,
   pageReadWaiters,
+  registerOneShotStores,
+  repairOptions,
   startInstallProbe,
 } from './page-reader-background';
 import { clearRecentReadings, isDuplicateReading, rememberReading } from './duplicate-readings';
@@ -484,31 +487,7 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'GEMINI_USAGE') {
-      // Two copies of the page's scripts (possible in Safari) send the same
-      // reading within moments: store it once.
-      if (isDuplicateReading(`gemini:${sender.tab?.id}`, msg.snapshot)) {
-        if (__DIAGNOSTICS__) received('duplicate, not stored again');
-        return { kind: 'ACK' };
-      }
-      // Snapshot was parsed in the content script and relayed here.
-      const t = startTrace('geminiConsumer', 'page').step('consent', 'ok');
-      try {
-        try {
-          await setGeminiConsumerSnapshot(msg.snapshot);
-        } catch (err) {
-          t.step('store', 'store-failed');
-          if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
-          throw err;
-        }
-        rememberReading(`gemini:${sender.tab?.id}`, msg.snapshot);
-        if (__DIAGNOSTICS__) received('stored');
-        scheduleBridgeSend('snapshot');
-        traceStored(t);
-      } finally {
-        endPageReading(t, 'gemini', sender.tab);
-      }
-      await updateBadge();
-      console.log('[tokenomics] gemini consumer snapshot received');
+      await storeGeminiReading(msg.snapshot, sender.tab, received);
       return { kind: 'ACK' };
     }
 
@@ -531,46 +510,7 @@ browser.runtime.onMessage.addListener(
     }
 
     if (msg.kind === 'SUNO_BILLING') {
-      // Billing numbers were fetched inside the suno.com page (no token reaches
-      // us). The API sends no reset date, so learn it from the refill.
-      if (isDuplicateReading(`suno:${sender.tab?.id}`, msg.billing)) {
-        if (__DIAGNOSTICS__) received('duplicate, not stored again');
-        return { kind: 'ACK' };
-      }
-      const t = startTrace('suno', 'page').step('consent', 'ok');
-      let snapshot: ProviderUsageSnapshot;
-      try {
-        if (!hasSunoBillingNumbers(msg.billing)) {
-          t.step('parse', 'bad-shape').step('store', 'skipped').step('sync', 'skipped');
-          if (__DIAGNOSTICS__) received('dropped: no credit numbers');
-          console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
-          return { kind: 'ACK' };
-        }
-        t.step('parse', 'ok');
-        const now = Date.now();
-        const poll = sunoRenewalPoll(msg.billing, now);
-        snapshot = mapSunoSnapshot(msg.billing, now);
-        try {
-          if (poll) {
-            const renewal = trackRenewal(await getRenewal('suno'), poll.balance, poll.purchased, now, SUNO_DAILY_CREDITS);
-            await setRenewal('suno', renewal);
-            snapshot = applyRenewal(poll, renewal, now);
-          }
-          await setSunoSnapshot(snapshot);
-        } catch (err) {
-          t.step('store', 'store-failed');
-          if (__DIAGNOSTICS__) received(`store failed: ${describeError(err)}`);
-          throw err;
-        }
-        rememberReading(`suno:${sender.tab?.id}`, msg.billing);
-        if (__DIAGNOSTICS__) received('stored');
-        scheduleBridgeSend('snapshot');
-        traceStored(t);
-      } finally {
-        endPageReading(t, 'suno', sender.tab);
-      }
-      await updateBadge();
-      console.log('[tokenomics] suno snapshot received');
+      await storeSunoReading(msg.billing, sender.tab, received);
       return { kind: 'ACK' };
     }
 
@@ -646,7 +586,7 @@ browser.runtime.onMessage.addListener(
       // read now. Bounded and never rejects; not counted in `failed`, since a
       // closed or sleeping tab isn't a failed read.
       const pageReadsStarted = Date.now();
-      const pageReads = askPageReadersToReadNow(browser.tabs, pageReadWaiters, { heal: pageReaderHeal() }).then((r) => {
+      const pageReads = askPageReadersToReadNow(browser.tabs, pageReadWaiters, repairOptions()).then((r) => {
         tracePageReads(r, 'refresh', pageReadsStarted);
         if (r.asked > 0) console.log(`[tokenomics] page readers: ${r.answered} of ${r.asked} tab(s) answered`);
         if (__DIAGNOSTICS__) bootLine(`refresh page reads: ${describePageReads(r)}`);
@@ -802,7 +742,113 @@ function ownOrigin(): string {
  * tab: then the reading is that read's answer, and its steps go into the
  * read-now trace instead (one read, one trace).
  */
-function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tab: { id?: number; incognito?: boolean } | undefined): void {
+type ReadingTab = { id?: number; incognito?: boolean } | undefined;
+
+// A one-shot read (one-shot.ts) stores through the same paths as a relayed
+// reading; its steps belong to the "read now" that ran it.
+registerOneShotStores({
+  gemini: (snapshot, tabId) =>
+    storeGeminiReading(snapshot, { id: tabId }, (o) => bootLine(`one-shot GEMINI_USAGE from tab ${tabId}; ${o}`), true),
+  suno: (billing, tabId) => storeSunoReading(billing, { id: tabId }, (o) => bootLine(`one-shot SUNO_BILLING from tab ${tabId}; ${o}`), true),
+  probe: __DIAGNOSTICS__ ? probeSilentTab : undefined,
+});
+
+/** Self-test builds: what a script run now sees in a silent tab (diagnostics/orphan-probe.ts). */
+async function probeSilentTab(tabId: number): Promise<void> {
+  try {
+    const results = await withTimeout('orphan probe', 2_000, () =>
+      browser.scripting.executeScript({ target: { tabId }, func: orphanProbeInPage }),
+    );
+    bootLine(`orphan probe tab ${tabId}: ${describeOrphanProbe(results[0]?.result)}`);
+  } catch (err) {
+    bootLine(`orphan probe tab ${tabId}: could not run (${describeError(err)})`);
+  }
+}
+type ReadingLog = (outcome: string) => void;
+
+/**
+ * Stores a Gemini app reading from its page (relayed by the content script,
+ * or brought back by a one-shot read): once per reading, traced, synced to
+ * the Mac. `forReadNow`: the reading answers a "read now", so its steps go
+ * into that trace. Returns whether it was stored.
+ */
+async function storeGeminiReading(snapshot: ProviderUsageSnapshot, tab: ReadingTab, log: ReadingLog, forReadNow = false): Promise<boolean> {
+  // Two copies of the page's scripts (possible in Safari) send the same
+  // reading within moments: store it once.
+  if (isDuplicateReading(`gemini:${tab?.id}`, snapshot)) {
+    if (__DIAGNOSTICS__) log('duplicate, not stored again');
+    return false;
+  }
+  // Snapshot was parsed in the page (or here, for a one-shot read).
+  const t = startTrace('geminiConsumer', 'page').step('consent', 'ok');
+  try {
+    try {
+      await setGeminiConsumerSnapshot(snapshot);
+    } catch (err) {
+      t.step('store', 'store-failed');
+      if (__DIAGNOSTICS__) log(`store failed: ${describeError(err)}`);
+      throw err;
+    }
+    rememberReading(`gemini:${tab?.id}`, snapshot);
+    if (__DIAGNOSTICS__) log('stored');
+    scheduleBridgeSend('snapshot');
+    traceStored(t);
+  } finally {
+    endPageReading(t, 'gemini', tab, forReadNow);
+  }
+  await updateBadge();
+  console.log('[tokenomics] gemini consumer snapshot received');
+  return true;
+}
+
+/**
+ * Stores Suno billing numbers fetched in its page (by the content script, or
+ * a one-shot read). The API sends no reset date, so learn it from the refill.
+ * Returns whether a reading was stored (false: a duplicate, or no numbers).
+ */
+async function storeSunoReading(billing: SunoBilling, tab: ReadingTab, log: ReadingLog, forReadNow = false): Promise<boolean> {
+  if (isDuplicateReading(`suno:${tab?.id}`, billing)) {
+    if (__DIAGNOSTICS__) log('duplicate, not stored again');
+    return false;
+  }
+  const t = startTrace('suno', 'page').step('consent', 'ok');
+  let snapshot: ProviderUsageSnapshot;
+  try {
+    if (!hasSunoBillingNumbers(billing)) {
+      t.step('parse', 'bad-shape').step('store', 'skipped').step('sync', 'skipped');
+      if (__DIAGNOSTICS__) log('dropped: no credit numbers');
+      console.warn('[tokenomics] suno billing had no credit numbers; keeping the last reading');
+      return false;
+    }
+    t.step('parse', 'ok');
+    const now = Date.now();
+    const poll = sunoRenewalPoll(billing, now);
+    snapshot = mapSunoSnapshot(billing, now);
+    try {
+      if (poll) {
+        const renewal = trackRenewal(await getRenewal('suno'), poll.balance, poll.purchased, now, SUNO_DAILY_CREDITS);
+        await setRenewal('suno', renewal);
+        snapshot = applyRenewal(poll, renewal, now);
+      }
+      await setSunoSnapshot(snapshot);
+    } catch (err) {
+      t.step('store', 'store-failed');
+      if (__DIAGNOSTICS__) log(`store failed: ${describeError(err)}`);
+      throw err;
+    }
+    rememberReading(`suno:${tab?.id}`, billing);
+    if (__DIAGNOSTICS__) log('stored');
+    scheduleBridgeSend('snapshot');
+    traceStored(t);
+  } finally {
+    endPageReading(t, 'suno', tab, forReadNow);
+  }
+  await updateBadge();
+  console.log('[tokenomics] suno snapshot received');
+  return true;
+}
+
+function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tab: ReadingTab, forReadNow = false): void {
   // A private window's reading leaves no trace (no step, count or log line
   // says it was there). Deliberate backstop to the drop at the top.
   if (tab?.incognito === true) {
@@ -810,7 +856,7 @@ function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tab: { id?: n
     return;
   }
   const tabId = tab?.id;
-  if (typeof tabId === 'number' && pageReadWaiters.waitingOn(tabId)) {
+  if (typeof tabId === 'number' && (forReadNow || pageReadWaiters.waitingOn(tabId))) {
     holdForReadNow(site, tabId, t.steps());
     t.discard();
     return;
