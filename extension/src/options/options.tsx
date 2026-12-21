@@ -246,7 +246,7 @@ function Home({ textSize, version, onOpen, onStop }: HomeProps) {
         />
       </SettingsSection>
 
-      <SettingsSection id="section-support" label="Support">
+      <SettingsSection id="section-extras" label="Extras">
         <NavRow
           navKey="report"
           icon={<IconBug />}
