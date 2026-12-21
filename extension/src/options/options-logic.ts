@@ -9,7 +9,8 @@ import { scheduleBridgeSend, type BridgeSendReason } from '../bridge';
 import { isProviderId, PROVIDER_META, type ProviderId } from '../types';
 import { siteFor } from '../popup/popup-logic';
 import { toWireDate } from '../wire-date';
-import type { ProviderDiagnostics } from '../diagnostics-report';
+import type { ProviderDiagnostics, ReadOutcomeKind, ReadSummary } from '../diagnostics-report';
+import { isGateResult } from '../read-trace-core';
 
 /** Raw chrome.storage.local.set wrapper — injected so tests can mock it. */
 export type StorageSetter = (
@@ -71,22 +72,67 @@ export async function applyOrderChange(
  * The raw read steps stay in the problem report.
  */
 export function providerStatusLine(p: ProviderDiagnostics): string {
+  const problem = currentProblem(p);
+  // Never read and simply not signed in: a calm fact, not an error.
+  if (!p.readingAge && problem && PROBLEM_BY_RESULT[problem] === 'signed-out') return 'Not signed in';
   const parts: string[] = [];
   if (p.readingAge) {
     parts.push(p.readBy === 'mac-app' ? `Last read ${p.readingAge} by the Mac app` : `Last read ${p.readingAge}`);
   } else {
     parts.push(p.readBy === 'mac-app' ? 'Read by the Mac app, no reading yet' : 'Not read yet');
   }
-  const failed = p.lastRead && !p.lastRead.ok ? p.lastRead.steps.find((s) => s.ok === false) : undefined;
-  const problem = failed
-    ? readProblemText(failed.result, p.id)
-    : p.signedOut
-      ? readProblemText('signed-out', p.id)
-      : p.backoffActive
-        ? readProblemText('backoff', p.id)
-        : null;
-  if (problem) parts.push(problem);
+  if (problem) parts.push(readProblemText(problem, p.id));
   return parts.join(' · ');
+}
+
+function outcomeOf(read: ReadSummary): ReadOutcomeKind {
+  return read.outcome ?? (read.ok ? 'ok' : 'failed');
+}
+
+/** The first step that failed for real (gates and tolerated steps count as ok). */
+function failedResult(read: ReadSummary): string {
+  return read.steps.find((s) => s.ok === false)?.result ?? 'error';
+}
+
+/**
+ * The trace result worth telling the person about now, or null. A failed
+ * last read gives its failure. A read that wasn't attempted gives its gate
+ * only when they can act on it and it still holds (a backoff that's over
+ * says nothing); otherwise the last attempt's failure, if it failed. With no
+ * traces, the stored sign-in and backoff flags decide.
+ */
+function currentProblem(p: ProviderDiagnostics): string | null {
+  const last = p.lastRead;
+  if (last) {
+    const outcome = outcomeOf(last);
+    if (outcome === 'ok') return null;
+    if (outcome === 'failed') return failedResult(last);
+    const gate = last.steps.find((s) => isGateResult(s.result))?.result;
+    if (gate && actionableGate(gate, p)) return gate;
+    const attempt = p.lastAttempt;
+    if (attempt && outcomeOf(attempt) === 'failed') return failedResult(attempt);
+    return null;
+  }
+  if (p.signedOut) return 'signed-out';
+  if (p.backoffActive) return 'backoff';
+  return null;
+}
+
+/** Gates the person can do something about, and only while they still hold. */
+function actionableGate(gate: string, p: ProviderDiagnostics): boolean {
+  switch (gate) {
+    case 'no-tab':
+    case 'tab-not-ready':
+    case 'no-credentials':
+      return true;
+    case 'no-access':
+      return p.siteAccess !== 'granted';
+    case 'backoff':
+      return p.backoffActive;
+    default:
+      // No consent: Settings itself asks for it, so there's nothing to add here.
+      return false;
+  }
 }
 
 type ProblemKind = 'signed-out' | 'no-tab' | 'no-access' | 'rate-limited' | 'unreachable' | 'changed' | 'key-rejected';

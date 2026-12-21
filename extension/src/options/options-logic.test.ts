@@ -276,3 +276,68 @@ test('applyVisibilityToggleFresh: a toggle before the page loaded keeps the stor
   assert.deepEqual(written, result);
   assert.deepEqual(sends, ['settings']);
 });
+
+// ── Status line and the three read outcomes ─────────────────────
+
+function summary(outcome: 'ok' | 'failed' | 'not-attempted', steps: { step: string; result: string; ok?: boolean }[]) {
+  return { ok: outcome === 'ok', outcome, age: '1 min ago', trigger: 'alarm', steps };
+}
+
+test('status: a read stopped at an actionable gate says what to do', () => {
+  const noTab = summary('not-attempted', [{ step: 'tab', result: 'no-tab', ok: true }]);
+  assert.equal(providerStatusLine(diag({ lastRead: noTab })), 'Last read 3 min ago · Open claude.ai in a tab so Tokenomics can read it');
+  const noAccess = summary('not-attempted', [{ step: 'access', result: 'no-access', ok: true }]);
+  assert.equal(
+    providerStatusLine(diag({ lastRead: noAccess, siteAccess: 'missing' })),
+    'Last read 3 min ago · Allow access to claude.ai',
+  );
+  const backoff = summary('not-attempted', [{ step: 'backoff', result: 'backoff', ok: true }]);
+  assert.equal(providerStatusLine(diag({ lastRead: backoff, backoffActive: true })), 'Last read 3 min ago · Waiting after a rate limit');
+});
+
+test('status: a gate that no longer holds says nothing', () => {
+  const backoff = summary('not-attempted', [{ step: 'backoff', result: 'backoff', ok: true }]);
+  assert.equal(providerStatusLine(diag({ lastRead: backoff, backoffActive: false })), 'Last read 3 min ago');
+  const noAccess = summary('not-attempted', [{ step: 'access', result: 'no-access', ok: true }]);
+  assert.equal(providerStatusLine(diag({ lastRead: noAccess, siteAccess: 'granted' })), 'Last read 3 min ago');
+  const noConsent = summary('not-attempted', [{ step: 'consent', result: 'no-consent', ok: true }]);
+  assert.equal(providerStatusLine(diag({ lastRead: noConsent })), 'Last read 3 min ago');
+});
+
+test('status: behind a non-actionable gate, a failed last attempt still shows its problem', () => {
+  const noConsent = summary('not-attempted', [{ step: 'consent', result: 'no-consent', ok: true }]);
+  const failed = summary('failed', [{ step: 'usage', result: 'network-error', ok: false }]);
+  assert.equal(providerStatusLine(diag({ lastRead: noConsent, lastAttempt: failed })), 'Last read 3 min ago · Couldn’t reach claude.ai');
+});
+
+test('status: a tolerated failure is not a problem', () => {
+  // read-trace marks tolerated steps ok in the summary.
+  const ok = summary('ok', [
+    { step: 'subscriptions', result: 'http-403', ok: true },
+    { step: 'usage', result: 'ok', ok: true },
+  ]);
+  assert.equal(providerStatusLine(diag({ lastRead: ok })), 'Last read 3 min ago');
+});
+
+test('status: a failed last read gives its plain-language problem', () => {
+  const failed = summary('failed', [{ step: 'parse', result: 'bad-shape', ok: false }]);
+  assert.equal(providerStatusLine(diag({ lastRead: failed })), 'Last read 3 min ago · Claude changed something; an update may be needed');
+});
+
+test('status: a provider never used reads calmly as "Not signed in"', () => {
+  const never = { hasReading: false, readingAge: null };
+  assert.equal(providerStatusLine(diag({ ...never, signedOut: true })), 'Not signed in');
+  const noCreds = summary('not-attempted', [{ step: 'credentials', result: 'no-credentials', ok: true }]);
+  assert.equal(providerStatusLine(diag({ ...never, lastRead: noCreds })), 'Not signed in');
+  const unauthorized = summary('failed', [{ step: 'usage', result: 'http-401', ok: false }]);
+  assert.equal(providerStatusLine(diag({ ...never, lastRead: unauthorized })), 'Not signed in');
+  assert.equal(providerStatusLine(diag({ ...never })), 'Not read yet');
+});
+
+test('status: signed out after a past reading asks them to sign in again', () => {
+  const unauthorized = summary('failed', [{ step: 'usage', result: 'http-401', ok: false }]);
+  assert.equal(
+    providerStatusLine(diag({ readingAge: '2 days ago', lastRead: unauthorized })),
+    'Last read 2 days ago · Not signed in: open claude.ai and sign in',
+  );
+});
