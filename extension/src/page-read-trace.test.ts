@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { clearHeldReadings, holdForReadNow, readWordResult, tracePageReads } from './page-read-trace';
-import { firstFailureIndex, setTraceSink, type ReadTrace } from './read-trace-core';
+import { firstFailureIndex, sanitizeStep, setTraceSink, type ReadTrace } from './read-trace-core';
+import { askPageReadersToReadNow, createPageReadWaiters } from './page-readers';
 import type { PageReadSummary } from './page-readers';
 
 const GEMINI = 'https://gemini.google.com/*' as const;
@@ -87,15 +88,21 @@ test('gemini: a reading that arrived during the read-now is folded into its trac
   assert.equal(line(again)?.length, 5);
 });
 
-test('suno: only a private tab open is not a failure', () => {
-  const [suno] = traced({
-    asked: 0,
-    answered: 0,
-    queries: [{ pattern: SUNO, found: 1 }],
-    tabs: [{ pattern: SUNO, tabId: null, result: 'skipped', reason: 'incognito' }],
-  });
+test('privacy: a private tab leaves no trace of itself — no count, no step, no label', async () => {
+  const tabs = {
+    async query() {
+      return [{ id: 4, incognito: true, url: 'https://suno.com/create' }];
+    },
+    async sendMessage() {
+      return undefined;
+    },
+  };
+  const summary = await askPageReadersToReadNow(tabs, createPageReadWaiters(), { timeoutMs: 10, patterns: [SUNO] });
+  const [suno] = traced(summary);
   assert.equal(suno?.ok, true);
-  assert.deepEqual(line(suno), ['tabs ok (1)', 'tab skipped (incognito)']);
+  assert.deepEqual(line(suno), ['tabs skipped (0)']);
+  assert.ok(!JSON.stringify(suno).includes('incognito'));
+  assert.equal(sanitizeStep({ step: 'tab', result: 'skipped', detail: 'incognito' })?.detail, undefined, 'not an allowed label any more');
 });
 
 test('gemini: the site refused the in-page request; the first failure is the read', () => {
@@ -147,13 +154,13 @@ test('suno and gemini asked together give one trace each; skipped tabs say why',
     ],
     tabs: [
       { pattern: SUNO, tabId: 3, result: 'send-failed', error: 'Error: Could not establish connection' },
-      { pattern: SUNO, tabId: null, result: 'skipped', reason: 'incognito' },
+      { pattern: SUNO, tabId: null, result: 'skipped', reason: 'no-id' },
       { pattern: GEMINI, tabId: 7, result: 'answered', outcome: { site: 'gemini', consent: false, read: 'none', relay: 'skipped' } },
     ],
   });
   assert.deepEqual(traces.map((t) => t.provider), ['geminiConsumer', 'suno']);
   assert.deepEqual(line(traces[0]), ['tabs ok (1)', 'ask ok', 'page-consent no-consent', 'read skipped', 'relay skipped']);
-  assert.deepEqual(line(traces[1]), ['tabs ok (2)', 'ask no-answer', 'tab skipped (incognito)']);
+  assert.deepEqual(line(traces[1]), ['tabs ok (2)', 'ask no-answer', 'tab skipped (no-id)']);
 });
 
 test('read words map to the trace vocabulary; anything unknown is `error`', () => {

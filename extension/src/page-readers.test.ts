@@ -135,17 +135,33 @@ test('page readers: a failing tabs.query does not reject or stop the other site'
   ]);
 });
 
-test('page readers: private-window, discarded and id-less tabs are not asked', async () => {
+test('page readers: discarded and id-less tabs are not asked; private-window tabs are not even counted', async () => {
   const f = fakeTabs({
     [GEMINI]: [{ id: 1, incognito: true }, { id: 2, discarded: true }, {}, { id: 3 }],
   });
   const summary = await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000 });
   assert.deepEqual(f.sent.map((s) => s.tabId), [3]);
   assert.deepEqual([summary.asked, summary.answered], [1, 1]);
+  assert.equal(summary.queries[0]?.found, 3, 'the private tab is left out of the count');
   assert.deepEqual(
     summary.tabs.filter((t) => t.result === 'skipped').map((t) => [t.tabId, t.result === 'skipped' && t.reason]),
-    [[1, 'incognito'], [2, 'discarded'], [null, 'no-id']],
+    [[2, 'discarded'], [null, 'no-id']],
   );
+  assert.ok(!describePageReads(summary).includes('incognito'));
+});
+
+test('page readers: a private tab found only by the all-tabs fallback is not counted either', async () => {
+  const api = {
+    async query({ url }: { url?: string }) {
+      return url === undefined ? [{ id: 1, incognito: true, url: 'https://gemini.google.com/app' }, { id: 2, url: 'https://example.org/' }] : [];
+    },
+    async sendMessage() {
+      return undefined;
+    },
+  };
+  const summary = await askPageReadersToReadNow(api, createPageReadWaiters(), { timeoutMs: 10, patterns: [GEMINI] });
+  assert.deepEqual(summary.queries, [{ pattern: GEMINI, found: 0, fallback: { total: 1, withUrl: 1 } }]);
+  assert.deepEqual(summary.tabs, []);
 });
 
 test('page readers: patterns narrow the read to one site', async () => {
@@ -298,11 +314,11 @@ test('outcomes from a message are rebuilt from known words and capped labels', (
 // ── self-test lines ──────────────────────────────────────────────────────────
 
 test('page readers: the self-test line names each site, its tab count and each hop', async () => {
-  const f = fakeTabs({ [GEMINI]: [{ id: 1 }, { id: 2, incognito: true }] });
+  const f = fakeTabs({ [GEMINI]: [{ id: 1 }, { id: 2, incognito: true }, { id: 3, discarded: true }] });
   const line = describePageReads(await askPageReadersToReadNow(f.api, f.waiters, { timeoutMs: 1_000 }));
   assert.equal(
     line,
-    'gemini.google.com: query 2 tabs; tab 1: consent yes, main answered, read http-400, relay skipped; tab 2: skipped (incognito)' +
+    'gemini.google.com: query 2 tabs; tab 1: consent yes, main answered, read http-400, relay skipped; tab 3: skipped (discarded)' +
       ' | suno.com: url query 0; all tabs 2, 0 with url, 0 on the site',
   );
   assert.equal(

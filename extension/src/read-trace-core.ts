@@ -141,7 +141,6 @@ export const TRACE_DETAIL_LABELS = [
   'estimate',
   'cleared',
   'partial',
-  'incognito',
   'discarded',
   'no-id',
   'no-host',

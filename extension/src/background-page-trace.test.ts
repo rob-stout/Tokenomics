@@ -111,3 +111,14 @@ test('worker: Refresh with no Gemini tab open records no failure for Gemini', as
   assert.equal(traces[0]?.ok, true);
   assert.deepEqual(traces[0]?.steps.map((s) => `${s.step} ${s.result}`), ['tabs skipped']);
 });
+
+test('worker: a reading from a private-window tab leaves no trace', async () => {
+  resetMockBrowser();
+  const traces = await geminiTraces(() =>
+    send(
+      { kind: 'GEMINI_USAGE', snapshot: { ...SNAPSHOT, shortWindow: { ...SNAPSHOT.shortWindow, utilization: 33 } } } as ExtensionMessage,
+      { tab: { id: 9, incognito: true }, url: GEMINI_TAB.url } as { tab: { id: number } },
+    ),
+  );
+  assert.deepEqual(traces, []);
+});

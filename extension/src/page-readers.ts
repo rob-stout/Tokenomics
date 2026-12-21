@@ -355,6 +355,15 @@ export interface PageReaderQuery {
  * 0 again a minute apart), so an empty answer is checked against every tab's
  * own `url`. Never rejects.
  */
+/**
+ * Private-window tabs are left out before anything counts them: their usage
+ * is never read, and no count, step or log line may say one is open (as
+ * orderSiteTabs does for the cookie readers).
+ */
+function notPrivate(tabs: readonly PageReaderTab[]): PageReaderTab[] {
+  return tabs.filter((t) => t.incognito !== true);
+}
+
 export async function findSiteTabs(
   tabs: PageReaderTabsApi,
   pattern: PageReaderPattern,
@@ -362,13 +371,13 @@ export async function findSiteTabs(
   let byUrl: PageReaderTab[] = [];
   let error: string | undefined;
   try {
-    byUrl = await tabs.query({ url: pattern });
+    byUrl = notPrivate(await tabs.query({ url: pattern }));
   } catch (err) {
     error = errorLabel(err);
   }
   if (byUrl.length > 0) return { tabs: byUrl, query: { pattern, found: byUrl.length } };
   try {
-    const all = await tabs.query({});
+    const all = notPrivate(await tabs.query({}));
     const host = hostOfPattern(pattern);
     const matching = all.filter((t) => hostOfUrl(t.url) === host);
     const query: PageReaderQuery = {
@@ -403,7 +412,7 @@ type AskResult =
 
 export type PageReaderTabResult =
   | ({ pattern: PageReaderPattern; tabId: number; reattach?: ReattachNote } & AskResult)
-  | { pattern: PageReaderPattern; tabId: number | null; result: 'skipped'; reason: 'incognito' | 'discarded' | 'no-id' };
+  | { pattern: PageReaderPattern; tabId: number | null; result: 'skipped'; reason: 'discarded' | 'no-id' };
 
 /** Injects a page reader's scripts into one tab again. Never rejects. */
 export type PageReaderHeal = (
@@ -490,8 +499,7 @@ async function askTab(
   return { pattern, tabId, ...second, reattach };
 }
 
-function skipReason(tab: PageReaderTab): 'incognito' | 'discarded' | 'no-id' | null {
-  if (tab.incognito === true) return 'incognito';
+function skipReason(tab: PageReaderTab): 'discarded' | 'no-id' | null {
   if (tab.discarded === true) return 'discarded';
   if (typeof tab.id !== 'number') return 'no-id';
   return null;
@@ -500,7 +508,7 @@ function skipReason(tab: PageReaderTab): 'incognito' | 'discarded' | 'no-id' | n
 /**
  * Asks every open page-reader tab to read now and resolves when all have
  * answered or timed out. Never rejects: a dead tab is not a failed refresh.
- * Private windows are left out (their usage is never read), and discarded
+ * Private windows are never seen (findSiteTabs leaves them out), and discarded
  * tabs have no script running to answer. `patterns` narrows it to one site
  * (the self-test reads one provider at a time).
  */

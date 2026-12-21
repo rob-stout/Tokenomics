@@ -432,7 +432,8 @@ browser.runtime.onMessage.addListener(
     // Self-test builds: each page-reader copy says when it starts, takes a
     // page over or retires (page-copy.ts), so copies per tab can be counted.
     if (msg.kind === 'PAGE_READER_STATUS') {
-      if (__DIAGNOSTICS__) {
+      // Nothing about a private window goes in the log, not even that it has a tab.
+      if (__DIAGNOSTICS__ && sender.tab?.incognito !== true) {
         const copy = /^[a-z0-9]{1,16}$/.test(msg.copy) ? msg.copy : 'invalid';
         const status = ['started', 'took over', 'retired'].includes(msg.status) ? msg.status : 'invalid';
         bootLine(`page reader copy ${msg.site === 'suno' ? 'suno' : 'gemini'} ${copy} in tab ${sender.tab?.id ?? '?'}: ${status}`);
@@ -441,14 +442,16 @@ browser.runtime.onMessage.addListener(
     }
 
     // Self-test builds: say a page reader's reading arrived (never its values).
-    const received = (outcome: string) =>
-      bootLine(`received ${msg.kind} from tab ${sender.tab?.id ?? '?'}; ${outcome}`);
+    const fromPrivateTab = sender?.tab?.incognito === true;
+    const received = (outcome: string) => {
+      if (!fromPrivateTab) bootLine(`received ${msg.kind} from tab ${sender.tab?.id ?? '?'}; ${outcome}`);
+    };
 
     // Before consent, drop anything that carries user data (tokens, usage).
     // CHATGPT_SET_PLAN is a plain user preference from the options page.
     if (msg.kind !== 'CHATGPT_SET_PLAN' && !(await hasConsent())) {
       if (msg.kind === 'GEMINI_USAGE' || msg.kind === 'SUNO_BILLING') {
-        startTrace(msg.kind === 'GEMINI_USAGE' ? 'geminiConsumer' : 'suno', 'page').step('consent', 'no-consent').end();
+        if (!fromPrivateTab) startTrace(msg.kind === 'GEMINI_USAGE' ? 'geminiConsumer' : 'suno', 'page').step('consent', 'no-consent').end();
         if (__DIAGNOSTICS__) received('dropped: no consent');
       }
       return { kind: 'ACK' };
@@ -475,7 +478,7 @@ browser.runtime.onMessage.addListener(
         scheduleBridgeSend('snapshot');
         traceStored(t);
       } finally {
-        endPageReading(t, 'gemini', sender.tab?.id);
+        endPageReading(t, 'gemini', sender.tab);
       }
       await updateBadge();
       console.log('[tokenomics] gemini consumer snapshot received', msg.snapshot);
@@ -536,7 +539,7 @@ browser.runtime.onMessage.addListener(
         scheduleBridgeSend('snapshot');
         traceStored(t);
       } finally {
-        endPageReading(t, 'suno', sender.tab?.id);
+        endPageReading(t, 'suno', sender.tab);
       }
       await updateBadge();
       console.log('[tokenomics] suno snapshot received', snapshot);
@@ -761,7 +764,13 @@ async function accessOrNote(provider: TabReadProvider, t: TraceRecorder): Promis
  * tab: then the reading is that read's answer, and its steps go into the
  * read-now trace instead (one read, one trace).
  */
-function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tabId: number | undefined): void {
+function endPageReading(t: TraceRecorder, site: 'gemini' | 'suno', tab: { id?: number; incognito?: boolean } | undefined): void {
+  // A private window's reading leaves no trace (no step, count or log line says it was there).
+  if (tab?.incognito === true) {
+    t.discard();
+    return;
+  }
+  const tabId = tab?.id;
   if (typeof tabId === 'number' && pageReadWaiters.waitingOn(tabId)) {
     holdForReadNow(site, tabId, t.steps());
     t.discard();
