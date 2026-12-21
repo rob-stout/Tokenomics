@@ -26,6 +26,12 @@ body {
   min-height: 100vh;
 }
 
+/* Lifts the 100vh floor while the popup shrinks back after the display-mode
+   menu grew it (DisplayModeMenu), so the window can return to content height. */
+html.display-mode-shrinking .popup {
+  min-height: 0;
+}
+
 /* ── Header ─────────────────────────────────────────── */
 
 .header {
@@ -572,6 +578,10 @@ button.empty-state__cta {
   bottom: calc(100% + 4px);
   right: 0;
   min-width: 200px;
+  /* DisplayModeMenu grows the popup to fit the menu and sets max-height to the
+     room it actually got; past that (the browser's height cap) it scrolls. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--s-1);
   background: var(--widget-surface);
   border: 1px solid var(--widget-divider);

@@ -313,6 +313,44 @@ export function settleDurationMs(fromDeg: number): number {
   return remaining * REFRESH_TURN_MS * EASE_OUT_START_SPEED;
 }
 
+// ── Display-mode menu fit ────────────────────────────────────────
+
+/** Space between the footer button and the menu (popup.css `.display-mode__panel`). */
+export const MENU_ANCHOR_GAP_PX = 4;
+/** Space kept between the menu and the popup's top edge. */
+export const MENU_EDGE_MARGIN_PX = 8;
+/** Chrome and Edge stop growing an extension popup at 600px tall. */
+export const POPUP_MAX_HEIGHT_PX = 600;
+
+export interface MenuFit {
+  /** Height to hold the popup at while the menu is open, so the browser grows it. */
+  popupMinHeight: number;
+  /** Tallest the menu can be in the popup as it is now; it scrolls past this. */
+  panelMaxHeight: number;
+}
+
+/**
+ * The menu opens upward from a button on the popup's bottom edge, and a popup
+ * can't draw outside its own window. So the popup grows (up to the browser's
+ * cap) to fit the whole menu, and the menu scrolls within whatever room it
+ * gets. `menuHeight` is the menu's full height; `anchorTop` is the button's
+ * top in the current viewport. The answer doesn't change once the popup has
+ * grown, so it's safe to recompute on every resize.
+ */
+export function displayMenuFit(args: {
+  menuHeight: number;
+  anchorTop: number;
+  viewportHeight: number;
+}): MenuFit {
+  const { menuHeight, anchorTop, viewportHeight } = args;
+  const belowAnchor = Math.max(0, viewportHeight - anchorTop);
+  const needed = Math.ceil(menuHeight + MENU_ANCHOR_GAP_PX + MENU_EDGE_MARGIN_PX + belowAnchor);
+  return {
+    popupMinHeight: Math.min(needed, POPUP_MAX_HEIGHT_PX),
+    panelMaxHeight: Math.max(0, Math.floor(anchorTop - MENU_ANCHOR_GAP_PX - MENU_EDGE_MARGIN_PX)),
+  };
+}
+
 // ── Mac app banner ───────────────────────────────────────────────
 
 /** Beyond this the last exchange is too old to call the Mac app connected. */

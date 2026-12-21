@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { PROVIDER_META, type ProviderId } from '../../types';
+import { displayMenuFit } from '../popup-logic';
 import { IconCheck, IconChevronDown, IconCircleCircle, IconPinFill } from './icons';
 
 interface Props {
@@ -7,6 +8,98 @@ interface Props {
   pinnedProvider: ProviderId | null;
   onSetSmart: () => void;
   onTogglePin: (provider: ProviderId) => void;
+}
+
+// ── Popup height while the menu is open ──────────────────────────
+
+/**
+ * Set on <html> while the popup shrinks back after the menu closes. The popup
+ * is `min-height: 100vh`, and the browser sizes the window from the page's
+ * height, so once grown the page would hold the window at the grown height.
+ * This lifts that floor until the window has shrunk to fit the content.
+ */
+const SHRINKING_CLASS = 'display-mode-shrinking';
+/** Wait this long after the last resize before restoring the floor (Safari may resize in steps). */
+const SHRINK_SETTLE_MS = 150;
+/** Restore the floor anyway if the window never resizes (it may already fit). */
+const SHRINK_FALLBACK_MS = 1000;
+
+let finishShrinking: (() => void) | null = null;
+
+function shrinkPopupBack(): void {
+  finishShrinking?.();
+  const root = document.documentElement;
+  let timer = setTimeout(finish, SHRINK_FALLBACK_MS);
+  function onResize() {
+    clearTimeout(timer);
+    timer = setTimeout(finish, SHRINK_SETTLE_MS);
+  }
+  function finish() {
+    clearTimeout(timer);
+    window.removeEventListener('resize', onResize);
+    root.classList.remove(SHRINKING_CLASS);
+    if (finishShrinking === finish) finishShrinking = null;
+  }
+  root.classList.add(SHRINKING_CLASS);
+  window.addEventListener('resize', onResize);
+  finishShrinking = finish;
+}
+
+/** Scrolls the panel (only the panel, never the page) so the checked item shows. */
+function revealCheckedItem(panel: HTMLElement): void {
+  const item = panel.querySelector<HTMLElement>('[aria-checked="true"]');
+  if (!item) return;
+  const top = item.offsetTop;
+  const bottom = top + item.offsetHeight;
+  if (top < panel.scrollTop) {
+    panel.scrollTop = top;
+  } else if (bottom > panel.scrollTop + panel.clientHeight) {
+    panel.scrollTop = bottom - panel.clientHeight;
+  }
+}
+
+/**
+ * While the menu is open: holds the popup tall enough for the whole menu (the
+ * browser grows the window to match) and caps the menu to the room it has,
+ * scrolling inside, for when the browser won't grow that far.
+ */
+function useMenuFit(
+  open: boolean,
+  containerRef: { current: HTMLElement | null },
+  panelRef: { current: HTMLElement | null },
+) {
+  useLayoutEffect(() => {
+    const anchor = containerRef.current;
+    const panel = panelRef.current;
+    if (!open || !anchor || !panel) return;
+    finishShrinking?.();
+
+    const body = document.body;
+    const startHeight = window.innerHeight;
+    // Measured once, before any cap: the menu's full height, borders included.
+    const menuHeight = panel.scrollHeight + panel.offsetHeight - panel.clientHeight;
+
+    const fit = (): number => {
+      const { popupMinHeight, panelMaxHeight } = displayMenuFit({
+        menuHeight,
+        anchorTop: anchor.getBoundingClientRect().top,
+        viewportHeight: window.innerHeight,
+      });
+      body.style.minHeight = `${popupMinHeight}px`;
+      panel.style.maxHeight = `${panelMaxHeight}px`;
+      revealCheckedItem(panel);
+      return popupMinHeight;
+    };
+
+    const asksToGrow = fit() > startHeight;
+    const onResize = () => void fit();
+    window.addEventListener('resize', onResize);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      body.style.minHeight = '';
+      if (asksToGrow || window.innerHeight > startHeight) shrinkPopupBack();
+    };
+  }, [open]);
 }
 
 export function DisplayModeMenu({
@@ -17,6 +110,7 @@ export function DisplayModeMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const isSmart = pinnedProvider === null;
 
   useEffect(() => {
@@ -37,6 +131,8 @@ export function DisplayModeMenu({
     };
   }, [open]);
 
+  useMenuFit(open, containerRef, panelRef);
+
   return (
     <div class="display-mode" ref={containerRef}>
       <button
@@ -52,7 +148,7 @@ export function DisplayModeMenu({
       </button>
 
       {open ? (
-        <div class="display-mode__panel" role="menu">
+        <div class="display-mode__panel" role="menu" ref={panelRef}>
           <div class="display-mode__heading">Toolbar Display</div>
 
           <button
