@@ -134,11 +134,6 @@ async function bundle(entry: string): Promise<string> {
   return out.outputFiles[0].text;
 }
 
-function fakeRoot() {
-  const attrs: Record<string, string> = {};
-  return { attrs, getAttribute: (n: string) => attrs[n] ?? null, setAttribute: (n: string, v: string) => void (attrs[n] = v) };
-}
-
 /** A page window just big enough for the MAIN scripts; messages are delivered by hand. */
 function fakePage(extra: Record<string, unknown> = {}, hostname = 'gemini.google.com') {
   const listeners: ((e: unknown) => void)[] = [];
@@ -163,8 +158,9 @@ function fakePage(extra: Record<string, unknown> = {}, hostname = 'gemini.google
       return new Response('');
     },
     location: { hostname },
-    // <html>, where page copies claim the page (page-copy.ts).
-    document: { documentElement: fakeRoot() },
+    // The page's document: copies settle which one runs with events on it (page-copy.ts).
+    document: new EventTarget(),
+    CustomEvent,
     ...extra,
   };
   page.window = page;
@@ -188,7 +184,10 @@ test('gemini-main run twice in one page: the newer copy reads, the older retires
   const p = fakePage({ WIZ_global_data: { SNlM0e: 'at', FdrFJe: 'sid', cfb2h: 'bl' }, fetch: async () => (fetched += 1, new Response('')) });
   let cleared = 0;
   p.page.clearInterval = () => void (cleared += 1);
+  // Start times a millisecond apart could tie; pin them so the second is newer.
+  runInNewContext('Date.now = () => 1000', p.page);
   runInNewContext(code, p.page);
+  runInNewContext('Date.now = () => 2000', p.page);
   runInNewContext(code, p.page);
   p.send({ tag: GEMINI_TAG, kind: 'GO' });
   await ticks();
@@ -358,10 +357,12 @@ test('gemini-main: an injected copy takes over from an old copy that still looks
   const code = await bundle('src/content/gemini-main.ts');
   let fetched = 0;
   const p = fakePage({ ...TOKENS, fetch: async () => (fetched += 1, new Response('')) });
+  runInNewContext('Date.now = () => 1000', p.page);
   runInNewContext(code, p.page); // the copy from page load
   p.send({ tag: GEMINI_TAG, kind: 'GO' });
   await ticks();
   const afterLoad = fetched;
+  runInNewContext('Date.now = () => 2000', p.page);
   runInNewContext(code, p.page); // injected after the tab stopped answering
   p.send({ tag: GEMINI_TAG, kind: 'GO' });
   await ticks();

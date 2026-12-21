@@ -7,15 +7,23 @@
  */
 export const AFTER_ACTIVITY_MS = [5_000, 30_000, 90_000] as const;
 
-export function watchActivity(pattern: RegExp, onActivity: () => void): void {
+/** Returns a stop function (a page reader that retires stops watching). */
+export function watchActivity(pattern: RegExp, onActivity: () => void): () => void {
   let timers: number[] = [];
+  let observer: PerformanceObserver | null = null;
   try {
-    new PerformanceObserver((list) => {
+    observer = new PerformanceObserver((list) => {
       if (!list.getEntries().some((e) => pattern.test(e.name))) return;
       timers.forEach((t) => window.clearTimeout(t));
       timers = AFTER_ACTIVITY_MS.map((ms) => window.setTimeout(onActivity, ms));
-    }).observe({ type: 'resource', buffered: false });
+    });
+    observer.observe({ type: 'resource', buffered: false });
   } catch {
     // No PerformanceObserver: the periodic refresh still covers it.
   }
+  return () => {
+    observer?.disconnect();
+    timers.forEach((t) => window.clearTimeout(t));
+    timers = [];
+  };
 }

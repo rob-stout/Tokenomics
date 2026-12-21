@@ -1,47 +1,82 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { claimPageCopy, type AttributeRoot } from './page-copy';
+import { claimPageCopy, compareKeys, COPY_EVENT, newCopyKey } from './page-copy';
 
-function root(): AttributeRoot & { attrs: Record<string, string> } {
-  const attrs: Record<string, string> = {};
-  return { attrs, getAttribute: (n) => attrs[n] ?? null, setAttribute: (n, v) => void (attrs[n] = v) };
-}
+/** One document shared by every copy (every world in a page shares it). */
+const page = () => new EventTarget();
 
-test('page copy: the first copy holds the page', () => {
-  const doc = { documentElement: root() };
-  const a = claimPageCopy(doc, 'data-x', 'a');
-  assert.equal(a.tookOver, false);
-  assert.equal(a.isCurrent(), true);
+test('page copy: a page with one copy never retires it, however often it checks', () => {
+  const doc = page();
+  const only = claimPageCopy(doc, 'suno', { key: '100.a' });
+  for (let i = 0; i < 5; i += 1) assert.equal(only.isCurrent(), true);
+  assert.equal(only.tookOver, false);
 });
 
-test('page copy: a newer copy takes over from one that still looks alive (same world or another), and the old one retires for good', () => {
-  // Both worlds see the same <html>; neither copy's own liveness matters.
-  const doc = { documentElement: root() };
-  const old = claimPageCopy(doc, 'data-x', 'old');
-  const injected = claimPageCopy(doc, 'data-x', 'new');
-  assert.equal(injected.tookOver, true);
+test('page copy: a newer copy takes over (same world or another: same document), and the old one retires for good', () => {
+  const doc = page();
+  const old = claimPageCopy(doc, 'suno', { key: '100.a' });
+  let stopped = 0;
+  old.onRetire(() => (stopped += 1));
+  const injected = claimPageCopy(doc, 'suno', { key: '200.b' });
+  assert.equal(stopped, 1, 'the old copy stopped as the new one announced');
+  assert.equal(old.isCurrent(), false);
   assert.equal(injected.isCurrent(), true);
-  assert.equal(old.isCurrent(), false, 'the old copy stops reading');
-  // Even if something wrote its token back later, a retired copy stays retired.
-  doc.documentElement.setAttribute('data-x', 'old');
+  assert.equal(injected.tookOver, true);
+  // Nothing brings a retired copy back.
+  claimPageCopy(doc, 'suno', { key: '050.c' });
   assert.equal(old.isCurrent(), false);
 });
 
-test('page copy: a copy started before <html> existed claims at its first check', () => {
-  const doc: { documentElement: ReturnType<typeof root> | null } = { documentElement: null };
-  const early = claimPageCopy(doc, 'data-x', 'early');
-  assert.equal(early.isCurrent(), true);
-  doc.documentElement = root();
-  assert.equal(early.isCurrent(), true);
-  assert.equal(doc.documentElement.attrs['data-x'], 'early');
-  claimPageCopy(doc, 'data-x', 'later');
-  assert.equal(early.isCurrent(), false);
+test('page copy: an older copy that starts late learns at once that it is not the newest', () => {
+  const doc = page();
+  const newer = claimPageCopy(doc, 'gemini', { key: '200.a' });
+  const late = claimPageCopy(doc, 'gemini', { key: '100.z' });
+  assert.equal(late.isCurrent(), false);
+  assert.equal(newer.isCurrent(), true);
 });
 
-test('page copy: separate attributes never interfere (relay vs MAIN vs Suno)', () => {
-  const doc = { documentElement: root() };
-  const relay = claimPageCopy(doc, 'data-relay', 'r');
-  const main = claimPageCopy(doc, 'data-main', 'm');
+test('page copy: same-tick starts are settled by the random part', () => {
+  const doc = page();
+  const a = claimPageCopy(doc, 'suno', { key: '100.b' });
+  const b = claimPageCopy(doc, 'suno', { key: '100.a' });
+  assert.equal(a.isCurrent(), true);
+  assert.equal(b.isCurrent(), false);
+  assert.ok(compareKeys('100.b', '100.a') > 0);
+  assert.ok(compareKeys('101.a', '100.z') > 0);
+});
+
+test('page copy: a copy that missed the first event converges at its next check', () => {
+  const doc = page();
+  const old = claimPageCopy(doc, 'suno', { key: '100.a' });
+  // A newer copy whose first announcement never reached the old one.
+  let dropped = false;
+  const lossy = {
+    addEventListener: doc.addEventListener.bind(doc),
+    removeEventListener: doc.removeEventListener.bind(doc),
+    dispatchEvent: (event: Event) => {
+      if (!dropped) {
+        dropped = true;
+        return true;
+      }
+      return doc.dispatchEvent(event);
+    },
+  };
+  const newer = claimPageCopy(lossy, 'suno', { key: '200.b' });
+  assert.equal(old.isCurrent(), false, "its own check asks, and the newer copy answers");
+  assert.equal(newer.isCurrent(), true);
+});
+
+test('page copy: sites never interfere, and foreign or malformed events are ignored', () => {
+  const doc = page();
+  const relay = claimPageCopy(doc, 'gemini-relay', { key: '100.a' });
+  claimPageCopy(doc, 'gemini-main', { key: '200.a' });
+  claimPageCopy(doc, 'suno', { key: '300.a' });
+  for (const detail of ['gemini-relay|here|abc', 'gemini-relay|here', { evil: true }, 'gemini-relay|boom|999.a']) {
+    doc.dispatchEvent(new CustomEvent(COPY_EVENT, { detail }));
+  }
   assert.equal(relay.isCurrent(), true);
-  assert.equal(main.isCurrent(), true);
+});
+
+test('page copy: keys are time-ordered strings', () => {
+  assert.match(newCopyKey(123, () => 0.5), /^123\.[a-z0-9]+$/);
 });

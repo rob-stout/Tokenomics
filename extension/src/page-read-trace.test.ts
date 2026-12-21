@@ -126,23 +126,62 @@ test('gemini: the site refused the in-page request; the first failure is the rea
   assert.ok(!JSON.stringify(gemini).includes('secret'), 'the error label is not carried over');
 });
 
-test('gemini: a silent tab that could not be repaired (no access) names the repair', () => {
-  const [gemini] = traced({
+const unrepaired = (detail: string, result: 'timeout' | 'send-failed' = 'timeout') =>
+  traced({
     asked: 1,
     answered: 0,
     queries: [{ pattern: GEMINI, found: 1 }],
-    tabs: [{ pattern: GEMINI, tabId: 7, result: 'timeout', reattach: { before: 'timeout', attached: 'none', detail: 'no access' } }],
-  });
-  assert.deepEqual(line(gemini), ['tabs ok (1)', 'ask no-answer', 'reattach no-access']);
-  assert.equal(firstFailure(gemini), 'ask');
-  // c81a040: a re-attach that ran out of time reports its error label.
-  const [slow] = traced({
-    asked: 1,
-    answered: 0,
-    queries: [{ pattern: GEMINI, found: 1 }],
-    tabs: [{ pattern: GEMINI, tabId: 7, result: 'timeout', reattach: { before: 'timeout', attached: 'none', detail: 'TimeoutError: re-attach took longer than 3000 ms' } }],
-  });
+    tabs: [
+      result === 'timeout'
+        ? { pattern: GEMINI, tabId: 7, result, reattach: { before: 'no ping answer', attached: 'none', detail } }
+        : { pattern: GEMINI, tabId: 7, result, error: 'Error: Could not establish connection', reattach: { before: 'send-failed: Error: x', attached: 'none', detail } },
+    ],
+  })[0];
+
+test('repair: a silent tab that can’t be repaired for a gate reason is not attempted, never inject-failed', () => {
+  for (const [detail, gate] of [['no access', 'no-access'], ['no consent', 'no-consent'], ['tab not loaded', 'tab-not-ready'], ['tab frozen', 'tab-not-ready']] as const) {
+    const gemini = unrepaired(detail);
+    assert.deepEqual(line(gemini), ['tabs ok (1)', 'ping no-answer', `reattach ${gate}`], detail);
+    assert.equal(gemini?.outcome, 'not-attempted', detail);
+    assert.equal(firstFailure(gemini), undefined, detail);
+  }
+});
+
+test('repair: a repair limit or a failed injection leaves the dead copy as the first failure', () => {
+  const limited = unrepaired('repair limit');
+  assert.deepEqual(line(limited), ['tabs ok (1)', 'ping no-answer', 'reattach skipped']);
+  assert.equal(limited?.outcome, 'failed');
+  assert.equal(firstFailure(limited), 'ping');
+  const slow = unrepaired('TimeoutError: re-attach took longer than 3000 ms', 'send-failed');
   assert.deepEqual(line(slow)?.slice(-1), ['reattach timeout']);
+  assert.deepEqual(line(unrepaired('Error: Cannot access contents of the page'))?.slice(-1), ['reattach inject-failed']);
+});
+
+test('repair: ping → reattach → ask, and a live copy’s ping is recorded', () => {
+  const [repaired] = traced({
+    asked: 1,
+    answered: 1,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [
+      {
+        pattern: GEMINI,
+        tabId: 7,
+        result: 'answered',
+        outcome: { site: 'gemini', consent: true, mainWorld: 'answered', read: 'ok', relay: 'ok' },
+        reattach: { before: 'no ping answer', attached: 'all', detail: 'all scripts' },
+      },
+    ],
+  });
+  assert.deepEqual(line(repaired), ['tabs ok (1)', 'ping no-answer', 'reattach ok', 'ask ok', 'page-consent ok', 'main-world ok', 'read ok', 'relay ok']);
+  assert.equal(repaired?.outcome, 'ok');
+  const [live] = traced({
+    asked: 1,
+    answered: 0,
+    queries: [{ pattern: GEMINI, found: 1 }],
+    tabs: [{ pattern: GEMINI, tabId: 7, ping: 'answered', result: 'timeout' }],
+  });
+  assert.deepEqual(line(live), ['tabs ok (1)', 'ping ok', 'ask timeout']);
+  assert.equal(firstFailure(live), 'ask', 'a live but slow tab: the read timed out');
 });
 
 test('suno and gemini asked together give one trace each; skipped tabs say why', () => {

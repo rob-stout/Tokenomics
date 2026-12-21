@@ -92,6 +92,7 @@ export const TRACE_STEPS = [
   'sync',
   // Page readers (Gemini, Suno): the hops of a "read now"
   'tabs',
+  'ping',
   'ask',
   'reattach',
   'page-consent',

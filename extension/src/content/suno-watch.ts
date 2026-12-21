@@ -38,85 +38,95 @@ const RETRY_DELAYS_MS = [5_000, 20_000];
 
 // Top frame of suno.com only (see mayStartPageReader).
 if (mayStartPageReader(window, 'suno.com')) {
+  // Declared before the copy check below, which can retire this copy at once
+  // (an older copy that started late), so stopping never meets them unset.
+  let timerId: number | undefined;
+  let onVisible: (() => void) | undefined;
+  let stopWatching: (() => void) | undefined;
+  let onRuntimeMessage: ((message: unknown) => undefined) | undefined;
+  let stopped = false;
+  function stop(): void {
+    stopped = true;
+    if (timerId !== undefined) window.clearInterval(timerId);
+    if (onVisible) document.removeEventListener('visibilitychange', onVisible);
+    stopWatching?.();
+  }
+
   // Newest copy wins (page-copy.ts): this copy takes the page over from any
-  // older one (cut off by an update, or a duplicate in another world), which
-  // stops its timer and goes quiet when it sees the newer claim, so billing
-  // is never fetched twice.
-  const copy = claimPageCopy(document, 'data-tokenomics-suno');
+  // older one that hears of it (cut off by an update, or a copy in another
+  // world), which stops its timer and goes quiet. A copy from released 1.1.5
+  // doesn't listen: it keeps its own 4-minute poll until the tab reloads, so
+  // until then billing can be fetched by both.
+  const copy = claimPageCopy(document, 'suno');
   const status = (s: PageReaderStatus['status']) => {
     if (!__DIAGNOSTICS__) return;
     const message: ExtensionMessage = { kind: 'PAGE_READER_STATUS', site: 'suno', copy: copy.token, status: s };
     void browser.runtime.sendMessage(message).catch(() => undefined);
   };
-  let stopped = false;
-
-  function mayRead(): boolean {
-    if (stopped) return false;
-    if (!copy.isCurrent()) {
-      stop();
-      status('retired');
-      return false;
-    }
-    return true;
-  }
-
-  const reader = createSunoReader({
-    hasConsent,
-    readToken: () => readSessionToken(document.cookie),
-    fetchBilling: (token, signal) => fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` }, signal }),
-    sendBilling: (billing) => {
-      const message: ExtensionMessage = { kind: 'SUNO_BILLING', billing };
-      return browser.runtime.sendMessage(message);
-    },
-    mayRead,
+  copy.onRetire(() => {
+    stop();
+    if (onRuntimeMessage) browser.runtime.onMessage.removeListener(onRuntimeMessage);
+    status('retired');
   });
-  const fetchAndSend = reader.fetchAndSend;
+  const stillCurrent = (): boolean => !stopped && copy.isCurrent();
 
-  function startWithRetries(attempt: number): void {
-    void fetchAndSend().then((result) => {
-      const delay = RETRY_DELAYS_MS[attempt];
-      if (result && worthRetrying(result.read) && delay !== undefined) {
-        window.setTimeout(() => startWithRetries(attempt + 1), delay);
+  if (!stopped) {
+    const reader = createSunoReader({
+      hasConsent,
+      readToken: () => readSessionToken(document.cookie),
+      fetchBilling: (token, signal) => fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` }, signal }),
+      sendBilling: (billing) => {
+        const message: ExtensionMessage = { kind: 'SUNO_BILLING', billing };
+        return browser.runtime.sendMessage(message);
+      },
+      mayRead: stillCurrent,
+    });
+    const fetchAndSend = reader.fetchAndSend;
+
+    const startWithRetries = (attempt: number): void => {
+      void fetchAndSend().then((result) => {
+        const delay = RETRY_DELAYS_MS[attempt];
+        if (result && worthRetrying(result.read) && delay !== undefined) {
+          window.setTimeout(() => startWithRetries(attempt + 1), delay);
+        }
+      });
+    };
+
+    // Timer and listeners exist before the first read, which checks the copy.
+    // Refresh right after a Create (studio-api …/api/generate…).
+    stopWatching = watchActivity(/studio-api[^/]*\/api\/generate/, () => void fetchAndSend());
+    timerId = window.setInterval(() => void fetchAndSend(), POLL_INTERVAL_MS);
+    // Coming back to a long-idle tab: refresh promptly (rate-limited).
+    onVisible = () => {
+      if (document.visibilityState === 'visible' && Date.now() - reader.lastRunAt() > MIN_GAP_MS) {
+        void fetchAndSend();
       }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    // Refresh in the popup: read now instead of waiting for the timer, which
+    // the browser throttles in background tabs. The answer (how it went,
+    // status words only) goes back as its own PAGE_READ_DONE message; a
+    // retired copy stays quiet, and only the current copy answers a ping.
+    onRuntimeMessage = pageReadListener(
+      'suno',
+      fetchAndSend,
+      (answer) => {
+        const message: ExtensionMessage = answer;
+        return browser.runtime.sendMessage(message);
+      },
+      stillCurrent,
+    );
+    browser.runtime.onMessage.addListener(onRuntimeMessage);
+
+    status(copy.tookOver ? 'took over' : 'started');
+    startWithRetries(0);
+
+    // Stop for good only when the page is really going away. A page put in
+    // the back/forward cache (persisted) keeps its timer, which resumes on
+    // return; clearing it there stopped refreshes in that tab for good.
+    window.addEventListener('pagehide', (event: PageTransitionEvent) => {
+      if (!event.persisted) stop();
     });
   }
-
-  startWithRetries(0);
-  // Refresh right after a Create (studio-api …/api/generate…).
-  watchActivity(/studio-api[^/]*\/api\/generate/, () => void fetchAndSend());
-  const timerId = window.setInterval(() => void fetchAndSend(), POLL_INTERVAL_MS);
-
-  // Coming back to a long-idle tab: refresh promptly (rate-limited).
-  const onVisible = () => {
-    if (document.visibilityState === 'visible' && Date.now() - reader.lastRunAt() > MIN_GAP_MS) {
-      void fetchAndSend();
-    }
-  };
-  document.addEventListener('visibilitychange', onVisible);
-
-  function stop(): void {
-    stopped = true;
-    window.clearInterval(timerId);
-    document.removeEventListener('visibilitychange', onVisible);
-  }
-
-  // Refresh in the popup: read now instead of waiting for the timer, which the
-  // browser throttles in background tabs. The answer (how it went, status
-  // words only) goes back as its own PAGE_READ_DONE message; a retired copy
-  // stays quiet and the current one answers.
-  browser.runtime.onMessage.addListener(
-    pageReadListener('suno', fetchAndSend, (done) => {
-      const message: ExtensionMessage = done;
-      return browser.runtime.sendMessage(message);
-    }),
-  );
-
-  status(copy.tookOver ? 'took over' : 'started');
-
-  // Stop for good only when the page is really going away. A page put in the
-  // back/forward cache (persisted) keeps its timer, which resumes on return;
-  // clearing it there stopped refreshes in that tab for good.
-  window.addEventListener('pagehide', (event: PageTransitionEvent) => {
-    if (!event.persisted) stop();
-  });
 }

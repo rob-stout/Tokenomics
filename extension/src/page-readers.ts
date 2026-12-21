@@ -26,6 +26,7 @@
  */
 
 import { TimeoutError, withTimeout } from './timeout';
+import { SAFARI_BUILD } from './site-access';
 
 // ── Messages and outcomes ───────────────────────────────────────────────────
 
@@ -148,11 +149,17 @@ export const SITE_FETCH_TIMEOUT_MS = 3_000;
 export const RELAY_TIMEOUT_MS = 2_000;
 
 /**
- * How long re-attaching a silent tab may take. So a Refresh waits at most
- * PAGE_READ_TIMEOUT_MS + HEAL_TIMEOUT_MS + PAGE_READ_TIMEOUT_MS (15 s) for a
- * tab that needed repairing, and PAGE_READ_TIMEOUT_MS for any other.
+ * How long re-attaching a silent tab may take. A Refresh then waits at most
+ * PING_TIMEOUT_MS + HEAL_TIMEOUT_MS + PAGE_READ_TIMEOUT_MS (10 s) for a tab
+ * that needed repairing, and PING + PAGE_READ_TIMEOUT_MS (7 s) for a live one.
  */
 export const HEAL_TIMEOUT_MS = 3_000;
+
+/**
+ * How long a live copy has to answer "are you there?". It answers at once,
+ * without reading, so a second is plenty; a tab that doesn't is repaired.
+ */
+export const PING_TIMEOUT_MS = 1_000;
 
 /** Sends one reading to the background, bounded; reports how it went. Never rejects. */
 export async function relayToBackground(
@@ -181,7 +188,8 @@ export async function relayToBackground(
 export function pageReadListener(
   site: PageReadOutcome['site'],
   read: () => Promise<Omit<PageReadOutcome, 'site'> | null>,
-  send: (done: PageReadDone) => Promise<unknown>,
+  send: (done: PageReadDone | PageReaderPong) => Promise<unknown>,
+  isCurrent: () => boolean = () => true,
 ): (message: unknown) => undefined {
   const answer = async (id: string): Promise<void> => {
     let outcome: PageReadOutcome;
@@ -202,8 +210,29 @@ export function pageReadListener(
   };
   return (message) => {
     if (isPageReadRequest(message)) void answer(message.id);
+    // "Are you there?": answered at once, without reading, by the copy that
+    // runs the page only, so the background repairs only a tab nobody runs.
+    else if (isPageReaderPing(message) && isCurrent()) void send({ kind: 'PAGE_READER_PONG', id: message.id, site }).catch(() => undefined);
     return undefined;
   };
+}
+
+/** Background → page reader: is a live copy running this page? */
+export interface PageReaderPing {
+  kind: 'PAGE_READER_PING';
+  id: string;
+}
+
+/** The live copy's answer, as its own runtime message (status only). */
+export interface PageReaderPong {
+  kind: 'PAGE_READER_PONG';
+  id: string;
+  site: PageReadOutcome['site'];
+}
+
+export function isPageReaderPing(message: unknown): message is PageReaderPing {
+  const m = message as { kind?: unknown; id?: unknown } | null | undefined;
+  return m?.kind === 'PAGE_READER_PING' && typeof m.id === 'string';
 }
 
 /**
@@ -247,13 +276,17 @@ export interface PageReaderTab {
   discarded?: boolean;
   /** Present only for tabs the extension has access to. */
   url?: string;
+  /** `loading` / `complete` where the browser reports it. */
+  status?: string;
+  /** Chrome: a tab the browser has frozen runs no script until it thaws. */
+  frozen?: boolean;
 }
 
 export interface PageReaderTabsApi {
   /** `{ url }` for one site, `{}` for every tab (the fallback below). */
   query(query: { url?: string }): Promise<PageReaderTab[]>;
   /** Delivery only: its reply is ignored (see the file comment). */
-  sendMessage(tabId: number, message: PageReadRequest): Promise<unknown>;
+  sendMessage(tabId: number, message: PageReadRequest | PageReaderPing): Promise<unknown>;
 }
 
 /**
@@ -262,8 +295,11 @@ export interface PageReaderTabsApi {
  * another tab, or a late one for an ask that already timed out, is ignored.
  */
 export interface PageReadWaiters {
-  /** Resolves with the outcome, or null after `timeoutMs`. `pattern`: the site asked. */
-  wait(tabId: number, id: string, timeoutMs: number, pattern: string): Promise<PageReadOutcome | null>;
+  /**
+   * Resolves with the outcome, or null after `timeoutMs`. `pattern`: the site
+   * asked. `kind`: a read ask (default) or a liveness ping.
+   */
+  wait(tabId: number, id: string, timeoutMs: number, pattern: string, kind?: 'read' | 'ping'): Promise<PageReadOutcome | null>;
   /**
    * Settles the matching ask, only from the site that was asked when the
    * sender's URL is known (`senderUrl`: the frame's, else the tab's). Safari
@@ -277,8 +313,22 @@ export interface PageReadWaiters {
   ): 'settled' | 'unknown-id' | 'wrong-site';
   /** Gives up on an ask (its send failed). */
   cancel(tabId: number, id: string): void;
-  /** Whether a "read now" sent to this tab is still waiting for its answer. */
+  /** Whether a "read now" (not a ping) sent to this tab is still waiting for its answer. */
   waitingOn(tabId: number): boolean;
+}
+
+/**
+ * Settles a liveness ping (askTab) from the copy's PAGE_READER_PONG. A ping
+ * shares the read-now waiters: same tab + random id + site matching.
+ */
+export function settlePong(
+  waiters: PageReadWaiters,
+  tabId: number | undefined,
+  senderUrl: string | undefined,
+  pong: { id?: unknown; site?: unknown },
+): ReturnType<PageReadWaiters['settle']> {
+  const site = pong.site === 'suno' ? 'suno' : 'gemini';
+  return waiters.settle(tabId, senderUrl, { id: pong.id, outcome: { site, consent: null, read: 'none', relay: 'skipped' } });
 }
 
 function hostOfPattern(pattern: string): string {
@@ -297,7 +347,7 @@ function hostOfUrl(url: string | undefined): string | null {
 export function createPageReadWaiters(): PageReadWaiters {
   const pending = new Map<
     string,
-    { resolve: (o: PageReadOutcome | null) => void; timer: ReturnType<typeof setTimeout>; host: string }
+    { resolve: (o: PageReadOutcome | null) => void; timer: ReturnType<typeof setTimeout>; host: string; kind: 'read' | 'ping' }
   >();
   const keyOf = (tabId: number, id: string) => `${tabId}:${id}`;
   const finish = (key: string, outcome: PageReadOutcome | null): boolean => {
@@ -309,11 +359,11 @@ export function createPageReadWaiters(): PageReadWaiters {
     return true;
   };
   return {
-    wait(tabId, id, timeoutMs, pattern) {
+    wait(tabId, id, timeoutMs, pattern, kind = 'read') {
       const key = keyOf(tabId, id);
       return new Promise((resolve) => {
         const timer = setTimeout(() => finish(key, null), timeoutMs);
-        pending.set(key, { resolve, timer, host: hostOfPattern(pattern) });
+        pending.set(key, { resolve, timer, host: hostOfPattern(pattern), kind });
       });
     },
     settle(tabId, senderUrl, done) {
@@ -329,8 +379,10 @@ export function createPageReadWaiters(): PageReadWaiters {
       finish(keyOf(tabId, id), null);
     },
     waitingOn(tabId) {
+      // A ping is answered without reading: a reading that arrives meanwhile
+      // came from the tab's own timer, not from an ask.
       const prefix = `${tabId}:`;
-      for (const key of pending.keys()) if (key.startsWith(prefix)) return true;
+      for (const [key, entry] of pending) if (entry.kind === 'read' && key.startsWith(prefix)) return true;
       return false;
     },
   };
@@ -375,7 +427,8 @@ export async function findSiteTabs(
   } catch (err) {
     error = errorLabel(err);
   }
-  if (byUrl.length > 0) return { tabs: byUrl, query: { pattern, found: byUrl.length } };
+  // The fallback is for Safari's empty answers; Chrome and Edge answer reliably.
+  if (byUrl.length > 0 || (!SAFARI_BUILD && error === undefined)) return { tabs: byUrl, query: { pattern, found: byUrl.length } };
   try {
     const all = notPrivate(await tabs.query({}));
     const host = hostOfPattern(pattern);
@@ -411,7 +464,8 @@ type AskResult =
   | { result: 'send-failed'; error: string };
 
 export type PageReaderTabResult =
-  | ({ pattern: PageReaderPattern; tabId: number; reattach?: ReattachNote } & AskResult)
+  /** `ping`: a live copy answered the liveness ping first (repair-capable builds). */
+  | ({ pattern: PageReaderPattern; tabId: number; reattach?: ReattachNote; ping?: 'answered' } & AskResult)
   | { pattern: PageReaderPattern; tabId: number | null; result: 'skipped'; reason: 'discarded' | 'no-id' };
 
 /** Injects a page reader's scripts into one tab again. Never rejects. */
@@ -475,25 +529,67 @@ function describeAsk(r: AskResult): string {
   return `send-failed: ${r.error}`;
 }
 
-async function askTab(
+type PingResult = { alive: true } | { alive: false; before: string; sendError?: string };
+
+/** "Are you there?": answered at once, without reading, only by a live copy. */
+async function pingOnce(
   tabs: PageReaderTabsApi,
   waiters: PageReadWaiters,
   pattern: PageReaderPattern,
   tabId: number,
+  newId: () => string,
+): Promise<PingResult> {
+  const id = newId();
+  const answer = waiters.wait(tabId, id, PING_TIMEOUT_MS, pattern, 'ping');
+  try {
+    await withTimeout('ping', PING_TIMEOUT_MS, () => tabs.sendMessage(tabId, { kind: 'PAGE_READER_PING', id }));
+  } catch (err) {
+    if (!(err instanceof TimeoutError)) {
+      // Chrome: an orphaned tab has no receiver and says so at once.
+      waiters.cancel(tabId, id);
+      const sendError = errorLabel(err);
+      return { alive: false, before: `send-failed: ${sendError}`, sendError };
+    }
+  }
+  return (await answer) ? { alive: true } : { alive: false, before: 'no ping answer' };
+}
+
+/** Why a silent tab is left alone: it isn't running scripts to repair. */
+function repairBlocked(tab: PageReaderTab): string | null {
+  // Restored at launch but never loaded, or still loading: injecting would
+  // not help, and a repair must never force a tab to load.
+  if (tab.status !== undefined && tab.status !== 'complete') return 'tab not loaded';
+  if (tab.frozen === true) return 'tab frozen';
+  return null;
+}
+
+async function askTab(
+  tabs: PageReaderTabsApi,
+  waiters: PageReadWaiters,
+  pattern: PageReaderPattern,
+  tab: PageReaderTab & { id: number },
   timeoutMs: number,
   newId: () => string,
   heal: PageReaderHeal | undefined,
 ): Promise<PageReaderTabResult> {
-  const first = await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId);
-  if (first.result === 'answered' || !heal) return { pattern, tabId, ...first };
-  // No live script answered: its copy is missing or cut off (an extension
-  // reload or update). Put it back and ask once more.
-  const healed = await withTimeout('re-attach', HEAL_TIMEOUT_MS, () => heal(pattern, tabId)).catch(
-    (err: unknown): Awaited<ReturnType<PageReaderHeal>> => ({ attached: 'none', detail: errorLabel(err) }),
-  );
-  const before = describeAsk(first);
-  const reattach: ReattachNote = { before, attached: healed.attached, detail: healed.detail };
-  if (healed.attached === 'none') return { pattern, tabId, ...first, reattach };
+  const tabId = tab.id;
+  if (!heal) return { pattern, tabId, ...(await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId)) };
+  // A live copy answers the ping at once; only a tab with no live copy (its
+  // copy is missing or cut off by an extension reload or update) is
+  // repaired. A live but slow one just gets its read's full time.
+  const ping = await pingOnce(tabs, waiters, pattern, tabId, newId);
+  if (ping.alive) return { pattern, tabId, ping: 'answered', ...(await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId)) };
+  const blocked = repairBlocked(tab);
+  const healed = blocked
+    ? { attached: 'none' as const, detail: blocked }
+    : await withTimeout('re-attach', HEAL_TIMEOUT_MS, () => heal(pattern, tabId)).catch(
+        (err: unknown): Awaited<ReturnType<PageReaderHeal>> => ({ attached: 'none', detail: errorLabel(err) }),
+      );
+  const reattach: ReattachNote = { before: ping.before, attached: healed.attached, detail: healed.detail };
+  if (healed.attached === 'none') {
+    const first: AskResult = ping.sendError !== undefined ? { result: 'send-failed', error: ping.sendError } : { result: 'timeout' };
+    return { pattern, tabId, ...first, reattach };
+  }
   // A partial injection (e.g. only the relay went in) is still worth asking.
   const second = await askOnce(tabs, waiters, pattern, tabId, timeoutMs, newId);
   return { pattern, tabId, ...second, reattach };
@@ -527,7 +623,7 @@ export async function askPageReadersToReadNow(
     for (const tab of t) {
       const reason = skipReason(tab);
       if (reason !== null) skipped.push({ pattern, tabId: tab.id ?? null, result: 'skipped', reason });
-      else asking.push(askTab(tabs, waiters, pattern, tab.id as number, timeoutMs, newId, heal));
+      else asking.push(askTab(tabs, waiters, pattern, tab as PageReaderTab & { id: number }, timeoutMs, newId, heal));
     }
   }
   const asked = await Promise.all(asking);

@@ -162,14 +162,13 @@ if (safari) {
   // Everything else in the manifest is identical.
   // `options_ui.open_in_tab` is ignored (Safari always opens options in a tab).
   // The `world: "MAIN"` entries move to runtime registration (see above),
-  // which needs the `scripting` permission on Safari only.
+  // which uses the `scripting` permission (declared for every browser).
   // `setBadgeBackgroundColor` is a no-op on Safari, so its badge uses Safari's
   // own colour.
   const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'));
   delete manifest.key;
   manifest.background = safariBackground();
   manifest.content_scripts = manifest.content_scripts.filter((cs) => cs.world !== 'MAIN');
-  manifest.permissions.push('scripting');
   await writeFile(`${outdir}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`);
 } else if (store) {
   const manifest = JSON.parse(await readFile('src/manifest.json', 'utf8'));
