@@ -15,7 +15,7 @@
 
 import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
-import { hasConsent } from '../storage';
+import { mayReadHere } from './may-read';
 import { relayConsentToMainWorld } from './consent-relay';
 import { createGeminiRelay } from './gemini-relay';
 import { claimPageCopy } from './page-copy';
@@ -59,7 +59,7 @@ if (mayStartPageReader(window, 'gemini.google.com')) {
     const relay = createGeminiRelay({
       win: window,
       tag: TAG,
-      hasConsent,
+      hasConsent: mayReadHere,
       sendUsage: (snapshot) => {
         const message: ExtensionMessage = { kind: 'GEMINI_USAGE', snapshot };
         return browser.runtime.sendMessage(message);

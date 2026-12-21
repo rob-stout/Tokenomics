@@ -15,7 +15,7 @@
 import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
 import { CONSENT_KEY, isConsentGranted } from '../consent-state';
-import { hasConsent } from '../storage';
+import { inPrivateWindow, mayReadHere } from './may-read';
 
 const TAG = '__tokenomics_chatgpt_msg__';
 
@@ -81,7 +81,7 @@ window.addEventListener('message', async (event: MessageEvent) => {
   if (data.kind !== 'CHATGPT_MESSAGE') return;
 
   // Nothing leaves the page until the user agrees on the consent screen.
-  if (!(await hasConsent())) return;
+  if (!(await mayReadHere())) return;
 
   const message: ExtensionMessage = {
     kind: 'CHATGPT_MESSAGE',
@@ -102,9 +102,9 @@ function injectOnce(): void {
   injected = true;
   injectMainWorldPatch();
 }
-void hasConsent().then((ok) => {
+void mayReadHere().then((ok) => {
   if (ok) injectOnce();
 });
 browser.storage.onChanged.addListener((changes, area) => {
-  if (area === 'local' && isConsentGranted(changes[CONSENT_KEY]?.newValue)) injectOnce();
+  if (area === 'local' && !inPrivateWindow() && isConsentGranted(changes[CONSENT_KEY]?.newValue)) injectOnce();
 });

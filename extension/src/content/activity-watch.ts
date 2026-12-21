@@ -4,7 +4,7 @@
  * refresh that site now. Sends only the provider id — nothing from the page.
  */
 import browser from 'webextension-polyfill';
-import { hasConsent } from '../storage';
+import { mayReadHere } from './may-read';
 import { watchActivity } from './after-activity';
 import { watchSiteOpened } from './site-opened';
 
@@ -25,7 +25,7 @@ const rule = RULES.find((r) => r.host.test(location.hostname));
 if (rule && __SAFARI_BUILD__) {
   watchSiteOpened(() => {
     void (async () => {
-      if (!(await hasConsent())) return;
+      if (!(await mayReadHere())) return;
       await browser.runtime.sendMessage({ kind: 'SITE_OPENED', provider: rule.provider }).catch(() => {
         // Background restarting — the next visit or alarm catches up.
       });
@@ -36,7 +36,7 @@ if (rule) {
   watchActivity(rule.send, () => {
     void (async () => {
       // Before consent, not even "you used this site" leaves the page.
-      if (!(await hasConsent())) return;
+      if (!(await mayReadHere())) return;
       await browser.runtime.sendMessage({ kind: 'SITE_ACTIVITY', provider: rule.provider }).catch(() => {
         // Service worker restarting — its periodic poll catches up.
       });

@@ -33,7 +33,7 @@ function makeDocument(): EventTarget & { cookie: string; visibilityState: string
 }
 
 /** One script world in the page: its own window, timers and extension API, the shared document. */
-function world(document: ReturnType<typeof makeDocument>, hostname: string, now?: number) {
+function world(document: ReturnType<typeof makeDocument>, hostname: string, now?: number, privateWindow = false) {
   const sent: Msg[] = [];
   const listeners = new Set<(m: unknown) => unknown>();
   const intervals = new Map<number, () => void>();
@@ -72,6 +72,8 @@ function world(document: ReturnType<typeof makeDocument>, hostname: string, now?
     },
     chrome: { runtime: { id: 'test' } },
     browser: {
+      // A content script in a private window sees this as true.
+      extension: { inIncognitoContext: privateWindow },
       runtime: {
         id: 'test',
         sendMessage: async (m: Msg) => {
@@ -199,4 +201,28 @@ test('gemini-watch: the injected relay takes over; the old one relays nothing an
   await settle();
   assert.equal(old.sent.filter((m) => m.kind === 'PAGE_READER_PONG').length, 0);
   assert.equal(injected.sent.filter((m) => m.kind === 'PAGE_READER_PONG').length, 1);
+});
+
+// ── Private windows ──────────────────────────────────────────────
+
+test('suno-watch: in a private window it never fetches or sends a reading, even when asked', async () => {
+  const code = await bundle('src/content/suno-watch.ts');
+  const tab = world(makeDocument(), 'suno.com', 1_000, true);
+  tab.run(code);
+  await settle();
+  tab.deliver({ kind: 'PAGE_READ_NOW', id: 'r' });
+  [...tab.intervals.values()].forEach((fn) => fn());
+  await settle();
+  assert.equal(tab.fetches(), 0, 'no billing request');
+  assert.equal(tab.sent.filter((m) => m.kind === 'SUNO_BILLING').length, 0);
+});
+
+test('gemini-watch: in a private window it never relays a reading', async () => {
+  const code = await bundle('src/content/gemini-watch.ts');
+  const tab = world(makeDocument(), 'gemini.google.com', 1_000, true);
+  tab.run(code);
+  await settle();
+  tab.deliver({ kind: 'PAGE_READ_NOW', id: 'r' });
+  await settle();
+  assert.equal(tab.sent.filter((m) => m.kind === 'GEMINI_USAGE').length, 0);
 });

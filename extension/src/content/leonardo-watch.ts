@@ -13,7 +13,7 @@
 
 import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
-import { hasConsent } from '../storage';
+import { mayReadHere } from './may-read';
 import { relayConsentToMainWorld } from './consent-relay';
 import { watchSiteOpened } from './site-opened';
 
@@ -39,7 +39,7 @@ window.addEventListener('message', async (event: MessageEvent) => {
   if (!data.idToken || !data.userSub) return;
 
   // Nothing leaves the page until the user agrees on the consent screen.
-  if (!(await hasConsent())) return;
+  if (!(await mayReadHere())) return;
 
   const message: ExtensionMessage = {
     kind: 'LEONARDO_TOKEN',
@@ -59,7 +59,7 @@ window.addEventListener('message', async (event: MessageEvent) => {
 if (__SAFARI_BUILD__) {
   watchSiteOpened(() => {
     void (async () => {
-      if (!(await hasConsent())) return;
+      if (!(await mayReadHere())) return;
       await browser.runtime.sendMessage({ kind: 'SITE_OPENED', provider: 'leonardo' }).catch(() => {
         // Background restarting — the next visit or alarm catches up.
       });

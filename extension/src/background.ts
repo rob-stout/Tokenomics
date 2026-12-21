@@ -2,6 +2,7 @@
 // before any other module runs (see diagnostics/boot.ts).
 import { bootLine, reportCrash } from './diagnostics/boot';
 import browser from 'webextension-polyfill';
+import { dropPrivateMessage } from './private-windows';
 import {
   AuthError as ChatGPTAuthError,
   deriveSnapshot,
@@ -404,6 +405,10 @@ browser.runtime.onMessage.addListener(
       if (!sender.url?.startsWith(browser.runtime.getURL(''))) return undefined;
       return { kind: 'DIAGNOSTICS_RESULT', results: await collectDiagnostics(msg.phase, msg.runId) };
     }
+
+    // Private windows are never read: a content script's message from one is
+    // dropped here, before any store, trace, log line, read or Mac sync.
+    if (dropPrivateMessage(msg.kind, sender)) return { kind: 'ACK' };
 
     if (msg.kind === 'REVOKE_CONSENT') {
       // Sent by revokeConsentAndClear before it clears storage. Bounded so a

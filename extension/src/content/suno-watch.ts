@@ -20,7 +20,7 @@
 import browser from 'webextension-polyfill';
 import { watchActivity } from './after-activity';
 import type { ExtensionMessage } from '../messages';
-import { hasConsent } from '../storage';
+import { mayReadHere } from './may-read';
 import { readSessionToken } from '../suno';
 import { mayStartPageReader, pageReadListener, type PageReaderStatus } from '../page-readers';
 import { claimPageCopy } from './page-copy';
@@ -72,7 +72,7 @@ if (mayStartPageReader(window, 'suno.com')) {
 
   if (!stopped) {
     const reader = createSunoReader({
-      hasConsent,
+      hasConsent: mayReadHere,
       readToken: () => readSessionToken(document.cookie),
       fetchBilling: (token, signal) => fetch(BILLING_URL, { headers: { Authorization: `Bearer ${token}` }, signal }),
       sendBilling: (billing) => {
