@@ -501,7 +501,8 @@ button.empty-state__cta {
 .sync-footer__actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  /* SwiftUI's default HStack spacing, which the Mac footer uses around its dividers. */
+  gap: var(--s-2);
 }
 
 .sync-footer__icon-button {
@@ -525,11 +526,10 @@ button.empty-state__cta {
 }
 
 /* Spun from SyncFooter (Web Animations) for as long as a refresh runs; it skips
-   the spin under prefers-reduced-motion. The arrow's arc is centred in its
-   24×24 viewBox, so the box centre is the right pivot. */
+   the spin under prefers-reduced-motion. It turns around the arrow's circle,
+   which sits below the box centre (SyncFooter sets REFRESH_SPIN_ORIGIN inline). */
 .sync-footer__refresh-icon {
   display: inline-flex;
-  transform-origin: 50% 50%;
 }
 
 .sync-footer__divider {
@@ -555,7 +555,9 @@ button.empty-state__cta {
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
-  color: var(--widget-label);
+  /* Brighter than the refresh and gear either side, as on the Mac, where
+     the current display mode is the footer's one piece of state. */
+  color: var(--widget-fg);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -563,10 +565,6 @@ button.empty-state__cta {
 .display-mode__trigger:hover {
   background: var(--widget-hover);
   color: var(--widget-fg);
-}
-
-.display-mode__chevron {
-  color: var(--widget-label);
 }
 
 .display-mode__panel {

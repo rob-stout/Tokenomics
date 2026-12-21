@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { PROVIDER_META, type ProviderId } from '../../types';
-import { IconCheck, IconChevronDown, IconCircleDot, IconPinFill } from './icons';
+import { IconCheck, IconChevronDown, IconCircleCircle, IconPinFill } from './icons';
 
 interface Props {
   visibleProviders: readonly ProviderId[];
@@ -47,8 +47,8 @@ export function DisplayModeMenu({
         title="Toolbar display"
         onClick={() => setOpen((prev) => !prev)}
       >
-        {isSmart ? <IconCircleDot size={12} /> : <IconPinFill size={12} />}
-        <IconChevronDown size={6} class="display-mode__chevron" />
+        {isSmart ? <IconCircleCircle /> : <IconPinFill />}
+        <IconChevronDown />
       </button>
 
       {open ? (

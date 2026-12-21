@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ProviderId } from '../../types';
 import { REFRESH_TURN_MS, rotationDegrees, settleDurationMs } from '../popup-logic';
 import { DisplayModeMenu } from './DisplayModeMenu';
-import { IconGear, IconRefresh } from './icons';
+import { IconGear, IconRefresh, REFRESH_SPIN_ORIGIN } from './icons';
 
 interface Props {
   lastSynced: Date | null;
@@ -155,7 +155,11 @@ export function SyncFooter({
           aria-label="Refresh"
           title="Refresh"
         >
-          <span class="sync-footer__refresh-icon" ref={spin.iconRef}>
+          <span
+            class="sync-footer__refresh-icon"
+            ref={spin.iconRef}
+            style={{ transformOrigin: REFRESH_SPIN_ORIGIN }}
+          >
             <IconRefresh />
           </span>
         </button>
