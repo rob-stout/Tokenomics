@@ -6,6 +6,17 @@
    popup directory copy. */
 @import 'tokens.css';
 
+/* Settings-page contrast: muted text at 0.72 (not the shared 0.64) clears
+   4.5:1 on the cream page and the white cards. Scoped to this page so the
+   popup, which shares tokens.css, renders exactly as before. */
+:root {
+  --text-muted: rgba(14, 51, 77, 0.72);
+}
+
+[data-theme='dark'] {
+  --text-muted: rgba(230, 238, 246, 0.72);
+}
+
 *,
 *::before,
 *::after {
@@ -305,7 +316,7 @@ body {
 
 .radio-option__helper {
   font-size: 12px;
-  color: var(--text-subtle);
+  color: var(--text-muted);
   margin-top: 2px;
 }
 
@@ -465,7 +476,7 @@ body {
 
 .toggle-row--sortable {
   position: relative;
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
   background: var(--surface);
@@ -481,18 +492,31 @@ body {
 
 .order-handle {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
+  border-radius: var(--r-xs);
   background: none;
-  color: var(--text-subtle);
+  color: var(--text-muted);
   font: inherit;
-  cursor: inherit;
+  cursor: grab;
+}
+
+.order-handle:hover {
+  background: var(--bg-2);
+}
+
+.toggle-row--dragging .order-handle {
+  cursor: grabbing;
 }
 
 .order-handle:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: var(--r-sm);
+  outline-offset: 0;
 }
 
 
@@ -631,7 +655,8 @@ body {
 .settings-row__trail {
   flex-shrink: 0;
   display: inline-flex;
-  color: var(--text-subtle);
+  width: 12px;
+  color: var(--text-muted);
 }
 
 .settings-row--danger .settings-row__icon,
@@ -677,9 +702,20 @@ body {
   border-radius: var(--r-xs);
 }
 
-/* Hidden providers read as off, like the Mac's dimmed rows. */
-.toggle-row--hidden .provider-row__open {
-  opacity: 0.55;
+/* Hidden providers read as off, like the Mac's dimmed rows: the logo fades and
+   the name drops to muted; the description stays readable. */
+.toggle-row--hidden .toggle-row__icon {
+  opacity: 0.4;
+}
+
+.toggle-row--hidden .toggle-row__label {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.toggle-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .toggle-switch:focus-visible {
@@ -831,7 +867,7 @@ body {
   padding: 0 var(--s-4);
   font-size: 12px;
   line-height: 1.5;
-  color: var(--text-subtle);
+  color: var(--text-muted);
 }
 
 /* ── Report a problem ────────────────────────────────────── */
@@ -840,7 +876,9 @@ body {
   display: block;
   width: 100%;
   margin: 0 0 var(--s-3);
-  padding: var(--s-3) var(--s-4);
+  /* No bottom padding: overflowing lines would show through it half-cut.
+     The box ends on a whole line (rows), under the scroll fade. */
+  padding: var(--s-3) var(--s-4) 0;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.6;
@@ -901,14 +939,32 @@ body {
   outline-offset: 2px;
 }
 
+/* ink-700 / ink-800 behind white: 6.5:1 and 12:1 (brand-600 was 4.05:1). */
 .button--primary {
   color: var(--white);
-  background: var(--brand-600);
+  background: var(--ink-700);
   border-color: transparent;
 }
 
 .button--primary:hover:not(:disabled) {
-  background: var(--brand-500);
+  background: var(--ink-800);
+}
+
+.button--danger {
+  color: var(--bg);
+  background: var(--danger);
+  border-color: transparent;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(0.92);
+}
+
+.button--danger-outline {
+  gap: var(--s-2);
+  color: var(--danger);
+  border-color: var(--border-strong);
 }
 
 .button:disabled {
@@ -947,4 +1003,82 @@ body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* ── Alignment on the top level ──────────────────────────────
+   Provider rows lead with a 24px drag handle. Every other row on the list
+   page keeps the same leading slot, so icons and labels share one column. */
+
+.home .settings-row {
+  padding-left: calc(var(--s-4) + 24px + var(--s-3));
+}
+
+/* ── Your data ───────────────────────────────────────────── */
+
+.data-action {
+  padding: 0 var(--s-4);
+}
+
+.confirm {
+  padding: var(--s-4);
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  border-radius: var(--r-sm);
+}
+
+.confirm__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.confirm__body {
+  margin: var(--s-1) 0 var(--s-3);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* ── Report scroll cue ───────────────────────────────────── */
+
+.report__box {
+  position: relative;
+  margin: 0 0 var(--s-3);
+}
+
+.report__box .report__text {
+  margin: 0;
+}
+
+/* A fade at the bottom edge while more of the report is below. */
+.report__box--more::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 40px;
+  border-radius: 0 0 var(--r-sm) var(--r-sm);
+  background: linear-gradient(to bottom, transparent, var(--surface));
+  pointer-events: none;
+}
+
+.button svg {
+  margin-left: var(--s-1);
+}
+
+.button--danger-outline svg {
+  margin-left: 0;
+}
+
+/* Live regions stay in the page; empty ones take no room. */
+.key-row__status:empty {
+  margin: 0;
 }
