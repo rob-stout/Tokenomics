@@ -16,7 +16,19 @@ import { installMockChrome } from '../__mocks__/chrome';
 installMockChrome();
 
 // Import only the pure logic module — no webextension-polyfill involved.
-import { applyVisibilityToggle, navKeyFor, providerStatusLine } from './options-logic';
+import {
+  applyVisibilityToggle,
+  applyVisibilityToggleFresh,
+  escapeGoesBack,
+  hashForRoute,
+  navKeyFor,
+  pressStep,
+  providerStatusLine,
+  readProblemText,
+  reorderAnnouncement,
+  routeFromHash,
+  type SettingsRoute,
+} from './options-logic';
 import type { ProviderDiagnostics } from '../diagnostics-report';
 import type { ProviderVisibilitySetting } from '../bridge-types';
 import type { BridgeSendReason } from '../bridge';
@@ -110,7 +122,7 @@ test('providerStatusLine: Mac-read providers say so', () => {
 test('providerStatusLine: sign-out and rate-limit waits are added', () => {
   assert.equal(
     providerStatusLine(diag({ readingAge: '2 days ago', signedOut: true, backoffActive: true })),
-    'Last read 2 days ago · Signed out · Waiting after a rate limit',
+    'Last read 2 days ago · Not signed in: open claude.ai and sign in',
   );
 });
 
@@ -125,7 +137,7 @@ test('providerStatusLine: a failed last try names its first failing step; a read
       { step: 'usage', result: 'http-500', ok: false },
     ],
   });
-  assert.equal(providerStatusLine(diag({ lastRead: read(false) })), 'Last read 3 min ago · Last try failed at quota (http-403)');
+  assert.equal(providerStatusLine(diag({ lastRead: read(false) })), 'Last read 3 min ago · Not signed in: open claude.ai and sign in');
   assert.equal(providerStatusLine(diag({ lastRead: read(true) })), 'Last read 3 min ago');
 });
 
@@ -135,4 +147,132 @@ test('navKeyFor: each route names the row that opened it', () => {
   assert.equal(navKeyFor({ kind: 'about' }), 'about');
   assert.equal(navKeyFor({ kind: 'report' }), 'report');
   assert.equal(navKeyFor({ kind: 'textSize' }), 'textSize');
+});
+
+// ── Status line: plain words, never step names ──────────────────
+
+test('readProblemText: each failure kind gets plain words and the fix', () => {
+  const cases: [string, string][] = [
+    ['signed-out', 'Not signed in: open claude.ai and sign in'],
+    ['http-401', 'Not signed in: open claude.ai and sign in'],
+    ['http-403', 'Not signed in: open claude.ai and sign in'],
+    ['no-tab', 'Open claude.ai in a tab so Tokenomics can read it'],
+    ['no-access', 'Allow access to claude.ai'],
+    ['backoff', 'Waiting after a rate limit'],
+    ['http-429', 'Waiting after a rate limit'],
+    ['network-error', 'Couldn’t reach claude.ai'],
+    ['timeout', 'Couldn’t reach claude.ai'],
+    ['bad-shape', 'Claude changed something; an update may be needed'],
+    ['key-rejected', 'The API key was rejected'],
+    ['http-500', 'Last check didn’t work'],
+    ['error', 'Last check didn’t work'],
+  ];
+  for (const [result, text] of cases) assert.equal(readProblemText(result, 'claude'), text, result);
+});
+
+test('readProblemText: providers without a site use their name', () => {
+  assert.equal(readProblemText('network-error', 'copilot'), 'Couldn’t reach GitHub Copilot');
+});
+
+test('providerStatusLine: one line, no step names or result codes', () => {
+  const line = providerStatusLine(
+    diag({
+      lastRead: { ok: false, age: '1 min ago', trigger: 'alarm', steps: [{ step: 'usage', result: 'http-403', ok: false }] },
+      backoffActive: true,
+    }),
+  );
+  assert.equal(line, 'Last read 3 min ago · Not signed in: open claude.ai and sign in');
+  assert.doesNotMatch(line, /usage|http-|\(/);
+});
+
+test('providerStatusLine: a rate-limit wait without a failed trace', () => {
+  assert.equal(providerStatusLine(diag({ backoffActive: true })), 'Last read 3 min ago · Waiting after a rate limit');
+});
+
+// ── Routes ───────────────────────────────────────────────────────
+
+test('routes: every page round-trips through its hash; unknown hashes are the top level', () => {
+  const routes: SettingsRoute[] = [
+    { kind: 'home' },
+    { kind: 'provider', id: 'claude' },
+    { kind: 'provider', id: 'geminiConsumer' },
+    { kind: 'textSize' },
+    { kind: 'about' },
+    { kind: 'report' },
+  ];
+  for (const route of routes) assert.deepEqual(routeFromHash(hashForRoute(route)), route);
+  assert.equal(hashForRoute({ kind: 'provider', id: 'claude' }), '#provider/claude');
+  assert.equal(hashForRoute({ kind: 'textSize' }), '#text-size');
+  for (const junk of ['', '#', '#nope', '#provider/', '#provider/notreal', '#provider/claude/x']) {
+    assert.deepEqual(routeFromHash(junk), { kind: 'home' }, junk);
+  }
+});
+
+// ── Escape ───────────────────────────────────────────────────────
+
+test('escapeGoesBack: radios, buttons and switches never hold it up', () => {
+  assert.equal(escapeGoesBack({ tagName: 'INPUT', type: 'radio', value: 'compact' }), true);
+  assert.equal(escapeGoesBack({ tagName: 'INPUT', type: 'checkbox', value: 'on' }), true);
+  assert.equal(escapeGoesBack({ tagName: 'BUTTON', value: '' }), true);
+  assert.equal(escapeGoesBack(null), true);
+});
+
+test('escapeGoesBack: a text field with typing in it keeps Escape; an empty one does not', () => {
+  assert.equal(escapeGoesBack({ tagName: 'INPUT', type: 'password', value: 'sk_half_pasted' }), false);
+  assert.equal(escapeGoesBack({ tagName: 'INPUT', type: 'password', value: '' }), true);
+  assert.equal(escapeGoesBack({ tagName: 'INPUT', type: 'text', value: 'x' }), false);
+  assert.equal(escapeGoesBack({ tagName: 'TEXTAREA', value: 'x' }), false);
+  assert.equal(escapeGoesBack({ tagName: 'TEXTAREA', value: 'report', readOnly: true }), true, 'the read-only report');
+  assert.equal(escapeGoesBack({ tagName: 'DIV', isContentEditable: true }), false);
+});
+
+// ── Drag ─────────────────────────────────────────────────────────
+
+test('pressStep: a press only becomes a drag while the button is held and the pointer moved', () => {
+  const press = { pointerId: 1, y: 100 };
+  assert.equal(pressStep(press, { pointerId: 1, buttons: 1, clientY: 102 }), 'wait');
+  assert.equal(pressStep(press, { pointerId: 1, buttons: 1, clientY: 105 }), 'start');
+  assert.equal(pressStep(press, { pointerId: 1, buttons: 1, clientY: 95 }), 'start');
+});
+
+test('pressStep: moving back over the row with no button held cancels, never drags', () => {
+  // Pressed, slid off sideways, released elsewhere: the next move has no button.
+  assert.equal(pressStep({ pointerId: 1, y: 100 }, { pointerId: 1, buttons: 0, clientY: 300 }), 'cancel');
+  // A secondary button alone isn't a drag either.
+  assert.equal(pressStep({ pointerId: 1, y: 100 }, { pointerId: 1, buttons: 2, clientY: 300 }), 'cancel');
+});
+
+test('pressStep: another pointer does not move or cancel the press', () => {
+  assert.equal(pressStep({ pointerId: 1, y: 100 }, { pointerId: 2, buttons: 0, clientY: 300 }), 'wait');
+});
+
+// ── Reorder announcement ─────────────────────────────────────────
+
+test('reorderAnnouncement: name, position and count', () => {
+  assert.equal(reorderAnnouncement('Claude', ['codex', 'gemini', 'claude', 'chatgpt'], 'claude'), 'Claude, position 3 of 4');
+});
+
+// ── Visibility saved over fresh storage ──────────────────────────
+
+test('applyVisibilityToggleFresh: a toggle before the page loaded keeps the stored settings', async () => {
+  const stored: Record<string, ProviderVisibilitySetting> = {
+    udio: { enabled: false, lastChangedAt: '2026-12-01T00:00:00Z' },
+    suno: { enabled: false, lastChangedAt: '2026-12-01T00:00:00Z' },
+  };
+  let written: Record<string, ProviderVisibilitySetting> | null = null;
+  const sends: BridgeSendReason[] = [];
+  const result = await applyVisibilityToggleFresh(
+    'grok',
+    false,
+    async () => stored,
+    async (map) => {
+      written = map;
+    },
+    (reason) => sends.push(reason),
+  );
+  assert.equal(result['udio']?.enabled, false);
+  assert.equal(result['suno']?.enabled, false);
+  assert.equal(result['grok']?.enabled, false);
+  assert.deepEqual(written, result);
+  assert.deepEqual(sends, ['settings']);
 });
