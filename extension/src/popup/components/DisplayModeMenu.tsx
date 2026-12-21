@@ -27,8 +27,12 @@ const MODE_CHEVRON_SIZE = 7;
 const SHRINKING_CLASS = 'display-mode-shrinking';
 /** Wait this long after the last resize before restoring the floor (Safari may resize in steps). */
 const SHRINK_SETTLE_MS = 150;
-/** Restore the floor anyway if the window never resizes (it may already fit). */
-const SHRINK_FALLBACK_MS = 1000;
+/**
+ * Restore the floor anyway if the window never resizes (it may already fit,
+ * or the browser sends no resize). Short: until then the footer can sit
+ * above a window that hasn't shrunk yet.
+ */
+const SHRINK_FALLBACK_MS = 400;
 
 let finishShrinking: (() => void) | null = null;
 
@@ -49,6 +53,10 @@ function shrinkPopupBack(): void {
   root.classList.add(SHRINKING_CLASS);
   window.addEventListener('resize', onResize);
   finishShrinking = finish;
+  // Already as short as the content (nothing to wait for): finish now.
+  requestAnimationFrame(() => {
+    if (finishShrinking === finish && window.innerHeight <= root.scrollHeight) finish();
+  });
 }
 
 /** Scrolls the panel (only the panel, never the page) so the checked item shows. */
@@ -93,14 +101,29 @@ function useMenuFit(
       });
       body.style.minHeight = `${popupMinHeight}px`;
       panel.style.maxHeight = `${panelMaxHeight}px`;
-      revealCheckedItem(panel);
       return popupMinHeight;
     };
 
     const asksToGrow = fit() > startHeight;
+    // Only on opening: a later re-fit must not undo the user's scrolling.
+    revealCheckedItem(panel);
+    // Re-fit as the window grows. `resize` alone isn't enough: a browser may
+    // grow the popup without one, which would leave the menu capped to the
+    // room it had before. A few frames' re-checks and a ResizeObserver on the
+    // page catch that. Re-fitting is idempotent, so extra calls are harmless.
     const onResize = () => void fit();
     window.addEventListener('resize', onResize);
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResize);
+    observer?.observe(document.documentElement);
+    let frames = 0;
+    let frame = requestAnimationFrame(function recheck() {
+      fit();
+      frames += 1;
+      if (frames < 3) frame = requestAnimationFrame(recheck);
+    });
     return () => {
+      cancelAnimationFrame(frame);
+      observer?.disconnect();
       window.removeEventListener('resize', onResize);
       body.style.minHeight = '';
       if (asksToGrow || window.innerHeight > startHeight) shrinkPopupBack();
