@@ -3,6 +3,7 @@ import {
   buildDiagnosticsReport,
   formatDiagnosticsReport,
   githubIssueUrl,
+  ISSUE_URL_LIMIT,
   type DiagnosticsReport,
 } from '../../diagnostics-report';
 import { IconExternal } from './icons';
@@ -46,6 +47,8 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
   const [copy, setCopy] = useState<CopyState>('idle');
   const field = useRef<HTMLTextAreaElement>(null);
   const [more, setMore] = useState(false);
+  // Hidden providers are summarised in one line unless the person asks for them.
+  const [includeHidden, setIncludeHidden] = useState(false);
 
   useEffect(() => {
     void buildDiagnosticsReport().then(setReport, () => setFailed(true));
@@ -57,7 +60,7 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
     return () => clearTimeout(id);
   }, [copy]);
 
-  const text = report ? formatDiagnosticsReport(report) : '';
+  const text = report ? formatDiagnosticsReport(report, { includeHidden }) : '';
 
   const handleCopy = async () => {
     setCopy((await copyText(text, field.current)) ? 'copied' : 'failed');
@@ -84,6 +87,14 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
 
       {failed ? null : (
         <>
+          <label class="checkbox">
+            <input
+              type="checkbox"
+              checked={includeHidden}
+              onChange={(e) => setIncludeHidden((e.currentTarget as HTMLInputElement).checked)}
+            />
+            Include hidden providers
+          </label>
           <div class={`report__box${more ? ' report__box--more' : ''}`}>
             <textarea
               ref={field}
@@ -106,7 +117,7 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
               Copy report
             </button>
             {report ? (
-              <a class="button" href={githubIssueUrl(report, text)} target="_blank" rel="noreferrer noopener">
+              <a class="button" href={githubIssueUrl(report, text, ISSUE_URL_LIMIT, { includeHidden })} target="_blank" rel="noreferrer noopener">
                 Open GitHub issue
                 <IconExternal />
                 <span class="visually-hidden"> (opens in a new tab)</span>
@@ -124,8 +135,8 @@ export function ReportProblemDetail({ onBack }: { onBack: () => void }) {
             </span>
           </div>
           <p class="settings-section__note">
-            The GitHub issue opens with this report filled in. Add what you were doing when it went wrong. You’ll need
-            a GitHub account.
+            The issue opens with this report in its link, so github.com receives it as soon as the page opens, and
+            issues are public. Add what you were doing when it went wrong. You’ll need a GitHub account.
           </p>
         </>
       )}
