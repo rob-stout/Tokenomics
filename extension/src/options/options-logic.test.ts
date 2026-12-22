@@ -260,7 +260,7 @@ test('connectedCount: providers with a usable reading now, hidden ones included'
 
 test('rowStatusLine: site access first, then the usual status', () => {
   assert.equal(rowStatusLine(diag(), 'ok'), 'Last read 3 min ago');
-  assert.equal(rowStatusLine(diag({ id: 'grok' }), 'missing'), 'Last read 3 min ago · Allow access to grok.com');
+  assert.equal(rowStatusLine(diag({ id: 'grok' }), 'missing'), 'Allow access to grok.com');
   assert.equal(
     rowStatusLine(diag({ id: 'grok', hasReading: false, readingAge: null }), 'blocked'),
     'Blocked in Safari: allow grok.com in Safari › Settings › Websites',

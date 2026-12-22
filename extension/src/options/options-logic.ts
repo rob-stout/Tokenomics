@@ -221,16 +221,16 @@ export type RowAccess = 'ok' | 'missing' | 'blocked';
 
 /**
  * The status under a provider's name in AI Connections. Safari site access
- * comes first, since nothing can be read until it's settled; otherwise the
- * provider's usual status line.
+ * comes first, since nothing can be read until it's settled (and alone, so it
+ * fits beside the row's Allow button); otherwise the usual status line.
  */
 export function rowStatusLine(p: ProviderDiagnostics, access: RowAccess): string {
   if (access === 'ok') return providerStatusLine(p);
-  const reading = p.readingAge ? `Last read ${p.readingAge} · ` : '';
+  // Kept short: the row's Allow button sits beside it, even in a narrow window.
   const site = siteFor(p.id)?.site ?? PROVIDER_META[p.id].displayName;
   return access === 'missing'
-    ? `${reading}${readProblemText('no-access', p.id)}`
-    : `${reading}Blocked in Safari: allow ${site} in Safari › Settings › Websites`;
+    ? readProblemText('no-access', p.id)
+    : `Blocked in Safari: allow ${site} in Safari › Settings › Websites`;
 }
 
 // ── Routes ───────────────────────────────────────────────────────
