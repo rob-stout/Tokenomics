@@ -158,6 +158,14 @@ struct ProviderChooserView: View {
                             .font(Tokens.Typography.Onboarding.micro)
                             .foregroundStyle(Tokens.Color.textSubtle(scheme))
                     }
+
+                    // What it needs outside the Mac, said the same way as everywhere else.
+                    // Setup itself walks through getting it, so no link here: the row is the way in.
+                    if !isConnected, let requirement = provider.requirement {
+                        Text(requirement.phrase)
+                            .font(Tokens.Typography.Onboarding.micro)
+                            .foregroundStyle(Tokens.Color.textMuted(scheme))
+                    }
                 }
 
                 Spacer(minLength: 0)
@@ -286,7 +294,7 @@ struct ProviderChooserView: View {
     /// "Quick = one sign-in, Guided = step-by-step" callout.
     /// mockup .legend: surface-hover bg, border, sm radius, 12.5px, text-muted
     private var legendHint: some View {
-        Text("Some providers connect with one sign-in (**Quick**). Others take a few steps — we walk you through every one (**Guided**). A few steps, like installing Homebrew or signing in to Claude Code, open Terminal for you.")
+        Text("Some providers connect with one sign-in (**Quick**). Others take a few steps — we walk you through every one (**Guided**). A few steps, like installing Homebrew or signing in to Claude Code, open Terminal for you. Web services, like ChatGPT and Midjourney, need the browser extension.")
             .font(Tokens.Typography.Onboarding.small)
             .foregroundStyle(Tokens.Color.textMuted(scheme))
             .multilineTextAlignment(.leading)

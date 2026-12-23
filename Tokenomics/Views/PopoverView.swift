@@ -12,6 +12,8 @@ struct PopoverView: View {
     @State private var isSyncingLaunchAtLogin = false
     @State private var groupByCompany = FeatureFlags.brandAggregation
     @State private var isRequestingKeychainAccess = false
+    /// Whether the browser extension has checked in, read when a not-set-up tab appears.
+    @State private var extensionConnected = false
     /// Set only after an attempt in this view session fails, so the note never
     /// shows before the user has tried.
     @State private var didKeychainAttemptFail = false
@@ -774,7 +776,43 @@ struct PopoverView: View {
 
     /// Shown for a tab whose provider isn't installed or signed in. Surfaces
     /// the install/sign-in CTA instead of an infinite spinner.
+    @ViewBuilder
     private func notConnectedView(for provider: ProviderId, connection: ProviderConnectionState) -> some View {
+        if let requirement = provider.unmetRequirement(connection: connection, extensionConnected: extensionConnected) {
+            requirementView(requirement, for: provider)
+                .task(id: provider) { extensionConnected = ProviderRequirement.isBrowserExtensionConnected() }
+        } else {
+            setUpView(for: provider, connection: connection)
+                .task(id: provider) { extensionConnected = ProviderRequirement.isBrowserExtensionConnected() }
+        }
+    }
+
+    /// Something outside the Mac app is missing: the same phrase, why-line and link
+    /// the rest of the app uses (`ProviderRequirement`).
+    private func requirementView(_ requirement: ProviderRequirement, for provider: ProviderId) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: requirement == .browserExtension ? "puzzlepiece.extension" : "link.badge.plus")
+                .scaledFont(.title2)
+                .foregroundStyle(Tokens.Popover.textMuted)
+
+            Text(requirement.phrase)
+                .scaledFont(.caption)
+                .fontWeight(.semibold)
+                .multilineTextAlignment(.center)
+
+            Text(requirement.whyLine(for: provider))
+                .scaledFont(.caption)
+                .foregroundStyle(Tokens.Popover.textMuted)
+                .multilineTextAlignment(.center)
+
+            Button("\(requirement.linkTitle) →") { requirement.open() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        }
+        .padding(24)
+    }
+
+    private func setUpView(for provider: ProviderId, connection: ProviderConnectionState) -> some View {
         let isInstalled: Bool
         if case .installedNoAuth = connection { isInstalled = true } else { isInstalled = false }
 

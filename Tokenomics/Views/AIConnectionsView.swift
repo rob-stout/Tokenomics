@@ -12,6 +12,9 @@ struct AIConnectionsView: View {
     @State private var isRequestingKeychainAccess = false
     /// Last "Allow Access" tap ended without access; cleared when the state moves on.
     @State private var didKeychainAttemptFail = false
+    /// Read once per appearance (a small file read), so a web pool with no reading can
+    /// say whether the extension or a site sign-in is what's missing.
+    @State private var extensionConnected = false
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.tokenomicsTextSize) private var textSize
     @Environment(\.openWindow) private var openWindow
@@ -54,6 +57,7 @@ struct AIConnectionsView: View {
                 .padding(.vertical, 12)
             }
         }
+        .task { extensionConnected = ProviderRequirement.isBrowserExtensionConnected() }
     }
 
     // MARK: - Help Banner
@@ -254,6 +258,14 @@ struct AIConnectionsView: View {
                         Text("macOS didn't allow access. Try again.")
                             .scaledFont(.caption2)
                             .foregroundStyle(.orange)
+                    } else if let requirement = provider.unmetRequirement(
+                        connection: connection, extensionConnected: extensionConnected
+                    ) {
+                        // "Needs the browser extension", not "Not installed": nothing is
+                        // missing from the Mac.
+                        Text(requirement.phrase)
+                            .scaledFont(.caption2)
+                            .foregroundStyle(Tokens.Popover.textMuted)
                     } else {
                         Text(connection.statusText)
                             .scaledFont(.caption2)
@@ -349,6 +361,10 @@ struct AIConnectionsView: View {
             Text("Coming Soon")
                 .scaledFont(.caption2)
                 .foregroundStyle(Tokens.Popover.textSubtle)
+        } else if let requirement = provider.unmetRequirement(
+            connection: connection, extensionConnected: extensionConnected
+        ) {
+            smallActionButton(requirement.linkTitle) { requirement.open() }
         } else {
             // All connectable providers open the guided onboarding window pre-routed
             // to that provider's flow (CLI, API key, and OAuth alike).
