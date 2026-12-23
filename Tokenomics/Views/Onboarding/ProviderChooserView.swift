@@ -340,7 +340,7 @@ struct ProviderChooserView: View {
     /// User-facing badge label shown next to each provider in the chooser.
     private func setupBadgeLabel(for provider: ProviderId) -> String {
         switch provider {
-        case .codex, .gemini, .cursor, .copilot:
+        case .codex, .gemini, .cursor, .grokBot, .copilot:
             return "Quick setup"
         case .claude, .stableDiffusion, .runway, .elevenlabs,
              .chatgpt, .geminiConsumer, .midjourney, .grok, .perplexity, .leonardo, .suno, .udio:

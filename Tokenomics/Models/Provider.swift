@@ -29,6 +29,8 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
     case udio
     // AI Assistants / Search
     case grok
+    /// Grok Bot's weekly pool: billed through Cursor, read with Cursor's sign-in (GrokBotProvider).
+    case grokBot
     case perplexity
 
     var id: String { rawValue }
@@ -50,6 +52,7 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         case .suno: return "Suno"
         case .udio: return "Udio"
         case .grok: return "Grok"
+        case .grokBot: return "Grok Bot"
         case .perplexity: return "Perplexity"
         }
     }
@@ -72,6 +75,7 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         case .suno: return "Suno"
         case .udio: return "Udio"
         case .grok: return "Grok"
+        case .grokBot: return "Grok Bot"
         case .perplexity: return "Perplexity"
         }
     }
@@ -99,6 +103,7 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         case .suno: return "N"
         case .udio: return "D"
         case .grok: return "K"
+        case .grokBot: return "B"
         case .perplexity: return "Q"
         }
     }
@@ -112,6 +117,8 @@ enum ProviderId: String, CaseIterable, Codable, Sendable, Identifiable {
         case .chatgpt, .geminiConsumer: return true
         // Web-companion readers via NMH bridge
         case .midjourney, .grok, .perplexity, .leonardo, .suno, .udio: return true
+        // Read by the Mac with Cursor's sign-in.
+        case .grokBot: return true
         // If a provider is ever flipped back to a placeholder, update
         // docs/PRIVACY.md. (.suno and .udio are read by the browser extension;
         // PRIVACY.md describes both.)
@@ -160,7 +167,7 @@ extension ProviderId {
         case .midjourney, .leonardo: return .imageGeneration
         case .runway: return .videoGeneration
         case .elevenlabs, .suno, .udio: return .musicAudioVoice
-        case .grok, .perplexity: return .aiAssistants
+        case .grok, .grokBot, .perplexity: return .aiAssistants
         }
     }
 
@@ -190,6 +197,7 @@ extension ProviderId {
         case .runway: return "Video generation credits"
         case .elevenlabs: return "Voice generation credits"
         case .grok: return "Chats on grok.com"
+        case .grokBot: return "Grok Bot agents, read with your Cursor sign-in"
         case .perplexity: return "Pro searches and research"
         case .leonardo: return "Image generation credits"
         case .suno, .udio: return "Music generation credits"
@@ -204,7 +212,7 @@ extension ProviderId {
         case .codex: return "#codex"
         case .gemini: return "#gemini-cli"
         case .copilot: return "#copilot"
-        case .cursor: return "#cursor"
+        case .cursor, .grokBot: return "#cursor"
         case .stableDiffusion, .runway: return "#api-keys"
         // Web-only tools (and ElevenLabs, read via the browser) share one section.
         case .chatgpt, .geminiConsumer, .elevenlabs,
@@ -258,6 +266,7 @@ extension ProviderId {
         case .suno:            return "Suno"
         case .udio:            return "Udio"
         case .grok:            return "Grok"
+        case .grokBot:         return "Grok Bot"
         case .perplexity:      return "Perplexity"
         }
     }
@@ -285,7 +294,7 @@ extension ProviderId {
         case .elevenlabs: return "elevenlabs"
         case .suno: return "suno"
         case .udio: return "udio"
-        case .grok: return "grok"
+        case .grok, .grokBot: return "grok"
         case .perplexity: return "perplexity"
         }
     }
@@ -382,7 +391,7 @@ enum BrandId: String, CaseIterable, Codable, Sendable, Identifiable {
         case .elevenlabs: return [.elevenlabs]
         case .suno:       return [.suno]
         case .udio:       return [.udio]
-        case .grok:       return [.grok]
+        case .grok:       return [.grok, .grokBot]
         case .perplexity: return [.perplexity]
         }
     }
@@ -402,7 +411,7 @@ extension ProviderId {
         switch self {
         case .chatgpt, .geminiConsumer, .midjourney, .grok, .perplexity, .leonardo, .suno, .udio:
             return .browserExtension
-        case .claude, .codex, .gemini, .cursor, .copilot:
+        case .claude, .codex, .gemini, .cursor, .copilot, .grokBot:
             return .cli
         case .elevenlabs, .runway, .stableDiffusion:
             return .apiKey
@@ -434,6 +443,7 @@ extension BrandId {
         switch self {
         case .openai: return [.chatgpt, .codex]
         case .google: return [.geminiConsumer, .gemini]
+        case .grok:   return [.grok, .grokBot]
         default:      return ProviderId.allCases.filter { pools.contains($0) }
         }
     }
@@ -470,7 +480,7 @@ extension ProviderId {
         case .elevenlabs:                    return .elevenlabs
         case .suno:                          return .suno
         case .udio:                          return .udio
-        case .grok:                          return .grok
+        case .grok, .grokBot:                return .grok
         case .perplexity:                    return .perplexity
         }
     }

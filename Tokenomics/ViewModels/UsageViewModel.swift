@@ -166,6 +166,7 @@ final class UsageViewModel {
             .claude: SimulatedSignOutProvider.wrapping(ClaudeProvider()),
             .copilot: SimulatedSignOutProvider.wrapping(CopilotProvider()),
             .cursor: SimulatedSignOutProvider.wrapping(CursorProvider()),
+            .grokBot: SimulatedSignOutProvider.wrapping(GrokBotProvider()),
             .codex: SimulatedSignOutProvider.wrapping(CodexProvider()),
             .gemini: SimulatedSignOutProvider.wrapping(GeminiProvider()),
             .elevenlabs: ElevenLabsProvider(),

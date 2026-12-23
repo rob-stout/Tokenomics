@@ -34,6 +34,7 @@ enum WidgetProviderSelection: String, AppEnum {
     case midjourney      = "midjourney"
     case leonardo        = "leonardo"
     case grok            = "grok"
+    case grokBot         = "grokBot"          // read by the Mac with Cursor's sign-in
     case perplexity      = "perplexity"
     case suno            = "suno"
     case udio            = "udio"
@@ -57,6 +58,7 @@ enum WidgetProviderSelection: String, AppEnum {
         .midjourney:      "Midjourney",
         .leonardo:        "Leonardo",
         .grok:            "Grok",
+        .grokBot:         "Grok Bot",
         .perplexity:      "Perplexity",
         .suno:            "Suno",
         .udio:            "Udio"

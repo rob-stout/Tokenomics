@@ -20,7 +20,7 @@ final class SimulatedSignOut: Sendable {
     /// - ElevenLabs: reads either a saved API key or the extension, so "signed out" has
     ///   no single meaning, and its API-key half has the same keychain-write problem.
     static let supported: [ProviderId] =
-        [.claude, .codex, .gemini, .copilot, .cursor] + WebCompanionProvider.webOnlyPools
+        [.claude, .codex, .gemini, .copilot, .cursor, .grokBot] + WebCompanionProvider.webOnlyPools
 
     private let verdicts = OSAllocatedUnfairLock<[ProviderId: ProviderConnectionState]>(initialState: [:])
     private let debugToolsAvailable: @Sendable () -> Bool
@@ -95,5 +95,6 @@ extension SimulatedSignOutProvider {
     static func wrapping(_ p: GeminiProvider) -> SimulatedSignOutProvider { .init(p, id: p.id, pollInterval: p.pollInterval) }
     static func wrapping(_ p: CopilotProvider) -> SimulatedSignOutProvider { .init(p, id: p.id, pollInterval: p.pollInterval) }
     static func wrapping(_ p: CursorProvider) -> SimulatedSignOutProvider { .init(p, id: p.id, pollInterval: p.pollInterval) }
+    static func wrapping(_ p: GrokBotProvider) -> SimulatedSignOutProvider { .init(p, id: p.id, pollInterval: p.pollInterval) }
     static func wrapping(_ p: WebCompanionProvider) -> SimulatedSignOutProvider { .init(p, id: p.id, pollInterval: p.pollInterval) }
 }

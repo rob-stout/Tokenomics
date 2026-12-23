@@ -213,6 +213,8 @@ struct SmallWidgetView: View {
             return providers.first(where: { $0.id == "leonardo" })
         case .grok:
             return providers.first(where: { $0.id == "grok" })
+        case .grokBot:
+            return providers.first(where: { $0.id == "grokBot" })
         case .perplexity:
             return providers.first(where: { $0.id == "perplexity" })
         case .suno:

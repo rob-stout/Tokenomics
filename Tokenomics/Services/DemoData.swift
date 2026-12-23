@@ -31,6 +31,7 @@ enum DemoData {
             .elevenlabs: elevenLabsSnapshot,
             .midjourney: midjourneySnapshot,
             .grok: grokSnapshot,
+            .grokBot: grokBotSnapshot,
             .perplexity: perplexitySnapshot,
             .leonardo: leonardoSnapshot,
             .suno: sunoSnapshot,
@@ -253,6 +254,22 @@ enum DemoData {
             ),
             longWindow: nil,
             planLabel: "Premium",
+            extraUsage: nil,
+            creditsBalance: nil
+        )
+    }
+
+    // Grok Bot: its own weekly pool (read with Cursor's sign-in).
+    private static var grokBotSnapshot: ProviderUsageSnapshot {
+        ProviderUsageSnapshot(
+            shortWindow: WindowUsage(
+                label: "Weekly",
+                utilization: 42,
+                resetsAt: futureDate(hours: 4 * 24),
+                windowDuration: 7 * 24 * 3600
+            ),
+            longWindow: nil,
+            planLabel: "Free",
             extraUsage: nil,
             creditsBalance: nil
         )

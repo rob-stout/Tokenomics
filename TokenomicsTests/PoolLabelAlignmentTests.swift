@@ -35,6 +35,7 @@ final class PoolLabelAlignmentTests: XCTestCase {
             .suno: "Suno",
             .udio: "Udio",
             .grok: "Grok",
+            .grokBot: "Grok Bot",
             .perplexity: "Perplexity",
         ]
         for id in ProviderId.allCases {
