@@ -19,7 +19,9 @@ export function effectiveOrder(stored: readonly string[] | undefined): ProviderI
     if (known.has(id) && !result.includes(id as ProviderId)) result.push(id as ProviderId);
   }
   for (const id of PROVIDERS) if (!result.includes(id)) result.push(id);
-  return result;
+  // A company's rows always sit together (the Mac shows one tab per company),
+  // including in the built-in default and in orders saved before grouping.
+  return groupByBrand(result);
 }
 
 /**
