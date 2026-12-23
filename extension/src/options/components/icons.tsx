@@ -26,7 +26,7 @@ function Glyph({ children, size = 16 }: { children: ComponentChildren; size?: nu
 }
 
 export const IconChevronRight = () => (
-  <Glyph size={12}>
+  <Glyph size={16}>
     <path d="M6 3.5L10.5 8L6 12.5" />
   </Glyph>
 );
@@ -44,13 +44,13 @@ declare const __SAFARI_BUILD__: boolean;
     rows use), Chrome and Edge Material's open_in_new (as their own settings). */
 export const IconExternal = __SAFARI_BUILD__
   ? () => (
-      <Glyph size={15}>
+      <Glyph size={16}>
         <rect x="2" y="2" width="12" height="12" rx="3" />
         <path d="M6 10L10 6M6.75 6H10V9.25" />
       </Glyph>
     )
   : () => (
-      <svg width={15} height={15} viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true" focusable="false">
+      <svg width={16} height={16} viewBox="0 -960 960 960" fill="currentColor" aria-hidden="true" focusable="false">
         <path d="M200-120q-33 0-56.5-23.5T120-200v-560q0-33 23.5-56.5T200-840h280v80H200v560h560v-280h80v280q0 33-23.5 56.5T760-120H200Zm188-212-56-56 372-372H560v-80h280v280h-80v-144L388-332Z" />
       </svg>
     );
