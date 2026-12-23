@@ -19,6 +19,7 @@ actor GrokBotProvider: UsageProvider {
     let pollInterval: TimeInterval = 300
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "GrokBotProvider")
+    static let noPlanReason = "No Grok Bot plan on this Cursor account"
     private static let url = URL(string: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetSandUsageStatus")!
 
     func checkConnection() async -> ProviderConnectionState {
@@ -26,10 +27,7 @@ actor GrokBotProvider: UsageProvider {
         guard CursorProvider.isCursorInstalled() else { return .notInstalled }
         guard let token = await CursorProvider.readAccessToken() else { return .installedNoAuth }
         do {
-            let status = try await fetchStatus(token: token)
-            // No period at all: this Cursor account has no Grok Bot plan.
-            guard status.nextResetTimestampUtc != nil else { return .installedNoAuth }
-            return .connected(plan: Self.planLabel(status))
+            return Self.connectionState(for: try await fetchStatus(token: token))
         } catch {
             Self.log.warning("Grok Bot connection check failed: \(error.localizedDescription, privacy: .public)")
             return ConnectionVerdict.state(after: error, cachedPlan: ConnectionVerdict.cachedPlan(for: .grokBot))
@@ -69,6 +67,13 @@ actor GrokBotProvider: UsageProvider {
     }
 
     // MARK: - Mapping
+
+    /// Signed in to Cursor; what the pool's answer means. No period at all: this account
+    /// has no Grok Bot plan. That's not a sign-in problem, so don't ask for one.
+    nonisolated static func connectionState(for status: SandUsageStatus) -> ProviderConnectionState {
+        guard status.nextResetTimestampUtc != nil else { return .unavailable(reason: noPlanReason) }
+        return .connected(plan: planLabel(status))
+    }
 
     /// "Grok Bot Plan" is the generic name every account gets; Cursor's plan says more.
     nonisolated static func planLabel(_ status: SandUsageStatus) -> String {
