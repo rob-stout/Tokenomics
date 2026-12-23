@@ -140,9 +140,21 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
     // block: the saved order always keeps them together for the Mac's brand tab.
     const block = brandBlock(preview, dragId);
     const top = groupRef.current.getBoundingClientRect().top;
-    const mids = rows()
-      .filter((r) => !block.includes(r.dataset.provider as ProviderId))
-      .map((r) => top + r.offsetTop + r.offsetHeight / 2);
+    const others = rows().filter((r) => !block.includes(r.dataset.provider as ProviderId));
+    // The other rows move in company units too: a row dragged past Gemini CLI +
+    // Gemini (app) can't land between them, so the pair steps aside together.
+    const units: HTMLElement[][] = [];
+    for (const r of others) {
+      const prevUnit = units[units.length - 1];
+      const prevId = prevUnit?.[0]?.dataset.provider;
+      if (prevUnit && prevId && brandOf(prevId) === brandOf(r.dataset.provider ?? '')) prevUnit.push(r);
+      else units.push([r]);
+    }
+    const mids = units.map((u) => {
+      const first = u[0] as HTMLElement;
+      const last = u[u.length - 1] as HTMLElement;
+      return top + (first.offsetTop + last.offsetTop + last.offsetHeight) / 2;
+    });
     // A single row moves on the pointer; a block on its own middle, so a
     // two-row block doesn't sit over the rows it should be pushing aside.
     const inBlock = rows().filter((r) => block.includes(r.dataset.provider as ProviderId));
@@ -153,7 +165,8 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
       block.length > 1 && dragRow && first && last
         ? e.clientY - grabOffset.current - (dragRow.offsetTop - first.offsetTop) + (last.offsetTop + last.offsetHeight - first.offsetTop) / 2
         : e.clientY;
-    const to = dropIndex(mids, probeY);
+    const passed = dropIndex(mids, probeY);
+    const to = units.slice(0, passed).reduce((n, u) => n + u.length, 0);
     if (preview.indexOf(block[0] as ProviderId) === to) return;
     const next = preview.filter((p) => !block.includes(p));
     next.splice(to, 0, ...block);
