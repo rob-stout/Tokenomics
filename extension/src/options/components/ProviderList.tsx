@@ -115,10 +115,12 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
       const step = pressStep(press, e);
       if (step === 'cancel') pressed.current = null;
       if (step !== 'start') return;
-      // Far enough with the button held: it's a drag. Capture so the row keeps
-      // the pointer past its edges.
-      const row = e.currentTarget as HTMLElement;
-      row.setPointerCapture(press.pointerId);
+      // Far enough with the button held: it's a drag. Capture on the list, not
+      // the row: re-ordering moves row nodes, and moving the captured node makes
+      // Chrome drop the capture, which used to cancel every drag at its first swap.
+      const row = rows().find((r) => r.dataset.provider === press.id);
+      if (!row || !groupRef.current) return;
+      groupRef.current.setPointerCapture(press.pointerId);
       grabOffset.current = press.y - row.getBoundingClientRect().top;
       setPointerY(e.clientY);
       setDragId(press.id);
@@ -213,7 +215,14 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
   return (
     <>
       <div class="settings-card">
-        <div class="provider-list" ref={groupRef}>
+        <div
+          class="provider-list"
+          ref={groupRef}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={cancelDrag}
+          onLostPointerCapture={cancelDrag}
+        >
           {order.map((id, index) => {
             const meta = PROVIDER_META[id];
             const shown = isShown(visibility, id);
@@ -239,10 +248,6 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
                 data-provider={id}
                 class={`toggle-row toggle-row--sortable${page ? ' toggle-row--page' : ''}${dragId === id ? ' toggle-row--dragging' : ''}${shown ? '' : ' toggle-row--hidden'}`}
                 onPointerDown={(e) => pressRow(e, id)}
-                onPointerMove={moveDrag}
-                onPointerUp={endDrag}
-                onPointerCancel={cancelDrag}
-                onLostPointerCapture={cancelDrag}
                 onClick={(e) => clickRow(e, id)}
               >
                 <button
