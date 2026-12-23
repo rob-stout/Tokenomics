@@ -99,7 +99,9 @@ if (mayStartPageReader(window, 'suno.com')) {
 
     // Timer and listeners exist before the first read, which checks the copy.
     // Refresh right after a Create (studio-api …/api/generate…).
-    stopWatching = watchActivity(/studio-api[^/]*\/api\/generate/, () => void fetchAndSend());
+    // Song requests moved to suno.com/a/api/generate/v2-web/ (seen live 2026-12-23);
+    // the studio-api host stays for older builds. Not /a/api/video/generate (status polls).
+    stopWatching = watchActivity(/(studio-api[^/]*|suno\.com\/a)\/api\/generate\//, () => void fetchAndSend());
     timerId = window.setInterval(() => void fetchAndSend(), POLL_INTERVAL_MS);
     // Coming back to a long-idle tab: refresh promptly (rate-limited).
     onVisible = () => {

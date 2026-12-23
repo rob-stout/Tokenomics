@@ -11,7 +11,8 @@ import { sendQuietly } from './quiet-runtime';
 // Endpoints seen live (2026-11-30) or the sites' well-known send/generate calls.
 const RULES: ReadonlyArray<{ host: RegExp; provider: string; send: RegExp }> = [
   { host: /(^|\.)chatgpt\.com$/, provider: 'chatgpt', send: /\/backend-api\/(f\/)?conversation(\?|$)/ },
-  { host: /(^|\.)claude\.ai$/, provider: 'claude', send: /\/chat_conversations\/[^/]+\/(retry_)?completion/ },
+  // claude.ai moved sends to an RPC call (seen live 2026-12-23); the old REST path stays for older builds.
+  { host: /(^|\.)claude\.ai$/, provider: 'claude', send: /\/chat_conversations\/[^/]+\/(retry_)?completion|\/claudeai-rpc\/[\w.]*ConversationService\/PerformAction/ },
   { host: /(^|\.)grok\.com$/, provider: 'grok', send: /\/rest\/app-chat\/conversations\/(new|[^/]+\/responses)/ },
   { host: /(^|\.)perplexity\.ai$/, provider: 'perplexity', send: /\/rest\/sse\/perplexity_ask/ },
   { host: /(^|\.)midjourney\.com$/, provider: 'midjourney', send: /\/api\/(app\/)?submit-jobs/ },
