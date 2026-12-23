@@ -23,6 +23,9 @@ import { CoffeeRow } from './components/CoffeeRow';
 import { IconBug, IconConnections, IconGroup, IconInfo, IconLabels, IconLaptop, IconStar, IconTextSize, IconTrash } from './components/icons';
 import { ProviderDetail } from './components/ProviderDetail';
 import { ProviderList } from './components/ProviderList';
+import { CompanyDetail } from './components/CompanyDetail';
+import { SourceKey } from './components/SourceStatus';
+import { companyByKey } from './connections-layout';
 import { ReportProblemDetail } from './components/ReportProblemDetail';
 import { DetailView, LinkRow, NavRow, SettingsSection, ToggleRow } from './components/rows';
 import { useDiagnostics, type DiagnosticsById } from './use-diagnostics';
@@ -206,12 +209,21 @@ interface ConnectionsProps {
   onBack: () => void;
 }
 
-/** Every provider in one list, like the Mac's AI Connections. */
+/** Shown services in tab order, then the rest by kind, like the Mac's AI Connections. */
 function ConnectionsPage({ diagnostics, onOpen, onBack }: ConnectionsProps) {
   return (
-    <DetailView title="AI Connections" subtitle="Turn a provider off to hide it. Drag to reorder." onBack={onBack}>
+    <DetailView
+      title="AI Connections"
+      subtitle="Drag to reorder. Turn a service on to show it in the popup."
+      meta={<SourceKey />}
+      onBack={onBack}
+    >
       <section class="settings-section" aria-label="Providers">
-        <ProviderList diagnostics={diagnostics} onOpen={(id) => onOpen({ kind: 'provider', id })} />
+        <ProviderList
+          diagnostics={diagnostics}
+          onOpenProvider={(id) => onOpen({ kind: 'provider', id })}
+          onOpenCompany={(key) => onOpen({ kind: 'company', key })}
+        />
         <div class="settings-section__footer">
           <p class="settings-section__note">
             In the toolbar popup, {IS_MAC ? '⌘' : 'Ctrl'}-drag a tab to reorder it. Order and visibility sync with the
@@ -421,6 +433,12 @@ function Options({ onStop }: { onStop: () => void }) {
     switch (route.kind) {
       case 'provider':
         return <ProviderDetail id={route.id} diagnostics={diagnostics} onBack={back} />;
+      case 'company': {
+        const company = companyByKey(route.key);
+        return company ? (
+          <CompanyDetail company={company} diagnostics={diagnostics} onBack={back} onOpenGrouping={() => open({ kind: 'home' })} />
+        ) : null;
+      }
       case 'textSize':
         return <TextSizeDetail value={textSize} onChange={setTextSizeValue} onBack={back} />;
       case 'about':
@@ -433,7 +451,7 @@ function Options({ onStop }: { onStop: () => void }) {
     }
   })();
 
-  const inConnections = route.kind === 'connections' || route.kind === 'provider';
+  const inConnections = route.kind === 'connections' || route.kind === 'provider' || route.kind === 'company';
   const enter = (shownNow: boolean) => (shownNow && direction === 'back' ? ' view--back' : ' view--forward');
 
   // The lists stay mounted (hidden) under the pages they open, so they come back

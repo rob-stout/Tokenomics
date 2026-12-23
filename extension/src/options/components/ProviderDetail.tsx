@@ -1,10 +1,15 @@
 /**
- * The page of a provider with something to set: ElevenLabs and Leonardo (API
- * key) and ChatGPT (plan). Its status line and show/hide switch are here too,
- * for convenience; everything else lives on its AI Connections row.
+ * A provider's page, opened from its AI Connections row: where it's read and
+ * its status, what it needs when that's missing (the Mac app, Cursor), the
+ * show/hide switch, and anything to set (ElevenLabs and Leonardo's API key,
+ * ChatGPT's plan).
  */
 
+import { macRequirement } from '../../requirements';
+import { needsMacApp, poolStatus } from '../connections-layout';
 import { rowStatusLine } from '../options-logic';
+import { RequirementBlock } from './RequirementBlock';
+import { SourceStatus } from './SourceStatus';
 import { API_KEY_HINTS, isApiKeyProvider, PROVIDER_ABOUT } from '../provider-copy';
 import { PROVIDER_META, type ProviderId } from '../../types';
 import type { DiagnosticsById } from '../use-diagnostics';
@@ -26,6 +31,7 @@ export function ProviderDetail({ id, diagnostics, onBack }: Props) {
   const { access } = useSiteAccess();
   const facts = diagnostics?.[id];
   const shown = isShown(visibility, id);
+  const need = facts && needsMacApp(facts) ? macRequirement(id) : null;
 
   return (
     <DetailView
@@ -33,9 +39,23 @@ export function ProviderDetail({ id, diagnostics, onBack }: Props) {
       backLabel="AI Connections"
       icon={<span class={`detail__icon toggle-row__icon toggle-row__icon--${id}`} aria-hidden="true" />}
       subtitle={PROVIDER_ABOUT[id]}
-      meta={facts ? <p class="detail__status">{rowStatusLine(facts, access(id))}</p> : null}
+      meta={
+        facts ? (
+          <p class="detail__status">
+            <SourceStatus status={poolStatus(facts, rowStatusLine(facts, access(id)))} />
+          </p>
+        ) : null
+      }
       onBack={onBack}
     >
+      {need ? (
+        <section class="settings-section" aria-label="What it needs">
+          <div class="settings-card settings-card--padded">
+            <RequirementBlock requirement={need} />
+          </div>
+        </section>
+      ) : null}
+
       <SettingsSection id="section-visibility" label="Visibility">
         <ToggleRow
           label={`Show ${meta.displayName}`}
