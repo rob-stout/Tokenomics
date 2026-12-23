@@ -616,10 +616,13 @@ body {
   outline-offset: -2px;
 }
 
+/* The row gap is 12px; 4px more after the icon makes icon → text 16px,
+   matching the row's 16px left padding. */
 .settings-row__icon {
   flex-shrink: 0;
   display: inline-flex;
   width: 24px;
+  margin-right: 4px;
   justify-content: center;
   color: var(--text-muted);
 }
