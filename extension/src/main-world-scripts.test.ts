@@ -241,6 +241,25 @@ test('leonardo-main posts no token until the relay posts GO', async () => {
   assert.equal(tokens[0].idToken, 'tok');
 });
 
+test('leonardo-main takes the user id from the token when no request body carries it', async () => {
+  const code = await bundle('src/content/leonardo-main.ts');
+  const p = fakePage({ atob }, 'app.leonardo.ai');
+  runInNewContext(code, p.page);
+  const sub = '0f1e2d3c-4b5a-4987-8a6b-5c4d3e2f1a0b';
+  const b64 = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const jwt = `${b64({ alg: 'RS256' })}.${b64({ sub, token_use: 'access' })}.sig`;
+  const pageFetch = p.page.fetch as (u: string, i: RequestInit) => Promise<Response>;
+  // What the page sends today: auth header, but only a feed query with `userId`.
+  await pageFetch('https://api.leonardo.ai/v1/graphql', {
+    headers: { Authorization: `Bearer ${jwt}` },
+    body: JSON.stringify({ operationName: 'GetFeeds', variables: { where: { userId: { _eq: 'other-id' } } } }),
+  });
+  p.send({ tag: LEO_TAG, kind: 'GO' });
+  const tokens = p.posted.filter((m) => m.kind === 'LEONARDO_TOKEN');
+  assert.equal(tokens.length, 1);
+  assert.equal(tokens[0].userSub, sub);
+});
+
 // ── gemini-main: "read now" from the popup's Refresh ─────────────────────────
 
 const ticks = () => new Promise((resolve) => setTimeout(resolve, 10));
