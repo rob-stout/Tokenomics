@@ -163,7 +163,9 @@ if (onGemini) {
     window.postMessage({ tag: TAG, kind: 'READY' }, '*');
 
     // Refresh right after you send a prompt (StreamGenerate).
-    stopWatching = watchActivity(/StreamGenerate/, () => void fetchAndPost());
+    // Prompts moved from StreamGenerate to geminiweb-pa…/v1/executeGraphqlStream
+    // (seen live 2026-12-23; only fires around a send, never while idle).
+    stopWatching = watchActivity(/StreamGenerate|\/v1\/executeGraphqlStream/, () => void fetchAndPost());
     timerId = window.setInterval(() => void fetchAndPost(), POLL_INTERVAL_MS);
 
     // Stop for good only when the page is really going away. A page put in the
