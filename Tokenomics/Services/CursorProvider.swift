@@ -63,6 +63,11 @@ actor CursorProvider: UsageProvider {
         }
 
         let summary = try await fetchUsageSummary(token: token, userId: userId)
+        #if DEBUG
+        // Probe (debug builds only): does the Grok Bot "Sand" weekly pool answer
+        // with Cursor's own sign-in? Logs numbers only, never the token.
+        Task { await self.probeSandUsage(token: token) }
+        #endif
         if summary.isUnified {
             // After the Cursor/X/Grok unification, usage-summary's plan numbers go stale
             // (it can report 0), so read the weekly pool from the dashboard service.
@@ -175,6 +180,37 @@ actor CursorProvider: UsageProvider {
             throw AppError.decodingFailed(underlying: error)
         }
     }
+
+    #if DEBUG
+    /// Grok Bot ("Sand") pool probe. Logs the HTTP status, the top-level field
+    /// names and the meter fields; the body itself is logged private.
+    private func probeSandUsage(token: String) async {
+        let url = URL(string: "https://api2.cursor.sh/aiserver.v1.DashboardService/GetSandUsageStatus")!
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 10
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("1", forHTTPHeaderField: "Connect-Protocol-Version")
+        request.httpBody = Data("{}".utf8)
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            let keys = json.keys.sorted().joined(separator: ",")
+            let meter = ["usagePercent", "currentPeriodStart", "nextResetTimestampUtc", "grokPlanLabel",
+                         "hasAvailableUsage", "isUnified", "code", "includedLimitZero", "planStanding",
+                         "limitReachedConfig", "billingBrand", "cursorPlanName", "onDemandSettings",
+                         "unifiedPlanMigration", "upgradeOption"]
+                .map { "\($0)=\(json[$0].map { "\($0)" } ?? "-")" }
+                .joined(separator: " ")
+            Self.log.notice("sand-probe status=\(status, privacy: .public) keys=\(keys, privacy: .public) \(meter, privacy: .public)")
+            Self.log.debug("sand-probe body=\(String(decoding: data.prefix(2000), as: UTF8.self), privacy: .private)")
+        } catch {
+            Self.log.notice("sand-probe failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+    #endif
 
     private func fetchCurrentPeriodUsage(token: String) async throws -> CursorCurrentPeriodUsage {
         try await connectPost("GetCurrentPeriodUsage", token: token, as: CursorCurrentPeriodUsage.self)
