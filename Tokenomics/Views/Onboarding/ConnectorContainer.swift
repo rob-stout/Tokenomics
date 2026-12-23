@@ -515,7 +515,7 @@ struct ConnectorContainer: View {
             return CursorConnector(provider: SimulatedSignOutProvider.wrapping(CursorProvider()))
         case .grokBot:
             // Read with Cursor's sign-in, so it connects the way Cursor does.
-            return CursorConnector(provider: SimulatedSignOutProvider.wrapping(GrokBotProvider()))
+            return CursorConnector(provider: SimulatedSignOutProvider.wrapping(GrokBotProvider()), for: .grokBot)
         case .copilot:
             // Guided window: no PAT callback — flow uses gh auth login.
             return CopilotConnector(provider: SimulatedSignOutProvider.wrapping(CopilotProvider()))

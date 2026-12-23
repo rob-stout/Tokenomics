@@ -64,12 +64,14 @@ struct MultiSelectStep: View {
     ///
     /// Every provider with a working data path is listed here; add new
     /// connectors as they land.
-    private var groups: [(CategoryGroup, [Row])] {
+    private static var groups: [(CategoryGroup, [Row])] {
         [
             (.multiPurpose, [
                 Row(provider: .claude,  label: "Claude",  subLabel: "Anthropic · chat and Claude Code"),
                 Row(provider: .chatgpt, label: "ChatGPT", subLabel: "OpenAI · chat and Codex CLI"),
                 Row(provider: .gemini,  label: "Gemini",  subLabel: "Google · Gemini app and Gemini CLI"),
+                Row(provider: .grok,    label: "Grok",    subLabel: "xAI · chat and Grok Bot"),
+                Row(provider: .perplexity, label: "Perplexity", subLabel: "Perplexity AI · search and research"),
             ]),
             (.code, [
                 Row(provider: .copilot, label: "GitHub Copilot", subLabel: "Coding assistant in your editor"),
@@ -78,6 +80,7 @@ struct MultiSelectStep: View {
             (.media, [
                 Row(provider: .stableDiffusion, label: "Stability AI", subLabel: "Image and video generation"),
                 Row(provider: .midjourney,      label: "Midjourney",   subLabel: "Image generation"),
+                Row(provider: .leonardo,        label: "Leonardo",     subLabel: "Image generation"),
                 Row(provider: .runway,          label: "Runway",       subLabel: "Video generation"),
                 Row(provider: .elevenlabs,      label: "ElevenLabs",   subLabel: "Voice generation"),
                 Row(provider: .suno,            label: "Suno",         subLabel: "Music generation"),
@@ -85,6 +88,9 @@ struct MultiSelectStep: View {
             ]),
         ]
     }
+
+    /// Every provider with a row, for tests: each selectable provider must be pickable here.
+    static var rowProviderIds: [ProviderId] { groups.flatMap { $0.1.map(\.provider) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -104,7 +110,7 @@ struct MultiSelectStep: View {
             // Categories — scrolls if content exceeds available height
             ScrollView {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s5) {
-                    ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
+                    ForEach(Array(Self.groups.enumerated()), id: \.offset) { _, group in
                         categorySection(group.0, items: group.1)
                     }
                 }

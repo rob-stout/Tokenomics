@@ -24,8 +24,10 @@ struct PlanBuilder {
         .openai, .midjourney, .grok, .perplexity, .leonardo, .suno, .udio
     ]
 
-    /// Brands connected via a local CLI tool or desktop app credentials.
-    private static let cliBrands: Set<BrandId> = [.anthropic, .openai, .google, .copilot, .cursor]
+    /// Brands connected via a local CLI tool or desktop app credentials. Grok is here for
+    /// Grok Bot, which is read with the Cursor app's sign-in; grok.com chat still comes
+    /// from the extension batch, the same split as OpenAI (chat + Codex CLI).
+    private static let cliBrands: Set<BrandId> = [.anthropic, .openai, .google, .copilot, .cursor, .grok]
 
     /// Brands connected via a pasted API key stored in Keychain.
     /// NOTE: elevenlabs uses Firebase bearer auth (browser-session via content script),
@@ -95,7 +97,8 @@ struct PlanBuilder {
             .sorted(by: { $0.rawValue < $1.rawValue })
 
         for brand in cliSelection {
-            let detected = detection[brand]?.isDetected == true
+            // Grok Bot's step is about Cursor, so Cursor's detection is the one that counts.
+            let detected = detection[brand == .grok ? .cursor : brand]?.isDetected == true
             let step = cliStep(brand: brand, detected: detected, number: stepNumber)
             steps.append(step)
             stepNumber += 1
@@ -152,6 +155,10 @@ struct PlanBuilder {
                 title = "Confirm Cursor is connected"
                 description = "Already installed on your Mac — we just need to read your local data."
                 timeEstimate = "~5 sec"
+            case .grok:
+                title = "Confirm Grok Bot is connected"
+                description = ProviderRequirement.cursor.whyLine(for: .grokBot)
+                timeEstimate = "~5 sec"
             default:
                 title = "Confirm \(brand.displayName) is connected"
                 description = "Already installed on your Mac — we just need to read your credentials."
@@ -179,6 +186,10 @@ struct PlanBuilder {
                 title = "Set up Cursor"
                 description = "Install Cursor via Homebrew and sign in."
                 timeEstimate = "~2 min"
+            case .grok:
+                title = "Grok Bot needs Cursor"
+                description = ProviderRequirement.cursor.whyLine(for: .grokBot)
+                timeEstimate = "~2 min"
             default:
                 title = "Set up \(brand.displayName)"
                 description = "Install and sign in."
@@ -204,6 +215,7 @@ struct PlanBuilder {
         case .google:    return .gemini
         case .copilot:   return .copilot
         case .cursor:    return .cursor
+        case .grok:      return .grokBot
         default:         return .claude
         }
     }

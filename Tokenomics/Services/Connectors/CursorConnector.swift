@@ -24,7 +24,9 @@ import os
 /// downloading — this shows a sign-in-framed confirm screen that opens the
 /// already-installed app, then polls for sign-in only.
 actor CursorConnector: ProviderConnector {
-    nonisolated let id: ProviderId = .cursor
+    /// `.cursor`, or `.grokBot`: Grok Bot is read with Cursor's sign-in, so it connects
+    /// through the same steps, framed around Grok Bot (title, why-line, success).
+    nonisolated let id: ProviderId
     nonisolated let pipelineKind: ConnectorPipelineKind = .multiStep
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics", category: "CursorConnector")
@@ -61,8 +63,16 @@ actor CursorConnector: ProviderConnector {
     // MARK: - Init
 
     /// `provider` is any `UsageProvider` so tests can control what the checks see.
-    init(provider: any UsageProvider = CursorProvider()) {
+    init(provider: any UsageProvider = CursorProvider(), for id: ProviderId = .cursor) {
         self.provider = provider
+        self.id = id
+    }
+
+    /// The why-line Grok Bot's screens lead with; nothing extra for Cursor itself.
+    private nonisolated var grokBotLead: String {
+        id == .grokBot
+            ? ProviderRequirement.cursor.whyLine(for: .grokBot) + " Sign in to Cursor with the account Grok Bot uses. "
+            : ""
     }
 
     // MARK: - ProviderConnector
@@ -79,7 +89,7 @@ actor CursorConnector: ProviderConnector {
 
         switch activePhase {
         case .confirmingInstall:
-            return Self.installConfirmStep
+            return installConfirmStep
 
         case .waitingForBundle:
             // Peek at provider — Cursor may have just been installed and signed in.
@@ -96,13 +106,13 @@ actor CursorConnector: ProviderConnector {
                 // to the sign-in wait rather than staying on "waiting to
                 // install" forever.
                 activePhase = .waitingForSignIn
-                return Self.signInWaitStep
+                return signInWaitStep
             default:
                 return .waitingForExternalApp
             }
 
         case .confirmingSignIn:
-            return Self.signInConfirmStep
+            return signInConfirmStep
 
         case .waitingForSignIn:
             let state = await provider.checkConnection()
@@ -111,7 +121,7 @@ actor CursorConnector: ProviderConnector {
                 activePhase = .none
                 return .connected(plan: plan)
             }
-            return Self.signInWaitStep
+            return signInWaitStep
 
         case .none:
             break
@@ -129,7 +139,7 @@ actor CursorConnector: ProviderConnector {
             // App bundle is present but sign-in hasn't completed. Surface the
             // sign-in confirm screen — installing is not the missing step here.
             activePhase = .confirmingSignIn
-            return Self.signInConfirmStep
+            return signInConfirmStep
         case .authExpired, .needsKeychainAccess:
             return .needsAction
         case .unavailable(let reason):
@@ -218,17 +228,19 @@ actor CursorConnector: ProviderConnector {
 
     // MARK: - Step copy
 
-    private static let installConfirmStep: ConnectorStep = .confirmingInstall(
+    private nonisolated var installConfirmStep: ConnectorStep { .confirmingInstall(
         title: "Install Cursor",
-        body: "Cursor is a separate Mac app. Once it's installed and you've signed in to it once, Tokenomics will pick up your usage automatically.",
+        body: grokBotLead + "Cursor is a separate Mac app. Once it's installed and you've signed in to it once, Tokenomics will pick up your usage automatically.",
         commandPreview: "https://cursor.com/downloads",
         footnote: "cursor.com/downloads is Cursor's official download page. We're just opening it for you — same place you'd land if you searched \"Cursor download.\"",
         skipLabel: "Already installed Cursor? Check now"
-    )
+    ) }
 
-    private static let signInConfirmStep: ConnectorStep = .confirmingInstall(
+    private nonisolated var signInConfirmStep: ConnectorStep { .confirmingInstall(
         title: "Sign in to Cursor",
-        body: "Cursor is already installed — you just need to sign in inside the app once. Tokenomics will pick up your usage automatically after that.",
+        body: id == .grokBot
+            ? ProviderRequirement.cursor.whyLine(for: .grokBot) + " Sign in to Cursor with the account Grok Bot uses."
+            : "Cursor is already installed — you just need to sign in inside the app once. Tokenomics will pick up your usage automatically after that.",
         commandPreview: nil,
         footnote: "We'll open the Cursor app for you. Look for its sign-in screen — nothing else to install.",
         skipLabel: "I've signed in — check now",
@@ -236,9 +248,9 @@ actor CursorConnector: ProviderConnector {
         // Installing is already done here — highlight step 3 ("Signing in")
         // on the stepper instead of step 2 ("Installing Cursor").
         signInFramed: true
-    )
+    ) }
 
-    private static let signInWaitStep: ConnectorStep = .awaitingExternalAuth(
+    private nonisolated var signInWaitStep: ConnectorStep { .awaitingExternalAuth(
         headline: "Waiting for you to sign in to Cursor",
         body: "Sign in inside the Cursor app — we'll detect it automatically.",
         // Overrides AwaitExternalAuthView's Claude-specific default copy
@@ -246,7 +258,7 @@ actor CursorConnector: ProviderConnector {
         // Cursor's sign-in happens inside the app's own window, not a shell.
         caption: "Watching for Cursor's sign-in — sign in inside the Cursor app and we'll pick it up.",
         showsTerminalArt: false
-    )
+    ) }
 
     // MARK: - Helpers
 
