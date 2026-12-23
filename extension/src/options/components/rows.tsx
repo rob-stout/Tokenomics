@@ -2,8 +2,9 @@
  * The settings page's building blocks, after the Mac settings: a small
  * uppercase section label over a card of rows, each row an icon, a label with
  * a short description, and a trailing value, chevron, link arrow or switch.
- * Every row keeps a 12px trailing slot (chevron, link arrow, or empty beside
- * a switch), so switches and values line up down the page.
+ * Rows with a value keep a 16px trailing slot (chevron, link arrow, or empty
+ * on an info row) so values line up down the page; a settings switch takes
+ * the slot's place, its right edge on the chevrons' right edge.
  */
 
 import type { ComponentChildren } from 'preact';
@@ -119,7 +120,6 @@ export function ToggleRow({ checked, onChange, switchLabel, disabled = false, ..
         disabled={disabled}
         onChange={onChange}
       />
-      <span class="settings-row__trail settings-row__trail--empty" aria-hidden="true" />
     </label>
   );
 }

@@ -1145,3 +1145,9 @@ body {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
+
+/* A settings switch ends where the chevrons' stroke ends (not their 16px box):
+   the chevron is drawn 5px in from its box's right edge. */
+.settings-row--toggle > .toggle-switch {
+  margin-right: 5px;
+}
