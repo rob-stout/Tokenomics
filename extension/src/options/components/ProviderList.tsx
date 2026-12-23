@@ -8,7 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import browser from 'webextension-polyfill';
 import type { ProviderOrderSetting } from '../../bridge-types';
-import { dropIndex, effectiveOrder, groupByBrand, moveInOrder } from '../../provider-order';
+import { brandOf, dropIndex, effectiveOrder, groupByBrand, moveInOrder } from '../../provider-order';
 import { PROVIDER_META, type ProviderId } from '../../types';
 import { applyOrderChange, hasProviderPage, pressStep, reorderAnnouncement, rowStatusLine, type RowPress } from '../options-logic';
 import type { DiagnosticsById } from '../use-diagnostics';
@@ -136,14 +136,27 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
     setPointerY(e.clientY);
     // Same midpoint rule as the popup tabs and the Mac popover: a row only moves once
     // the pointer passes its middle, so it can't flip back and forth under the cursor.
+    // A company's rows (Codex CLI + ChatGPT, Gemini CLI + Gemini) move as one
+    // block: the saved order always keeps them together for the Mac's brand tab.
+    const block = brandBlock(preview, dragId);
     const top = groupRef.current.getBoundingClientRect().top;
     const mids = rows()
-      .filter((r) => r.dataset.provider !== dragId)
+      .filter((r) => !block.includes(r.dataset.provider as ProviderId))
       .map((r) => top + r.offsetTop + r.offsetHeight / 2);
-    const to = dropIndex(mids, e.clientY);
-    if (preview.indexOf(dragId) === to) return;
-    const next = preview.filter((p) => p !== dragId);
-    next.splice(to, 0, dragId);
+    // A single row moves on the pointer; a block on its own middle, so a
+    // two-row block doesn't sit over the rows it should be pushing aside.
+    const inBlock = rows().filter((r) => block.includes(r.dataset.provider as ProviderId));
+    const dragRow = inBlock.find((r) => r.dataset.provider === dragId);
+    const first = inBlock[0];
+    const last = inBlock[inBlock.length - 1];
+    const probeY =
+      block.length > 1 && dragRow && first && last
+        ? e.clientY - grabOffset.current - (dragRow.offsetTop - first.offsetTop) + (last.offsetTop + last.offsetHeight - first.offsetTop) / 2
+        : e.clientY;
+    const to = dropIndex(mids, probeY);
+    if (preview.indexOf(block[0] as ProviderId) === to) return;
+    const next = preview.filter((p) => !block.includes(p));
+    next.splice(to, 0, ...block);
     setPreview(next);
   };
 
@@ -157,7 +170,8 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
     justDragged.current = true;
     setDragId(null);
     setPreview(null);
-    if (final && final.join() !== savedOrder.join()) commitOrder(final, moved);
+    // Anchor on the block's first row so the block keeps the order it was dragged in.
+    if (final && final.join() !== savedOrder.join()) commitOrder(final, brandBlock(final, moved)[0] ?? moved);
   };
 
   const clickRow = (e: MouseEvent, id: ProviderId) => {
@@ -184,13 +198,18 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
     const group = groupRef.current;
     if (!group) return;
     const top = group.getBoundingClientRect().top;
-    for (const row of rows()) {
+    const all = rows();
+    const dragRow = all.find((r) => r.dataset.provider === dragId);
+    // The dragged row follows the pointer, and its company's rows ride along by the same amount.
+    const dragDelta = dragRow ? pointerY - grabOffset.current - (top + dragRow.offsetTop) : 0;
+    const block = dragId ? brandBlock(order, dragId) : [];
+    for (const row of all) {
       const id = row.dataset.provider ?? '';
       const prev = lastTops.current.get(id);
       lastTops.current.set(id, row.offsetTop);
-      if (id === dragId) {
+      if (block.includes(id as ProviderId)) {
         row.style.transition = 'none';
-        row.style.transform = `translateY(${pointerY - grabOffset.current - (top + row.offsetTop)}px)`;
+        row.style.transform = `translateY(${dragDelta}px)`;
       } else if (prev !== undefined && prev !== row.offsetTop) {
         row.style.transition = 'none';
         row.style.transform = `translateY(${prev - row.offsetTop}px)`;
@@ -211,6 +230,8 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
       if (handle && document.activeElement !== handle) handle.focus();
     }
   });
+
+  const dragBlock = dragId ? brandBlock(order, dragId) : [];
 
   return (
     <>
@@ -246,7 +267,7 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
               <div
                 key={id}
                 data-provider={id}
-                class={`toggle-row toggle-row--sortable${page ? ' toggle-row--page' : ''}${dragId === id ? ' toggle-row--dragging' : ''}${shown ? '' : ' toggle-row--hidden'}`}
+                class={`toggle-row toggle-row--sortable${page ? ' toggle-row--page' : ''}${dragBlock.includes(id) ? ' toggle-row--dragging' : ''}${shown ? '' : ' toggle-row--hidden'}`}
                 onPointerDown={(e) => pressRow(e, id)}
                 onClick={(e) => clickRow(e, id)}
               >
@@ -304,4 +325,9 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
       </p>
     </>
   );
+}
+
+/** The dragged row and its company's rows, in their current order. */
+function brandBlock(order: readonly ProviderId[], id: ProviderId): ProviderId[] {
+  return order.filter((p) => brandOf(p) === brandOf(id));
 }
