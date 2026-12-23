@@ -47,6 +47,7 @@ export const COMPANY_GROUPS: ReadonlyArray<{
 }> = [
   { tab: 'chatgpt', tabTitle: 'ChatGPT', member: 'codex', memberTitle: 'Codex CLI' },
   { tab: 'geminiConsumer', tabTitle: 'Gemini (app)', member: 'gemini', memberTitle: 'Gemini CLI' },
+  { tab: 'grok', tabTitle: 'Grok', member: 'grokBot', memberTitle: 'Grok Bot' },
 ];
 
 /**
@@ -64,7 +65,7 @@ export function memberHasNothingCurrent(snap: BridgeSnapshot | null | undefined)
 // 'codex' is the Codex CLI (Mac-only). It must NOT share a key with the ChatGPT web
 // reading: they are separate usage meters, and keying both as 'codex' let the newer one
 // replace the other in the OpenAI tab.
-export const NATIVE_ONLY_PROVIDERS: readonly ProviderId[] = ['codex', 'copilot', 'cursor', 'gemini'];
+export const NATIVE_ONLY_PROVIDERS: readonly ProviderId[] = ['codex', 'copilot', 'cursor', 'gemini', 'grokBot'];
 
 // Web providers whose usage the extension reads from the logged-in browser
 // session. Their empty state tells the user to sign in to that site (NOT to

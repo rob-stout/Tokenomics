@@ -14,6 +14,7 @@ export const PROVIDER_ABOUT: Record<ProviderId, string> = {
   midjourney: 'Image generation (Fast hours)',
   elevenlabs: 'Voice generation credits',
   grok: 'Chats on grok.com (daily queries)',
+  grokBot: 'Grok Bot agents, read by the Mac app with your Cursor sign-in',
   perplexity: 'Pro searches and research',
   leonardo: 'Image generation credits',
   suno: 'Music generation credits',

@@ -42,7 +42,7 @@ function state(overrides: Partial<DiagnosticsState> = {}): DiagnosticsState {
 
 test('report: every provider is listed, defaulting to shown with no reading', () => {
   const report = reportFromState(state());
-  assert.equal(report.providers.length, 14);
+  assert.equal(report.providers.length, 15);
   const claude = report.providers.find((p) => p.id === 'claude');
   assert.deepEqual(claude, {
     id: 'claude',

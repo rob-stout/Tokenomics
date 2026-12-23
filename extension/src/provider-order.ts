@@ -128,6 +128,8 @@ const BRAND_OF: Partial<Record<ProviderId, string>> = {
   chatgpt: 'openai',
   gemini: 'google',
   geminiConsumer: 'google',
+  grok: 'xai',
+  grokBot: 'xai',
 };
 
 export function brandOf(id: string): string {

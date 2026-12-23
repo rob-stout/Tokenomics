@@ -18,7 +18,7 @@ import { PROVIDERS } from './types';
 test('default PROVIDERS order matches the Mac ProviderId.allCases order (minus ids we lack)', () => {
   assert.deepEqual([...PROVIDERS], [
     'claude', 'codex', 'gemini', 'chatgpt', 'geminiConsumer', 'copilot', 'cursor',
-    'midjourney', 'leonardo', 'elevenlabs', 'suno', 'udio', 'grok', 'perplexity',
+    'midjourney', 'leonardo', 'elevenlabs', 'suno', 'udio', 'grok', 'grokBot', 'perplexity',
   ]);
 });
 

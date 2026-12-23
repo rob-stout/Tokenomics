@@ -117,7 +117,8 @@ body {
 .toggle-row__icon--chatgpt { background-image: url(../icons/providers/Codex-d.blue.svg); }
 .toggle-row__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-d.blue.svg); }
 .toggle-row__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-d.blue.svg); }
-.toggle-row__icon--grok { background-image: url(../icons/providers/grok-d.blue.svg); }
+.toggle-row__icon--grok,
+.toggle-row__icon--grokBot { background-image: url(../icons/providers/grok-d.blue.svg); }
 .toggle-row__icon--perplexity { background-image: url(../icons/providers/perplexity-d.blue.svg); }
 .toggle-row__icon--leonardo { background-image: url(../icons/providers/leonardo-d.blue.svg); }
 .toggle-row__icon--suno { background-image: url(../icons/providers/suno-d.blue.svg); }
@@ -126,7 +127,8 @@ body {
 [data-theme='dark'] .toggle-row__icon--chatgpt { background-image: url(../icons/providers/Codex-white.svg); }
 [data-theme='dark'] .toggle-row__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-white.svg); }
 [data-theme='dark'] .toggle-row__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-white.svg); }
-[data-theme='dark'] .toggle-row__icon--grok { background-image: url(../icons/providers/grok-white.svg); }
+[data-theme='dark'] .toggle-row__icon--grok,
+[data-theme='dark'] .toggle-row__icon--grokBot { background-image: url(../icons/providers/grok-white.svg); }
 [data-theme='dark'] .toggle-row__icon--perplexity { background-image: url(../icons/providers/perplexity-white.svg); }
 [data-theme='dark'] .toggle-row__icon--leonardo { background-image: url(../icons/providers/leonardo-white.svg); }
 [data-theme='dark'] .toggle-row__icon--suno { background-image: url(../icons/providers/suno-white.svg); }

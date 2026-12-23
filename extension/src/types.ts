@@ -14,6 +14,8 @@ export const PROVIDERS = [
   'suno',
   'udio',
   'grok',
+  // Grok Bot's weekly pool: billed through Cursor, read by the Mac app with Cursor's sign-in.
+  'grokBot',
   'perplexity',
 ] as const;
 
@@ -45,6 +47,7 @@ export const PROVIDER_META: Record<ProviderId, ProviderMeta> = {
   // Icon assets for grok / perplexity / leonardo (-d.blue.svg + -white.svg) exist
   // in extension/src/icons/providers/ and are wired in popup.css.
   grok: { tabLabel: 'Grok', displayName: 'Grok', iconBase: 'grok' },
+  grokBot: { tabLabel: 'Grok Bot', displayName: 'Grok Bot', iconBase: 'grok' },
   perplexity: { tabLabel: 'Perplexity', displayName: 'Perplexity', iconBase: 'perplexity' },
   leonardo: { tabLabel: 'Leonardo', displayName: 'Leonardo', iconBase: 'leonardo' },
   suno: { tabLabel: 'Suno', displayName: 'Suno', iconBase: 'suno' },
