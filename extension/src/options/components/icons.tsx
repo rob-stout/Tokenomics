@@ -57,7 +57,8 @@ export const IconExternal = __SAFARI_BUILD__
 
 export const IconTextSize = () => (
   <Glyph>
-    <path d="M1.5 13L5 4L8.5 13M2.8 10H7.2M9.5 13L11.75 7.5L14 13M10.3 11.2H13.2" />
+    {/* Shifted so the letters' ink sits centered in the box. */}
+    <path transform="translate(0.25 -0.5)" d="M1.5 13L5 4L8.5 13M2.8 10H7.2M9.5 13L11.75 7.5L14 13M10.3 11.2H13.2" />
   </Glyph>
 );
 
@@ -104,8 +105,11 @@ export const IconBug = () => (
 
 export const IconCup = () => (
   <Glyph>
-    <path d="M3 6H11V9.5C11 11.4 9.4 13 7.5 13H6.5C4.6 13 3 11.4 3 9.5Z" />
-    <path d="M11 7H12.25C13.2 7 14 7.8 14 8.75C14 9.7 13.2 10.5 12.25 10.5H10.8M5.5 2.5V4M8.5 2.5V4" />
+    {/* Shifted so cup + handle sit centered in the box. */}
+    <g transform="translate(-0.5 0.25)">
+      <path d="M3 6H11V9.5C11 11.4 9.4 13 7.5 13H6.5C4.6 13 3 11.4 3 9.5Z" />
+      <path d="M11 7H12.25C13.2 7 14 7.8 14 8.75C14 9.7 13.2 10.5 12.25 10.5H10.8M5.5 2.5V4M8.5 2.5V4" />
+    </g>
   </Glyph>
 );
 
