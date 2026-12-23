@@ -758,3 +758,10 @@ button.empty-state__cta {
   font-size: calc(11px * var(--text-scale));
   color: var(--text-muted);
 }
+
+/* "Needs the Mac app": the phrase leads, then the why-line and its link(s). */
+.requirement__phrase {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
+}

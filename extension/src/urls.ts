@@ -17,3 +17,9 @@ export const UNINSTALL_HELP_URL = 'https://trytokenomics.com/help/uninstall';
 
 /** Same repo the Mac app's About links to. */
 export const SOURCE_CODE_URL = 'https://github.com/rob-stout/Tokenomics';
+
+/** "Get the Mac app": the site's install section (never the DMG itself, see above). */
+export const MAC_APP_URL = 'https://trytokenomics.com/#install';
+
+/** "Get Cursor": Grok Bot is read with Cursor's sign-in, so Cursor must be installed. */
+export const CURSOR_DOWNLOAD_URL = 'https://cursor.com/download';

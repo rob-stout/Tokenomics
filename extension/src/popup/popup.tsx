@@ -43,6 +43,8 @@ function displayNameOf(id: string): string {
 import { BridgeBanner } from './components/BridgeBanner';
 import { ConsentScreen } from './components/ConsentScreen';
 import { EmptyState, type SiteAccessNeed } from './components/EmptyState';
+import { RequirementNote } from './components/RequirementNote';
+import { macRequirement } from '../requirements';
 import { hostOf, missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from '../site-access';
 import { Header } from './components/Header';
 import { NativeFooter } from './components/NativeFooter';
@@ -56,6 +58,7 @@ import { UsageBar } from './components/UsageBar';
 import { getGroupByCompany, getTextSize, TEXT_SIZE_KEY } from '../storage';
 import { applyTextSize, parseTextSize } from '../text-size';
 import {
+  bridgeBannerKind,
   buildVisibleProviders,
   bridgeWindowToWindowUsage,
   COMPANY_GROUPS,
@@ -391,6 +394,7 @@ function UsageApp() {
   }, []);
 
   // ── Derived provider list ──────────────────────────────────────
+  const macConnected = bridgeBannerKind(bridgeState, Date.now()) === 'connected';
   const visibleProviders = buildVisibleProviders({
     visibility,
     webSnapshots,
@@ -544,6 +548,26 @@ function UsageApp() {
         <div class="pool-groups">
           {cliFirst ? cli : web}
           {cliFirst ? web : cli}
+        </div>
+      );
+    }
+
+    // The company's Mac-only pool with no Mac app: say what it needs under its own header.
+    const needs = groupByCompany && !macConnected
+      ? COMPANY_GROUPS.find((g) => g.tab === safeSelected && visibility[g.member]?.enabled !== false)
+      : undefined;
+    const needsWhat = needs ? macRequirement(needs.member) : null;
+    if (needs && needsWhat && currentEntry.source === 'web' && currentWebSnap && !currentWebSnap.noSubscription) {
+      return (
+        <div class="pool-groups">
+          <section class="pool-group">
+            <div class="pool-group__header">{needs.tabTitle}</div>
+            {renderUsageBars(currentWebSnap, tabWaitNoteFor(safeSelected))}
+          </section>
+          <section class="pool-group">
+            <div class="pool-group__header">{needs.memberTitle}</div>
+            <RequirementNote requirement={needsWhat} />
+          </section>
         </div>
       );
     }

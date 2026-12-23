@@ -3,6 +3,7 @@
  * Extracted so unit tests can import without pulling in webextension-polyfill.
  */
 
+import { macRequirement } from '../requirements';
 import type { ProviderOrderSetting, ProviderVisibilitySetting } from '../bridge-types';
 import { stampUserOrder } from '../provider-order';
 import { scheduleBridgeSend, type BridgeSendReason } from '../bridge';
@@ -78,8 +79,11 @@ export function providerStatusLine(p: ProviderDiagnostics): string {
   const parts: string[] = [];
   if (p.readingAge) {
     parts.push(p.readBy === 'mac-app' ? `Last read ${p.readingAge} by the Mac app` : `Last read ${p.readingAge}`);
+  } else if (p.readBy === 'mac-app') {
+    // Without the Mac app, say what's needed (the row links to it); with it, the pool isn't set up there.
+    parts.push(p.macAppConnected === false ? (macRequirement(p.id)?.phrase ?? 'Needs the Mac app') : 'Not set up in the Mac app');
   } else {
-    parts.push(p.readBy === 'mac-app' ? 'Read by the Mac app, no reading yet' : 'Not read yet');
+    parts.push('Not read yet');
   }
   if (problem) parts.push(readProblemText(problem, p.id));
   return parts.join(' · ');

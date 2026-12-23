@@ -9,6 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import browser from 'webextension-polyfill';
 import type { ProviderOrderSetting } from '../../bridge-types';
 import { brandOf, dropIndex, effectiveOrder, groupByBrand, moveInOrder } from '../../provider-order';
+import { macRequirement } from '../../requirements';
 import { PROVIDER_META, type ProviderId } from '../../types';
 import { applyOrderChange, hasProviderPage, pressStep, reorderAnnouncement, rowStatusLine, type RowPress } from '../options-logic';
 import type { DiagnosticsById } from '../use-diagnostics';
@@ -308,6 +309,19 @@ export function ProviderList({ onOpen, diagnostics }: Props) {
                 ) : (
                   <span class="provider-row__open">{text}</span>
                 )}
+                {facts?.readBy === 'mac-app' && !facts.hasReading && facts.macAppConnected === false
+                  ? (macRequirement(id)?.links ?? []).map((link) => (
+                      <a
+                        key={link.href}
+                        class="row-action"
+                        href={link.href}
+                        target="_blank"
+                        rel="noreferrer noopener"
+                      >
+                        {link.label}
+                      </a>
+                    ))
+                  : null}
                 {rowAccess === 'missing' ? (
                   <button
                     type="button"

@@ -1,4 +1,7 @@
 import { PROVIDER_META, type ProviderId } from '../../types';
+import { RequirementNote } from './RequirementNote';
+import { macRequirement } from '../../requirements';
+import { MAC_APP_URL } from '../../urls';
 import { isWebProvider, SIGN_IN, COUNT_LOCALLY, tabWaitCta, tabWaitEmptyCopy, type TabWaitState } from '../popup-logic';
 import { joinHosts } from '../../site-access';
 
@@ -26,7 +29,7 @@ interface Props {
 }
 
 const COMING_SOON: ReadonlySet<ProviderId> = new Set([]);
-const TRYTOKENOMICS_URL = 'https://trytokenomics.com';
+const MAC_APP_FALLBACK = { phrase: 'Needs the Mac app', why: 'It’s read on your Mac, where it’s signed in.', links: [{ label: 'Get the Mac app', href: MAC_APP_URL }] };
 
 export function EmptyState({ provider, isNativeSource = false, signedOut = false, access, onAllow, tabWait, onReloadTab }: Props) {
   const meta = PROVIDER_META[provider];
@@ -34,21 +37,7 @@ export function EmptyState({ provider, isNativeSource = false, signedOut = false
   // Native-only providers (copilot, cursor, gemini) have no web reader — their
   // usage is read locally by the Mac app, so point there, not at a website.
   if (isNativeSource || !isWebProvider(provider)) {
-    return (
-      <div class="empty-state">
-        <p class="empty-state__copy">
-          {meta.displayName} is tracked by the Tokenomics Mac app, not the browser. Install the app and it shows up here.
-        </p>
-        <a
-          class="empty-state__cta"
-          href={TRYTOKENOMICS_URL}
-          target="_blank"
-          rel="noreferrer noopener"
-        >
-          Get the Mac app →
-        </a>
-      </div>
-    );
+    return <RequirementNote requirement={macRequirement(provider) ?? MAC_APP_FALLBACK} />;
   }
 
   // Before the sign-in copy: a signed-in user whose sites Safari hasn't allowed
@@ -164,20 +153,6 @@ export function EmptyState({ provider, isNativeSource = false, signedOut = false
     );
   }
 
-  return (
-    <div class="empty-state">
-      <p class="empty-state__copy">
-        {meta.displayName} is tracked by the Tokenomics Mac app.
-      </p>
-      <a
-        class="empty-state__cta"
-        href={TRYTOKENOMICS_URL}
-        target="_blank"
-        rel="noreferrer noopener"
-      >
-        Get the Mac app →
-      </a>
-    </div>
-  );
+  return <RequirementNote requirement={macRequirement(provider) ?? MAC_APP_FALLBACK} />;
 }
 

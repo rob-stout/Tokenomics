@@ -98,6 +98,8 @@ export interface ProviderDiagnostics {
   enabled: boolean;
   /** Who reads it: this extension, or the Mac app (coding tools). */
   readBy: 'extension' | 'mac-app';
+  /** Mac-read pools only: whether the Mac app is connected right now. */
+  macAppConnected?: boolean;
   hasReading: boolean;
   /** "3 min ago", or null without a reading. */
   readingAge: string | null;
@@ -209,6 +211,7 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
   const visibility = asRecord(storage['providerVisibility']);
   const native = asRecord(storage['nativeSnapshots']);
 
+  const macAppConnected = macSyncState(storage['bridgeState'], now).kind === 'connected';
   const providers = PROVIDERS.map((id): ProviderDiagnostics => {
     const keys = PROVIDER_STATUS_KEYS[id];
     const capturedAt = keys
@@ -221,6 +224,7 @@ export function reportFromState(state: DiagnosticsState): DiagnosticsReport {
       name: PROVIDER_META[id].displayName,
       enabled: asRecord(visibility[id])['enabled'] !== false,
       readBy: keys ? 'extension' : 'mac-app',
+      ...(keys ? {} : { macAppConnected }),
       hasReading: capturedAt !== null,
       readingAge: capturedAt !== null ? ageText(now - capturedAt) : null,
       signedOut: keys?.auth !== undefined && storage[keys.auth] === 'unauthenticated',

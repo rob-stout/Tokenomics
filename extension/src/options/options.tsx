@@ -284,7 +284,7 @@ function Home({ textSize, version, diagnostics, onOpen, onStop }: HomeProps) {
         <LinkRow
           icon={<IconLaptop />}
           label="Tokenomics for Mac"
-          helper="See all your usage — including Claude Code, Codex, Copilot, and Cursor — in your menu bar and desktop widgets."
+          helper="See all your usage, including Claude Code, Codex, Gemini CLI, Copilot, Cursor and Grok Bot, in your menu bar and desktop widgets."
           href={TRYTOKENOMICS_URL}
         />
       </SettingsSection>

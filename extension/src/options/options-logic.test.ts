@@ -118,9 +118,19 @@ test('providerStatusLine: last read, or not yet', () => {
 
 test('providerStatusLine: Mac-read providers say so', () => {
   assert.equal(providerStatusLine(diag({ readBy: 'mac-app', readingAge: '2 h ago' })), 'Last read 2 h ago by the Mac app');
+  // Mac app connected, pool not read: it isn't set up there.
   assert.equal(
-    providerStatusLine(diag({ readBy: 'mac-app', hasReading: false, readingAge: null })),
-    'Read by the Mac app, no reading yet',
+    providerStatusLine(diag({ readBy: 'mac-app', hasReading: false, readingAge: null, macAppConnected: true })),
+    'Not set up in the Mac app',
+  );
+  // No Mac app: say what's needed (the row adds the link).
+  assert.equal(
+    providerStatusLine(diag({ id: 'codex', readBy: 'mac-app', hasReading: false, readingAge: null, macAppConnected: false })),
+    'Needs the Mac app',
+  );
+  assert.equal(
+    providerStatusLine(diag({ id: 'grokBot', readBy: 'mac-app', hasReading: false, readingAge: null, macAppConnected: false })),
+    'Needs the Mac app and Cursor',
   );
 });
 

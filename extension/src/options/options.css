@@ -1044,6 +1044,10 @@ body {
   cursor: pointer;
 }
 
+a.row-action {
+  text-decoration: none;
+}
+
 .row-action:hover {
   background: var(--surface-2);
 }
