@@ -115,15 +115,23 @@ test('fetch: subscriptions failing still yields usage, plan from tier', async ()
   }
 });
 
-test('paid limits come from the API, not a hard-coded table', () => {
+test('paid plans show Monthly only (no daily credits), from the API counter when no balance', () => {
   const snap = mapToSnapshot(
-    { ...DATA, tier: 'pro', monthly_discretionary: undefined, monthly_used: 600, monthly_limit: 2400, daily_used: 5, daily_throttle_limit: 20 },
+    { ...DATA, tier: 'pro', monthly_discretionary: undefined, monthly_used: 600, monthly_limit: 2400, daily_used: 5, daily_throttle_limit: 10 },
     { plan: 'pro' },
     NOW,
   );
-  assert.equal(snap.longWindow?.utilization, 25);
+  assert.equal(snap.shortWindow.label, 'Monthly');
   assert.equal(snap.shortWindow.utilization, 25);
+  assert.equal(snap.longWindow, null);
   assert.equal(snap.planLabel, 'Pro');
+});
+
+test('live 2026-12-23: Free with 2 daily left; an 8-credit song came out of the monthly pool', () => {
+  const snap = mapToSnapshot({ ...DATA, daily_used: 8, daily_throttle_limit: 10, monthly_discretionary: 92 }, SUBSCRIPTION, NOW);
+  assert.equal(snap.shortWindow.label, 'Daily');
+  assert.equal(snap.shortWindow.utilization, 80);
+  assert.equal(snap.longWindow?.utilization, 8);
 });
 
 test('live 2026-11-30: a generation took 8 from the pool (100 → 92 left) = 8% used', () => {
@@ -131,17 +139,28 @@ test('live 2026-11-30: a generation took 8 from the pool (100 → 92 left) = 8% 
   assert.equal(snap.longWindow?.utilization, 8);
 });
 
-test('pool size: Free floors at 100; paid learns the most left seen this cycle', () => {
-  const renew = DATA.renew_time ?? '';
+test('pool size: published plan sizes (Free 100, Standard 2400, Pro 6000) are exact', () => {
   assert.equal(learnPool({ ...DATA, monthly_discretionary: 92 }, null)?.size, 100);
-  const first = learnPool({ ...DATA, tier: 'pro', monthly_discretionary: 1200 }, null);
+  assert.equal(learnPool({ ...DATA, tier: 'standard', monthly_discretionary: 1800 }, null)?.size, 2400);
+  const pro = learnPool({ ...DATA, tier: 'pro_monthly', monthly_discretionary: 4500 }, null);
+  assert.equal(pro?.size, 6000);
+  const snap = mapToSnapshot({ ...DATA, tier: 'pro_monthly', monthly_discretionary: 4500 }, { plan: 'pro' }, NOW, pro);
+  assert.equal(snap.shortWindow.label, 'Monthly');
+  assert.equal(snap.shortWindow.utilization, 25);
+  assert.equal(snap.estimated, false);
+  // Bought credits on top: more left than the plan size → the size grows to match.
+  assert.equal(learnPool({ ...DATA, tier: 'standard', monthly_discretionary: 2900 }, null)?.size, 2900);
+});
+
+test('pool size: an unknown paid tier learns the most left seen this cycle, estimated', () => {
+  const renew = DATA.renew_time ?? '';
+  const first = learnPool({ ...DATA, tier: 'studio', monthly_discretionary: 1200 }, null);
   assert.deepEqual(first, { renewTime: renew, size: 1200 });
-  // Later in the cycle: keeps 1200 as the size.
-  const later = learnPool({ ...DATA, tier: 'pro', monthly_discretionary: 900 }, first);
+  const later = learnPool({ ...DATA, tier: 'studio', monthly_discretionary: 900 }, first);
   assert.equal(later?.size, 1200);
-  const snap = mapToSnapshot({ ...DATA, tier: 'pro', monthly_discretionary: 900 }, { plan: 'pro' }, NOW, later);
-  assert.equal(snap.longWindow?.utilization, 25);
+  const snap = mapToSnapshot({ ...DATA, tier: 'studio', monthly_discretionary: 900 }, { plan: 'studio' }, NOW, later);
+  assert.equal(snap.shortWindow.utilization, 25);
   assert.equal(snap.estimated, true);
   // New cycle (different renew_time): starts over.
-  assert.equal(learnPool({ ...DATA, tier: 'pro', monthly_discretionary: 1100, renew_time: '2027-01-23T15:17:51Z' }, first)?.size, 1100);
+  assert.equal(learnPool({ ...DATA, tier: 'studio', monthly_discretionary: 1100, renew_time: '2027-01-23T15:17:51Z' }, first)?.size, 1100);
 });

@@ -26,12 +26,18 @@
  * The monthly pool is `monthly_discretionary`: credits LEFT (live test
  * 2026-11-30: 100 → 92 after a generation, matching Udio's "92 / 100 Monthly
  * Credits"). `monthly_used / monthly_limit` (x / 310) is an internal counter
- * Udio never shows and that didn't move. The API doesn't give the pool's size:
- * Free is 100 (Udio's own popup); for paid plans we use the most left we've
- * seen this cycle (MonthlyPool), and mark the reading estimated.
- * Shorter limit first, like every other provider (5-hour over weekly). Udio
- * spends the daily credits before the monthly pool, so the daily cap is also
- * the one you hit first; the toolbar badge and Mac app key off shortWindow.
+ * Udio never shows and that didn't move. The API doesn't give the pool's size,
+ * so it comes from Udio's help center (Free 100, Standard 2400, Pro 6000);
+ * credits bought on top can raise it, so the most left seen this cycle wins
+ * (MonthlyPool). An unknown paid tier only has that, and reads as estimated.
+ *
+ * Free: shorter limit first, like every other provider (5-hour over weekly).
+ * Udio spends the daily credits first, but a song that costs more than the
+ * daily credits left comes out of the monthly pool (live 2026-12-23: 2 daily
+ * left, an 8-credit song took 100 → 92 monthly).
+ * Paid plans have no daily credits (help center: monthly limit only), so the
+ * Monthly pool is the only window and goes in shortWindow, which the toolbar
+ * badge and the Mac app key off.
  *
  * Neither window sets sublabelOverride, so the popup shows a live reset
  * countdown computed from the real dates.
@@ -99,15 +105,21 @@ export interface MonthlyPool {
   size: number;
 }
 
-const FREE_MONTHLY_POOL = 100;
+/** Monthly credits per plan, from help.udio.com "Credits and credit limits". */
+const PLAN_POOL: Record<string, number> = { free: 100, standard: 2400, pro: 6000 };
 
-/** Pool size for this cycle: 100 on Free, else the most left we've seen since the last renewal. */
+/** "pro_monthly" → "pro"; missing → "free" (the API omits nothing today, Free is the safe default). */
+function tierKey(tier: string | undefined): string {
+  return (tier ?? 'free').trim().toLowerCase().split(/[_\s-]/)[0] || 'free';
+}
+
+/** Pool size for this cycle: the plan's published size, or more if we've seen more left since the last renewal. */
 export function learnPool(usage: UdioUsage, prev: MonthlyPool | null): MonthlyPool | null {
   const left = usage.monthly_discretionary;
   const renewTime = usage.renew_time ?? '';
   if (typeof left !== 'number' || !Number.isFinite(left)) return null;
   const seen = prev && prev.renewTime === renewTime ? prev.size : 0;
-  const floor = (usage.tier ?? 'free') === 'free' ? FREE_MONTHLY_POOL : 0;
+  const floor = PLAN_POOL[tierKey(usage.tier)] ?? 0;
   return { renewTime, size: Math.max(left, seen, floor) };
 }
 
@@ -145,16 +157,18 @@ export function mapToSnapshot(
   pool: MonthlyPool | null = learnPool(usage, null),
 ): ProviderUsageSnapshot {
   const monthly = monthlyWindow(usage, now, pool);
-  const daily = dailyWindow(usage, now);
+  const tier = tierKey(usage.tier);
+  const paid = tier !== 'free';
   return {
     provider: 'udio',
-    shortWindow: daily,
-    longWindow: monthly,
+    // Paid plans have no daily credits: Monthly is the only limit.
+    shortWindow: paid ? monthly : dailyWindow(usage, now),
+    longWindow: paid ? null : monthly,
     extras: {},
     planLabel: planLabel(subscription?.plan ?? usage.tier),
     capturedAt: now,
-    // A paid plan's pool size is learned, not reported.
-    estimated: pool !== null && (usage.tier ?? 'free') !== 'free',
+    // A paid tier we have no published size for: the pool size is learned.
+    estimated: pool !== null && PLAN_POOL[tier] === undefined,
   };
 }
 
