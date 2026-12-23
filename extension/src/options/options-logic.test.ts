@@ -230,10 +230,14 @@ test('routes: every page round-trips through its hash; unknown hashes are the to
   }
 });
 
-test('routes: a provider without a page of its own opens AI Connections', () => {
-  for (const id of ['claude', 'geminiConsumer', 'grok', 'codex', 'suno']) {
-    assert.deepEqual(routeFromHash(`#provider/${id}`), { kind: 'connections' }, id);
+test('routes: every provider has a page; a company page has one per company; unknown ones fall back', () => {
+  for (const id of ['claude', 'geminiConsumer', 'grok', 'codex', 'suno'] as const) {
+    assert.deepEqual(routeFromHash(`#provider/${id}`), { kind: 'provider', id }, id);
   }
+  assert.deepEqual(routeFromHash('#company/openai'), { kind: 'company', key: 'openai' });
+  assert.deepEqual(routeFromHash('#company/nope'), { kind: 'connections' });
+  assert.equal(hashForRoute({ kind: 'company', key: 'xai' }), '#company/xai');
+  assert.deepEqual(parentRoute({ kind: 'company', key: 'google' }), { kind: 'connections' });
 });
 
 test('routes: Back from a provider page goes to AI Connections; everything else to Settings', () => {
@@ -246,9 +250,8 @@ test('routes: Back from a provider page goes to AI Connections; everything else 
 
 // ── Which providers get a page ───────────────────────────────────
 
-test('provider pages: only ChatGPT (plan), ElevenLabs and Leonardo (API key)', () => {
-  const withPage = PROVIDERS.filter(hasProviderPage);
-  assert.deepEqual([...withPage].sort(), ['chatgpt', 'elevenlabs', 'leonardo']);
+test('provider pages: every provider has one', () => {
+  assert.deepEqual(PROVIDERS.filter(hasProviderPage), [...PROVIDERS]);
 });
 
 // ── Connected count ──────────────────────────────────────────────

@@ -12,6 +12,11 @@ import { siteFor } from '../popup/popup-logic';
 import { toWireDate } from '../wire-date';
 import type { ProviderDiagnostics, ReadOutcomeKind, ReadSummary } from '../diagnostics-report';
 import { isGateResult } from '../read-trace-core';
+import type { CompanyKey } from './connections-layout';
+
+function isCompanyKey(value: string | undefined): value is CompanyKey {
+  return value === 'openai' || value === 'google' || value === 'xai';
+}
 
 /** Raw chrome.storage.local.set wrapper — injected so tests can mock it. */
 export type StorageSetter = (
@@ -200,14 +205,11 @@ export function readProblemText(result: string, id: ProviderId): string {
 // ── Providers with a page of their own ───────────────────────────
 
 /**
- * Only providers with something to set get a page (and a chevron in AI
- * Connections): an API key (ElevenLabs, Leonardo) or the plan (ChatGPT).
- * Show/hide and status live on the list row for everyone.
+ * Every provider has a page (its AI Connections row's arrow): status, what it
+ * needs, show/hide, and anything to set (an API key, ChatGPT's plan).
  */
-export const PROVIDERS_WITH_PAGE: readonly ProviderId[] = ['chatgpt', 'leonardo', 'elevenlabs'];
-
 export function hasProviderPage(id: ProviderId): boolean {
-  return PROVIDERS_WITH_PAGE.includes(id);
+  return isProviderId(id);
 }
 
 /**
@@ -244,6 +246,7 @@ export type SettingsRoute =
   | { kind: 'home' }
   | { kind: 'connections' }
   | { kind: 'provider'; id: ProviderId }
+  | { kind: 'company'; key: CompanyKey }
   | { kind: 'textSize' }
   | { kind: 'about' }
   | { kind: 'report' };
@@ -254,6 +257,7 @@ export function parentRoute(route: SettingsRoute): SettingsRoute | null {
     case 'home':
       return null;
     case 'provider':
+    case 'company':
       return { kind: 'connections' };
     default:
       return { kind: 'home' };
@@ -267,6 +271,8 @@ export function navKeyFor(route: SettingsRoute): string | null {
       return null;
     case 'provider':
       return `provider:${route.id}`;
+    case 'company':
+      return `company:${route.key}`;
     default:
       return route.kind;
   }
@@ -284,6 +290,8 @@ export function hashForRoute(route: SettingsRoute): string {
       return '#connections';
     case 'provider':
       return `#provider/${route.id}`;
+    case 'company':
+      return `#company/${route.key}`;
     case 'textSize':
       return '#text-size';
     case 'about':
@@ -305,6 +313,8 @@ export function routeFromHash(hash: string): SettingsRoute {
     if (!isProviderId(id)) return { kind: 'home' };
     return hasProviderPage(id) ? { kind: 'provider', id } : { kind: 'connections' };
   }
+  const company = /^company\/(.+)$/.exec(value);
+  if (company) return isCompanyKey(company[1]) ? { kind: 'company', key: company[1] } : { kind: 'connections' };
   if (value === 'connections') return { kind: 'connections' };
   if (value === 'text-size') return { kind: 'textSize' };
   if (value === 'about') return { kind: 'about' };
