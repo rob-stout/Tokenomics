@@ -1,10 +1,16 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Settings sub-screen showing all providers grouped by category with connect/disconnect controls.
+/// Settings › AI Connections.
 ///
-/// Connect / Re-connect / Sign In taps for CLI-based providers (Claude, Codex, Gemini, Cursor)
-/// open the guided onboarding window pre-routed to that provider, so users get the full
-/// step-by-step flow without ever seeing a Terminal window.
+/// "In your menu bar" lists the services on and set up, in the user's order (drag to
+/// reorder; it's the popover's tab order). "More services" holds the rest, grouped by kind.
+/// Rows stay to a name and one status line; everything else (connect, sign in, plan,
+/// "Get the extension") sits on the service's own page behind its arrow. With Group by
+/// company on, a company with two pools is one row with a page listing its pools.
+///
+/// Connect / Re-connect / Sign In open the guided onboarding window pre-routed to that
+/// provider, so users get the full step-by-step flow without ever seeing a Terminal window.
 struct AIConnectionsView: View {
     @Bindable var viewModel: UsageViewModel
     @State private var geminiPlan: GeminiPlan = SettingsService.geminiPlan ?? .free
@@ -15,345 +21,530 @@ struct AIConnectionsView: View {
     /// Read once per appearance (a small file read), so a web pool with no reading can
     /// say whether the extension or a site sign-in is what's missing.
     @State private var extensionConnected = false
+    @State private var route: Route = .list
+    /// The row being dragged in "In your menu bar".
+    @State private var dragging: AIConnectionsLayout.Item?
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.tokenomicsTextSize) private var textSize
     @Environment(\.openWindow) private var openWindow
 
+    private enum Route: Equatable {
+        case list
+        case provider(ProviderId)
+        case company(BrandId)
+    }
+
+    private var grouped: Bool { FeatureFlags.brandAggregation }
+
     var body: some View {
-        VStack(spacing: 0) {
-            header
-
-            Divider()
-
-            helpBanner
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(ProviderId.ProviderCategory.allCases, id: \.self) { category in
-                        let brandsInCategory = BrandId.allCases.filter { $0.category == category }
-                        if !brandsInCategory.isEmpty {
-                            sectionHeader(category.rawValue)
-                            VStack(spacing: 0) {
-                                ForEach(brandsInCategory, id: \.self) { brand in
-                                    brandGroup(for: brand, isLast: brand == brandsInCategory.last)
-                                }
-                            }
-                            .padding(.bottom, 12)
-                        }
-                    }
-
-                    // Hint text
-                    Text("Toggle to show or hide providers. Reorder in the main view.")
-                        .scaledFont(.caption2)
-                        .foregroundStyle(Tokens.Popover.textMuted)
-                        .multilineTextAlignment(.leading)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.white.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
-                        .padding(.top, 4)
+        ScrollView {
+            Group {
+                switch route {
+                case .list: listPage
+                case .provider(let id): providerPage(id)
+                case .company(let brand): companyPage(brand)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 12)
+            .padding(.bottom, 16)
         }
         .task { extensionConnected = ProviderRequirement.isBrowserExtensionConnected() }
     }
 
-    // MARK: - Help Banner
+    // MARK: - List page
 
-    /// Quiet recovery affordance for users who land on Connections looking
-    /// to add a provider but want the guided walk-through. Sits above the
-    /// scroll so it stays visible regardless of list length.
-    ///
-    /// mockup .popover-help (lines 703–712):
-    ///   bg accent@8%, border-bottom 1px border, padding 11×16, 12.5px, text-muted link
-    private var helpBanner: some View {
-        HStack(spacing: Tokens.Spacing.s1 + 2) { // 6pt
-            Text("Need help connecting a provider?")
-                .font(Tokens.Typography.App.caption)
-                .foregroundStyle(Tokens.Color.textMuted(colorScheme))
+    private var listPage: some View {
+        let sections = AIConnectionsLayout.sections(
+            order: viewModel.orderedProviders,
+            inMenuBar: Set(viewModel.visibleProviders),
+            grouped: grouped
+        )
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                backButton("Settings") { viewModel.showAIConnections = false }
+                Text("AI Connections")
+                    .scaledFont(.headline)
+                    .fontWeight(.semibold)
+                    .padding(.top, 12)
+                Text("Drag to reorder. Turn a service on to add it to the menu bar.")
+                    .scaledFont(.caption)
+                    .foregroundStyle(Tokens.Popover.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
 
+            HStack(spacing: 14) {
+                keyLabel("puzzlepiece.extension", "Browser extension")
+                keyLabel("laptopcomputer", "On this Mac")
+            }
+
+            if !sections.inMenuBar.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    sectionHeading("In your menu bar")
+                    card {
+                        ForEach(Array(sections.inMenuBar.enumerated()), id: \.element) { index, item in
+                            itemRow(item, isLast: index == sections.inMenuBar.count - 1, draggable: true)
+                        }
+                    }
+                }
+            }
+
+            if !sections.more.isEmpty {
+                VStack(alignment: .leading, spacing: 12) {
+                    sectionHeading("More services")
+                    ForEach(sections.more, id: \.kind) { group in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(group.kind.title)
+                                .scaledFont(.caption)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(Tokens.Popover.textMuted)
+                                .padding(.leading, 4)
+                            card {
+                                ForEach(Array(group.items.enumerated()), id: \.element) { index, item in
+                                    itemRow(item, isLast: index == group.items.count - 1, draggable: false)
+                                }
+                            }
+                        }
+                    }
+                }
+                // Clear space from the list above, so the two don't read as one.
+                .padding(.top, sections.inMenuBar.isEmpty ? 0 : 20)
+            }
+
+            helpLink
+        }
+    }
+
+    /// One service or company row: icon, name, one status line, switch, arrow to its page.
+    private func itemRow(_ item: AIConnectionsLayout.Item, isLast: Bool, draggable: Bool) -> some View {
+        let row = rowContent(item)
+        let content = HStack(spacing: 10) {
+            if draggable {
+                Image(systemName: "line.3.horizontal")
+                    .font(.system(size: 10 * textSize.iconScale))
+                    .foregroundStyle(Tokens.Popover.textSubtle)
+                    .accessibilityHidden(true)
+            }
+            providerIcon(for: row.iconPool)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 22 * textSize.iconScale, height: 22 * textSize.iconScale)
+                .opacity(row.isOn ? 1 : 0.45)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.title)
+                    .scaledFont(.body)
+                    .fontWeight(.medium)
+                    .foregroundStyle(row.isOn ? Tokens.Popover.text : Tokens.Popover.textMuted)
+                statusLine(symbols: row.symbols, text: row.status, needsAttention: row.needsAttention)
+            }
+            Spacer(minLength: 8)
+            Toggle("", isOn: row.binding)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .accessibilityLabel("Show \(row.title)")
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10 * textSize.iconScale, weight: .semibold))
+                .foregroundStyle(Tokens.Popover.textSubtle)
+                .accessibilityHidden(true)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .onTapGesture { open(item) }
+        .accessibilityAddTraits(.isButton)
+        .overlay(alignment: .bottom) {
+            if !isLast { rowSeparator }
+        }
+
+        return Group {
+            if draggable {
+                content
+                    .opacity(dragging == item ? 0.4 : 1)
+                    .onDrag {
+                        dragging = item
+                        return NSItemProvider(object: dragKey(item) as NSString)
+                    }
+                    .onDrop(of: [UTType.text], delegate: ReorderDropDelegate(
+                        target: item, dragging: $dragging, move: move
+                    ))
+            } else {
+                content
+            }
+        }
+    }
+
+    private struct RowContent {
+        let title: String
+        let iconPool: ProviderId
+        let status: String
+        let symbols: [String]
+        let needsAttention: Bool
+        let isOn: Bool
+        let binding: Binding<Bool>
+    }
+
+    private func rowContent(_ item: AIConnectionsLayout.Item) -> RowContent {
+        switch item {
+        case .pool(let id):
+            let connection = connection(id)
+            return RowContent(
+                title: id.poolLabel,
+                iconPool: id,
+                status: poolStatus(id),
+                symbols: [id.sourceSymbol],
+                needsAttention: !connection.isConnected && !viewModel.isHidden(id),
+                isOn: !viewModel.isHidden(id),
+                binding: visibilityBinding(for: id)
+            )
+        case .company(let brand):
+            let status = AIConnectionsLayout.companyStatus(
+                brand,
+                connections: viewModel.providerStates.mapValues(\.connection),
+                hidden: viewModel.hiddenProviders,
+                extensionConnected: extensionConnected
+            )
+            // With a problem, only that pool's icon, so it's clear which side needs it.
+            let symbols = status.problemPool.map { [$0.sourceSymbol] }
+                ?? brand.orderedPools.map(\.sourceSymbol).uniqued()
+            return RowContent(
+                title: AIConnectionsLayout.companyTitle(brand),
+                iconPool: brand.primaryPool,
+                status: status.text,
+                symbols: symbols,
+                needsAttention: status.problemPool != nil,
+                isOn: companyIsOn(brand),
+                binding: companyBinding(for: brand)
+            )
+        }
+    }
+
+    // MARK: - Service page
+
+    private func providerPage(_ id: ProviderId) -> some View {
+        let connection = connection(id)
+        let requirement = id.unmetRequirement(connection: connection, extensionConnected: extensionConnected)
+        // From a company row, Back returns to the company's page.
+        let parent: Route = grouped && id.brand.isMultiPool ? .company(id.brand) : .list
+        return VStack(alignment: .leading, spacing: 16) {
+            backButton(parent == .list ? "AI Connections" : AIConnectionsLayout.companyTitle(id.brand)) {
+                route = parent
+            }
+            pageTitle(id.poolLabel, iconPool: id, source: id)
+
+            if let requirement {
+                requirementCard(requirement, for: id)
+            }
+
+            card {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("Status")
+                            .scaledFont(.body)
+                        Spacer()
+                        Text(poolStatus(id))
+                            .scaledFont(.callout)
+                            .foregroundStyle(connection.isConnected ? AnyShapeStyle(Color.green) : AnyShapeStyle(Tokens.Popover.textMuted))
+                            .multilineTextAlignment(.trailing)
+                    }
+                    if requirement == nil, !connection.isConnected {
+                        HStack {
+                            Spacer()
+                            notConnectedControl(for: id, connection: connection)
+                        }
+                    }
+                    if id == .gemini && connection.isConnected {
+                        geminiPlanPicker
+                    }
+                    if connection.isConnected, id.usesAPIKeyAuth || id == .copilot {
+                        HStack {
+                            Spacer()
+                            disconnectButton(for: id)
+                        }
+                    }
+                }
+                .padding(12)
+            }
+            // @State outlives state changes, so a past denial note must not linger once
+            // the connection moves on (e.g. Claude Code re-logged in, or access granted).
+            .onChange(of: connection) { _, _ in didKeychainAttemptFail = false }
+
+            card {
+                showRow("Show in menu bar", detail: nil, isOn: visibilityBinding(for: id))
+            }
+        }
+    }
+
+    // MARK: - Company page
+
+    private func companyPage(_ brand: BrandId) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            backButton("AI Connections") { route = .list }
+            pageTitle(AIConnectionsLayout.companyTitle(brand), iconPool: brand.primaryPool, source: nil)
+
+            card {
+                showRow(
+                    "Show in menu bar",
+                    detail: "One \(brand.displayName) tab with both below.",
+                    isOn: companyBinding(for: brand)
+                )
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                sectionHeading("Usage pools")
+                card {
+                    ForEach(Array(brand.orderedPools.enumerated()), id: \.element) { index, pool in
+                        poolRow(pool, isLast: index == brand.orderedPools.count - 1)
+                    }
+                }
+                Button {
+                    // The setting lives on the Settings page.
+                    viewModel.showAIConnections = false
+                } label: {
+                    (Text("Shown in one tab because ")
+                        + Text("Group by company").foregroundColor(Tokens.Color.brand600)
+                        + Text(" is on."))
+                        .scaledFont(.caption)
+                        .foregroundStyle(Tokens.Popover.textMuted)
+                        .multilineTextAlignment(.leading)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, 4)
+            }
+        }
+    }
+
+    /// A pool on its company's page: its own switch, arrow to its page, and the link to
+    /// what it needs right under it.
+    private func poolRow(_ pool: ProviderId, isLast: Bool) -> some View {
+        let connection = connection(pool)
+        let requirement = viewModel.isHidden(pool)
+            ? nil
+            : pool.unmetRequirement(connection: connection, extensionConnected: extensionConnected)
+        let isOn = !viewModel.isHidden(pool)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                providerIcon(for: pool)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 22 * textSize.iconScale, height: 22 * textSize.iconScale)
+                    .opacity(isOn ? 1 : 0.45)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(pool.poolLabel)
+                        .scaledFont(.body)
+                        .fontWeight(.medium)
+                        .foregroundStyle(isOn ? Tokens.Popover.text : Tokens.Popover.textMuted)
+                    statusLine(
+                        symbols: [pool.sourceSymbol],
+                        text: poolStatus(pool),
+                        needsAttention: isOn && !connection.isConnected
+                    )
+                }
+                Spacer(minLength: 8)
+                Toggle("", isOn: visibilityBinding(for: pool))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                    .accessibilityLabel("Show \(pool.poolLabel)")
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 10 * textSize.iconScale, weight: .semibold))
+                    .foregroundStyle(Tokens.Popover.textSubtle)
+                    .accessibilityHidden(true)
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { route = .provider(pool) }
+            .accessibilityAddTraits(.isButton)
+
+            if let requirement {
+                smallActionButton("\(requirement.linkTitle) →") { requirement.open() }
+                    .padding(.leading, 32 * textSize.iconScale)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .overlay(alignment: .bottom) {
+            if !isLast { rowSeparator }
+        }
+    }
+
+    // MARK: - Pieces
+
+    private func requirementCard(_ requirement: ProviderRequirement, for id: ProviderId) -> some View {
+        card {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(requirement.phrase)
+                    .scaledFont(.body)
+                    .fontWeight(.semibold)
+                Text(requirement.whyLine(for: id))
+                    .scaledFont(.callout)
+                    .foregroundStyle(Tokens.Popover.textMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                smallActionButton("\(requirement.linkTitle) →") { requirement.open() }
+                    .padding(.top, 4)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+        }
+    }
+
+    private func pageTitle(_ title: String, iconPool: ProviderId, source: ProviderId?) -> some View {
+        HStack(spacing: 10) {
+            providerIcon(for: iconPool)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 26 * textSize.iconScale, height: 26 * textSize.iconScale)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .scaledFont(.headline)
+                    .fontWeight(.semibold)
+                if let source {
+                    statusLine(
+                        symbols: [source.sourceSymbol],
+                        text: source.sourceSymbol == "puzzlepiece.extension" ? "Browser extension" : "On this Mac",
+                        needsAttention: false
+                    )
+                }
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func showRow(_ title: String, detail: String?, isOn: Binding<Bool>) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).scaledFont(.body)
+                if let detail {
+                    Text(detail)
+                        .scaledFont(.caption)
+                        .foregroundStyle(Tokens.Popover.textMuted)
+                }
+            }
             Spacer()
+            Toggle("", isOn: isOn)
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .labelsHidden()
+                .accessibilityLabel(title)
+        }
+        .padding(12)
+    }
 
+    private func statusLine(symbols: [String], text: String, needsAttention: Bool) -> some View {
+        HStack(spacing: 4) {
+            ForEach(symbols, id: \.self) { symbol in
+                Image(systemName: symbol)
+                    .font(.system(size: 9 * textSize.iconScale))
+                    .accessibilityHidden(true)
+            }
+            Text(text)
+                .scaledFont(.caption)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+        .foregroundStyle(needsAttention ? Tokens.Popover.text : Tokens.Popover.textMuted)
+    }
+
+    private func keyLabel(_ symbol: String, _ text: String) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 9 * textSize.iconScale))
+                .accessibilityHidden(true)
+            Text(text).scaledFont(.caption)
+        }
+        .foregroundStyle(Tokens.Popover.textMuted)
+    }
+
+    private func sectionHeading(_ title: String) -> some View {
+        Text(title)
+            .scaledFont(.callout)
+            .fontWeight(.semibold)
+            .padding(.leading, 4)
+    }
+
+    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        VStack(spacing: 0, content: content)
+            .background(Tokens.Popover.controlFill.opacity(0.5))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var rowSeparator: some View {
+        Rectangle()
+            .fill(Color(nsColor: .separatorColor))
+            .frame(height: 0.5)
+            .padding(.leading, 12)
+    }
+
+    private func backButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left")
+                Text(title)
+            }
+            .scaledFont(.caption)
+            .padding(.vertical, 4)
+            .padding(.trailing, 8)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Tokens.Popover.textMuted)
+    }
+
+    /// Quiet way into the guided walk-through, for anyone here to add a provider.
+    private var helpLink: some View {
+        HStack(spacing: Tokens.Spacing.s1 + 2) {
+            Text("Need help connecting a provider?")
+                .scaledFont(.caption)
+                .foregroundStyle(Tokens.Popover.textMuted)
             Button {
                 openWindow(id: "onboarding")
             } label: {
                 Text("Open the guided setup →")
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundStyle(Tokens.Color.brand600)  // always brand-600 (accent is fine too; brand-600 matches mockup .text-link color)
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.horizontal, Tokens.Spacing.s4) // 16pt — mockup padding: 11px 16px
-        .padding(.vertical, 11)                   // 11pt — mockup padding-vertical: 11px
-        .background(Tokens.Color.brand600.opacity(0.08)) // mockup: accent@8%
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(Tokens.Color.border(colorScheme))
-                .frame(height: 1)
-        }
-    }
-
-    // MARK: - Header
-
-    private var header: some View {
-        HStack {
-            Button(action: { viewModel.showAIConnections = false }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "chevron.left")
-                    Text("Settings")
-                }
-                .scaledFont(.caption)
-                .padding(.vertical, 4)
-                .padding(.trailing, 8)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(Tokens.Popover.textMuted)
-
-            Spacer()
-
-            Text("Providers")
-                .scaledFont(.headline)
-                .fontWeight(.medium)
-
-            Spacer()
-
-            // Invisible balance for centering
-            HStack(spacing: 4) {
-                Image(systemName: "chevron.left")
-                Text("Settings")
-            }
-            .scaledFont(.caption)
-            .hidden()
-        }
-        .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 8)
-    }
-
-    // MARK: - Section Header
-
-    private func sectionHeader(_ title: String) -> some View {
-        Text(title)
-            .scaledFont(.caption2)
-            .fontWeight(.semibold)
-            .foregroundStyle(Tokens.Popover.textMuted)
-            .padding(.top, 12)
-            .padding(.bottom, 4)
-    }
-
-    // MARK: - Brand Group
-
-    /// Renders one brand. Single-pool brands (Claude, Cursor, …) are a flat
-    /// connection row. Multi-pool brands (OpenAI, Google) get a non-interactive
-    /// brand header followed by one indented sub-row per pool — each pool keeps
-    /// its own status, meter, and visibility toggle, because the pools are
-    /// separate meters (OpenAI: chat vs agentic/Codex; Google: web vs CLI).
-    @ViewBuilder
-    private func brandGroup(for brand: BrandId, isLast: Bool) -> some View {
-        if brand.isMultiPool {
-            brandHeader(for: brand)
-            let orderedPools = brand.orderedPools
-            ForEach(Array(orderedPools.enumerated()), id: \.element) { index, pool in
-                connectionRow(
-                    for: pool,
-                    isLast: isLast && index == orderedPools.count - 1,
-                    labelOverride: pool.poolLabel,
-                    indented: true
-                )
-            }
-        } else {
-            // Anthropic is the one single-pool row titled by company: the
-            // connection is the Anthropic account (Claude + Claude Code share one
-            // pool), while every other surface calls that pool "Claude".
-            connectionRow(
-                for: brand.primaryPool,
-                isLast: isLast,
-                labelOverride: brand == .anthropic ? brand.companyAttribution : nil
-            )
-        }
-    }
-
-    /// Non-interactive header introducing a multi-pool brand (the company as
-    /// the platform). Visibility/connection live on the sub-rows below it.
-    private func brandHeader(for brand: BrandId) -> some View {
-        HStack(spacing: 8) {
-            providerIcon(for: brand.primaryPool)
-                .resizable()
-                .scaledToFit()
-                .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                .frame(width: 26 * textSize.iconScale, height: 26 * textSize.iconScale)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 6)
-                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                )
-                .clipShape(RoundedRectangle(cornerRadius: 6))
-
-            Text(brand.companyAttribution ?? brand.displayName)
-                .scaledFont(.caption)
-                .fontWeight(.semibold)
-
-            Spacer()
-        }
-        .padding(.top, 10)
-        .padding(.bottom, 4)
-    }
-
-    // MARK: - Connection Row
-
-    @ViewBuilder
-    private func connectionRow(
-        for provider: ProviderId,
-        isLast: Bool = false,
-        labelOverride: String? = nil,
-        indented: Bool = false
-    ) -> some View {
-        let state = viewModel.providerStates[provider]
-        let connection = state?.connection ?? .notInstalled
-        let isConnected = connection.isConnected
-        let isHidden = viewModel.isHidden(provider)
-
-        HStack(alignment: .top, spacing: 8) {
-
-            // Provider icon. Nested sub-pool rows show the surface glyph
-            // (extension vs CLI) instead of the brand mark — the brand lives on
-            // the group header above, so the glyph is what distinguishes the pools.
-            ZStack {
-                if indented, let symbol = provider.surfaceSymbol {
-                    // Glyph sized to 90% of the brand-mark footprint so it reads as
-                    // a sub-pool badge, not a competing logo. Box stays 26pt.
-                    Image(systemName: symbol)
-                        .font(.system(size: 13 * textSize.iconScale, weight: .regular))
-                        .foregroundStyle(Tokens.Popover.text)
-                } else {
-                    providerIcon(for: provider)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 16 * textSize.iconScale, height: 16 * textSize.iconScale)
-                }
-            }
-            .frame(width: 26 * textSize.iconScale, height: 26 * textSize.iconScale)
-            .background(Color.clear)
-            .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-            )
-            .clipShape(RoundedRectangle(cornerRadius: 6))
-            .opacity(isHidden ? 0.4 : (isConnected ? 1.0 : 0.3))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(labelOverride ?? provider.poolLabel)
                     .scaledFont(.caption)
                     .fontWeight(.medium)
-                    .foregroundStyle(isConnected && !isHidden ? .primary : .secondary)
-
-                if isConnected {
-                    Text(connection.statusText)
-                        .scaledFont(.caption2)
-                        .foregroundStyle(.green)
-                } else if provider.hasAPI {
-                    if didKeychainAttemptFail, case .needsKeychainAccess = connection {
-                        Text("macOS didn't allow access. Try again.")
-                            .scaledFont(.caption2)
-                            .foregroundStyle(.orange)
-                    } else if let requirement = provider.unmetRequirement(
-                        connection: connection, extensionConnected: extensionConnected
-                    ) {
-                        // "Needs the browser extension", not "Not installed": nothing is
-                        // missing from the Mac.
-                        Text(requirement.phrase)
-                            .scaledFont(.caption2)
-                            .foregroundStyle(Tokens.Popover.textMuted)
-                    } else {
-                        Text(connection.statusText)
-                            .scaledFont(.caption2)
-                            .foregroundStyle(Tokens.Popover.textMuted)
-                    }
-                }
-
-                if let scope = provider.scopeDescription, scope != labelOverride {
-                    Text(scope)
-                        .scaledFont(.caption2)
-                        .foregroundStyle(Tokens.Popover.textSubtle)
-                }
-
-                // Gemini plan selector when connected
-                if provider == .gemini && isConnected {
-                    HStack(spacing: 2) {
-                        ForEach(GeminiPlan.allCases, id: \.self) { plan in
-                            let isActive = geminiPlan == plan
-                            Button(action: {
-                                geminiPlan = plan
-                                SettingsService.geminiPlan = plan
-                                viewModel.refresh()
-                            }) {
-                                Text(plan.displayLabel)
-                                    .scaledFont(.caption2)
-                                    .fontWeight(.medium)
-                                    .padding(.vertical, 4)
-                                    .padding(.horizontal, 8)
-                                    .frame(maxWidth: .infinity)
-                                    .contentShape(Rectangle())
-                                    .background(isActive ? Color.white.opacity(0.1) : .clear)
-                                    .clipShape(RoundedRectangle(cornerRadius: 5))
-                                    .foregroundStyle(isActive ? .primary : .secondary)
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(2)
-                    .background(Color(nsColor: .quaternaryLabelColor).opacity(0.3))
-                    .clipShape(RoundedRectangle(cornerRadius: 7))
-                    .padding(.top, 4)
-
-                    Text(GeminiPlan.personalAccountNotice)
-                        .scaledFont(.caption2)
-                        .foregroundStyle(.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                    .foregroundStyle(Tokens.Color.brand600)
             }
-
-            Spacer()
-
-            // Right-side controls — determined by provider state
-            VStack(alignment: .trailing, spacing: 4) {
-                if isConnected {
-                    // State 2 & 3: Connected — show visibility toggle
-                    Toggle("", isOn: visibilityBinding(for: provider))
-                        .toggleStyle(.switch)
-                        .controlSize(.mini)
-                        .labelsHidden()
-
-                    // State 3: Hidden — show Disconnect button below toggle
-                    if isHidden {
-                        disconnectButton(for: provider)
-                    }
-                } else {
-                    // State 1: Not connected
-                    notConnectedControl(for: provider, connection: connection)
-                }
-            }
+            .buttonStyle(.plain)
         }
-        .padding(.vertical, 10)
-        .padding(.leading, indented ? 22 : 0)
-        .overlay(alignment: .bottom) {
-            if !isLast {
-                Rectangle()
-                    .fill(Color(nsColor: .separatorColor))
-                    .frame(height: 0.5)
+        .padding(.top, 4)
+        .padding(.leading, 4)
+    }
+
+    private var geminiPlanPicker: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 2) {
+                ForEach(GeminiPlan.allCases, id: \.self) { plan in
+                    let isActive = geminiPlan == plan
+                    Button(action: {
+                        geminiPlan = plan
+                        SettingsService.geminiPlan = plan
+                        viewModel.refresh()
+                    }) {
+                        Text(plan.displayLabel)
+                            .scaledFont(.caption2)
+                            .fontWeight(.medium)
+                            .padding(.vertical, 4)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                            .background(isActive ? Color.white.opacity(0.1) : .clear)
+                            .clipShape(RoundedRectangle(cornerRadius: 5))
+                            .foregroundStyle(isActive ? .primary : .secondary)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-        }
-        .opacity(isHidden ? 0.7 : 1)
-        // @State outlives state changes, so a past denial note must not linger once
-        // the connection moves on (e.g. Claude Code re-logged in, or access granted).
-        .onChange(of: connection) { _, _ in
-            didKeychainAttemptFail = false
+            .padding(2)
+            .background(Color(nsColor: .quaternaryLabelColor).opacity(0.3))
+            .clipShape(RoundedRectangle(cornerRadius: 7))
+
+            Text(GeminiPlan.personalAccountNotice)
+                .scaledFont(.caption2)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    // MARK: - Not-Connected Control
+    // MARK: - Not-connected control
 
     @ViewBuilder
     private func notConnectedControl(for provider: ProviderId, connection: ProviderConnectionState) -> some View {
@@ -361,10 +552,6 @@ struct AIConnectionsView: View {
             Text("Coming Soon")
                 .scaledFont(.caption2)
                 .foregroundStyle(Tokens.Popover.textSubtle)
-        } else if let requirement = provider.unmetRequirement(
-            connection: connection, extensionConnected: extensionConnected
-        ) {
-            smallActionButton(requirement.linkTitle) { requirement.open() }
         } else {
             // All connectable providers open the guided onboarding window pre-routed
             // to that provider's flow (CLI, API key, and OAuth alike).
@@ -422,18 +609,90 @@ struct AIConnectionsView: View {
         }
     }
 
-    // MARK: - Visibility Binding
+    // MARK: - State helpers
+
+    private func connection(_ id: ProviderId) -> ProviderConnectionState {
+        viewModel.providerStates[id]?.connection ?? .notInstalled
+    }
+
+    private func poolStatus(_ id: ProviderId) -> String {
+        if didKeychainAttemptFail, case .needsKeychainAccess = connection(id) {
+            return "macOS didn't allow access. Try again."
+        }
+        return AIConnectionsLayout.poolStatus(id, connection: connection(id), extensionConnected: extensionConnected)
+    }
+
+    private func open(_ item: AIConnectionsLayout.Item) {
+        switch item {
+        case .pool(let id): route = .provider(id)
+        case .company(let brand): route = .company(brand)
+        }
+    }
+
+    private func companyIsOn(_ brand: BrandId) -> Bool {
+        brand.orderedPools.contains { !viewModel.isHidden($0) }
+    }
+
+    /// The company switch shows or hides the whole tab: every pool follows it.
+    private func companyBinding(for brand: BrandId) -> Binding<Bool> {
+        Binding(
+            get: { companyIsOn(brand) },
+            set: { isOn in
+                for pool in brand.orderedPools where viewModel.isHidden(pool) == isOn {
+                    viewModel.toggleVisibility(for: pool)
+                }
+            }
+        )
+    }
 
     private func visibilityBinding(for provider: ProviderId) -> Binding<Bool> {
         Binding(
             get: { !viewModel.isHidden(provider) },
             set: { isVisible in
                 if isVisible == viewModel.isHidden(provider) {
-                    // Toggle: currently hidden and being shown, or currently shown and being hidden
                     viewModel.toggleVisibility(for: provider)
                 }
             }
         )
+    }
+
+    // MARK: - Reordering
+
+    private func dragKey(_ item: AIConnectionsLayout.Item) -> String {
+        switch item {
+        case .pool(let id): return id.rawValue
+        case .company(let brand): return brand.rawValue
+        }
+    }
+
+    /// Moves `item` to `target`'s place in the menu bar. With Group by company on the
+    /// menu bar is one tab per company, so a whole company moves; otherwise one pool.
+    private func move(_ item: AIConnectionsLayout.Item, to target: AIConnectionsLayout.Item) {
+        if grouped {
+            guard let index = viewModel.enabledBrands.firstIndex(of: target.brand) else { return }
+            viewModel.moveBrand(item.brand, toIndex: index)
+        } else if case .pool(let id) = item, case .pool(let targetId) = target,
+                  let index = viewModel.visibleProviders.firstIndex(of: targetId) {
+            viewModel.moveProvider(id, toIndex: index)
+        }
+    }
+
+    private struct ReorderDropDelegate: DropDelegate {
+        let target: AIConnectionsLayout.Item
+        @Binding var dragging: AIConnectionsLayout.Item?
+        let move: (AIConnectionsLayout.Item, AIConnectionsLayout.Item) -> Void
+
+        func dropEntered(info: DropInfo) {
+            guard let dragging, dragging != target else { return }
+            withAnimation(.easeInOut(duration: 0.15)) { move(dragging, target) }
+        }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? { DropProposal(operation: .move) }
+
+        func performDrop(info: DropInfo) -> Bool {
+            dragging = nil
+            return true
+        }
     }
 
     // MARK: - Shared Helpers
@@ -441,19 +700,15 @@ struct AIConnectionsView: View {
     private func smallActionButton(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .scaledFont(.caption2)
-                .foregroundStyle(Tokens.Popover.textMuted)
+                .scaledFont(.caption)
+                .foregroundStyle(Tokens.Popover.text)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 3)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5)
-                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                )
+                .padding(.vertical, 4)
+                .background(Tokens.Popover.controlFill)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
         }
         .buttonStyle(.plain)
     }
-
-    // MARK: - Icon Styling
 
     private func providerIcon(for provider: ProviderId) -> Image {
         let suffix = colorScheme == .dark ? "-white" : "-black"
@@ -462,5 +717,13 @@ struct AIConnectionsView: View {
             return Image(nsImage: nsImage)
         }
         return Image(systemName: "sparkles")
+    }
+}
+
+private extension Array where Element: Hashable {
+    /// The elements in order, each once.
+    func uniqued() -> [Element] {
+        var seen = Set<Element>()
+        return filter { seen.insert($0).inserted }
     }
 }
