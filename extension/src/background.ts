@@ -114,6 +114,7 @@ import {
   lookupApiKey,
 } from './storage';
 import { keyStoreFailure } from './secrets';
+import { describeReinject, reinjectOpenTabs, type ReinjectApi } from './reinject';
 import { isConsentGranted } from './consent-state';
 import type { ProviderId } from './types';
 import type { ProviderVisibilitySetting } from './bridge-types';
@@ -224,6 +225,19 @@ function startAllReaders(why: TraceTrigger): void {
   detach(redetectChatGPTPlan('install', why));
 }
 
+async function reinjectScriptsAfterInstall(): Promise<void> {
+  const scripting = (browser as unknown as { scripting?: ReinjectApi['scripting'] }).scripting;
+  if (typeof scripting?.executeScript !== 'function') return;
+  const reports = await reinjectOpenTabs(
+    { tabs: browser.tabs as unknown as ReinjectApi['tabs'], permissions: browser.permissions, scripting },
+    hasConsent,
+  ).catch((err) => {
+    reportCrash('putting content scripts back after install', err);
+    return [];
+  });
+  if (__DIAGNOSTICS__) bootLine(`reinject after install: ${describeReinject(reports)}`);
+}
+
 browser.runtime.onInstalled.addListener(async (details) => {
   // Content scripts in tabs open before this install or update are cut off
   // (or were never there). Ask those tabs to read now; one with no live copy
@@ -237,6 +251,8 @@ browser.runtime.onInstalled.addListener(async (details) => {
       if (__DIAGNOSTICS__ && summary) bootLine(`install probe: ${describePageReads(summary)}`);
     })
     .catch((err) => reportCrash('probing page readers after install', err));
+  // The other sites' scripts in already-open tabs (reinject.ts). Chrome and Edge only.
+  if (ownChange && !SAFARI_BUILD) void reinjectScriptsAfterInstall();
   await scheduleAlarms();
   // Fires on install AND update, so a new consent version is asked for too.
   // Nothing is read until the user agrees on the consent screen.
