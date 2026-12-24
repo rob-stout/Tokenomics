@@ -138,11 +138,15 @@ struct AIConnectionsView: View {
                 statusLine(symbols: row.symbols, text: row.status, needsAttention: row.needsAttention)
             }
             Spacer(minLength: 8)
-            Toggle("", isOn: row.binding)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
-                .labelsHidden()
-                .accessibilityLabel("Show \(row.title)")
+            if case .pool(let id) = item, needsFix(id) {
+                fixControl(for: id)
+            } else {
+                Toggle("", isOn: row.binding)
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+                    .accessibilityLabel("Show \(row.title)")
+            }
             Image(systemName: "chevron.right")
                 .font(.system(size: 10 * textSize.iconScale, weight: .semibold))
                 .foregroundStyle(Tokens.Popover.textSubtle)
@@ -269,8 +273,11 @@ struct AIConnectionsView: View {
             // the connection moves on (e.g. Claude Code re-logged in, or access granted).
             .onChange(of: connection) { _, _ in didKeychainAttemptFail = false }
 
-            card {
-                showRow("Show in menu bar", detail: nil, isOn: visibilityBinding(for: id))
+            // No switch until it can be read: the fix above comes first.
+            if !needsFix(id) {
+                card {
+                    showRow("Show in menu bar", detail: nil, isOn: visibilityBinding(for: id))
+                }
             }
         }
     }
@@ -314,13 +321,10 @@ struct AIConnectionsView: View {
         }
     }
 
-    /// A pool on its company's page: its own switch, arrow to its page, and the link to
-    /// what it needs right under it.
+    /// A pool on its company's page: its own switch (or, until it can be read, its fix)
+    /// and the arrow to its page.
     private func poolRow(_ pool: ProviderId, isLast: Bool) -> some View {
         let connection = connection(pool)
-        let requirement = viewModel.isHidden(pool)
-            ? nil
-            : pool.unmetRequirement(connection: connection, extensionConnected: extensionConnected)
         let isOn = !viewModel.isHidden(pool)
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
@@ -341,11 +345,15 @@ struct AIConnectionsView: View {
                     )
                 }
                 Spacer(minLength: 8)
-                Toggle("", isOn: visibilityBinding(for: pool))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-                    .accessibilityLabel("Show \(pool.poolLabel)")
+                if needsFix(pool) {
+                    fixControl(for: pool)
+                } else {
+                    Toggle("", isOn: visibilityBinding(for: pool))
+                        .toggleStyle(.switch)
+                        .controlSize(.mini)
+                        .labelsHidden()
+                        .accessibilityLabel("Show \(pool.poolLabel)")
+                }
                 Image(systemName: "chevron.right")
                     .font(.system(size: 10 * textSize.iconScale, weight: .semibold))
                     .foregroundStyle(Tokens.Popover.textSubtle)
@@ -354,11 +362,6 @@ struct AIConnectionsView: View {
             .contentShape(Rectangle())
             .onTapGesture { route = .provider(pool) }
             .accessibilityAddTraits(.isButton)
-
-            if let requirement {
-                smallActionButton("\(requirement.linkTitle) →") { requirement.open() }
-                    .padding(.leading, 32 * textSize.iconScale)
-            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)
@@ -541,6 +544,31 @@ struct AIConnectionsView: View {
                 .scaledFont(.caption2)
                 .foregroundStyle(.tertiary)
                 .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    // MARK: - Fix in place of the switch
+
+    /// True while a pool can't be read and there's something to do about it. Its switch
+    /// gives way to the fix: a switch means "this works, choose whether to see it";
+    /// no switch means "this can't work yet, and here's why".
+    private func needsFix(_ id: ProviderId) -> Bool {
+        let connection = connection(id)
+        if id.unmetRequirement(connection: connection, extensionConnected: extensionConnected) != nil { return true }
+        if !id.hasAPI { return true }
+        switch connection {
+        case .notInstalled, .installedNoAuth, .authExpired, .needsKeychainAccess: return true
+        case .connected, .unavailable: return false
+        }
+    }
+
+    @ViewBuilder
+    private func fixControl(for id: ProviderId) -> some View {
+        let connection = connection(id)
+        if let requirement = id.unmetRequirement(connection: connection, extensionConnected: extensionConnected) {
+            smallActionButton("\(requirement.linkTitle) →") { requirement.open() }
+        } else {
+            notConnectedControl(for: id, connection: connection)
         }
     }
 
