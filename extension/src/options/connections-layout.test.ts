@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
-import { companyByKey, companyStatus, KINDS, layoutConnections, orderFromItems, poolStatus } from './connections-layout';
+import { companyByKey, companyStatus, KINDS, layoutConnections, orderFromItems, poolStatus, rowFix } from './connections-layout';
 import type { ProviderDiagnostics } from '../diagnostics-report';
 import { PROVIDERS, type ProviderId } from '../types';
 import { effectiveOrder } from '../provider-order';
@@ -91,4 +91,16 @@ test('moving a company row keeps its pools in the order they had', () => {
   const moved = [openai, ...items.filter((i) => i !== openai)];
   const next = orderFromItems(moved, effectiveOrder(order));
   assert.deepEqual(next.slice(0, 2), ['codex', 'chatgpt']);
+});
+
+test('rowFix: a pool that can be read has none; one that can’t shows its fix in place of the switch', () => {
+  assert.equal(rowFix(diag('chatgpt'), 'ok'), null);
+  assert.deepEqual(rowFix(diag('chatgpt'), 'missing'), { kind: 'allow' });
+  const fix = rowFix(diag('codex', { hasReading: false, readingAge: null, macAppConnected: false }), 'ok');
+  assert.equal(fix?.kind, 'link');
+  assert.equal(fix?.kind === 'link' && fix.label, 'Get the Mac app');
+  const signedOut = rowFix(diag('chatgpt', { hasReading: false, readingAge: null, signedOut: true }), 'ok');
+  assert.equal(signedOut?.kind === 'link' && signedOut.label, 'Sign in');
+  // A stale reading still shows, so a signed-out pool with one keeps its switch.
+  assert.equal(rowFix(diag('chatgpt', { signedOut: true }), 'ok'), null);
 });

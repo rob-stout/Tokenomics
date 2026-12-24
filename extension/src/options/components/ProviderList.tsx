@@ -19,14 +19,17 @@ import {
   layoutConnections,
   orderFromItems,
   poolStatus,
+  rowFix,
   type CompanyKey,
   type ConnItem,
 } from '../connections-layout';
 import { applyOrderChange, pressStep, reorderAnnouncement, rowStatusLine, type RowPress } from '../options-logic';
 import type { DiagnosticsById } from '../use-diagnostics';
+import type { ProviderDiagnostics } from '../../diagnostics-report';
 import { useSiteAccess } from '../use-site-access';
 import { isShown, useProviderVisibility } from '../use-visibility';
 import { IconChevronRight } from './icons';
+import { RowFixButton } from './RowFixButton';
 import { Switch } from './rows';
 import { SourceStatus } from './SourceStatus';
 
@@ -222,6 +225,9 @@ export function ProviderList({ onOpenProvider, onOpenCompany, diagnostics }: Pro
     if (final && final.map((i) => i.key).join() !== layout.inPopup.map((i) => i.key).join()) commitItems(final, moved);
   };
 
+  const rowFixFor = (id: ProviderId, facts: ProviderDiagnostics | undefined) =>
+    facts ? rowFix(facts, access(id)) : access(id) === 'missing' ? ({ kind: 'allow' } as const) : null;
+
   const openItem = (item: ConnItem) => (item.kind === 'company' ? onOpenCompany(item.company.key) : onOpenProvider(item.id));
 
   const clickRow = (e: MouseEvent, item: ConnItem) => {
@@ -303,7 +309,8 @@ export function ProviderList({ onOpenProvider, onOpenCompany, diagnostics }: Pro
     const statusId = `status-${item.key}`;
     const on = itemIds(item).some(shown);
     const iconId = item.kind === 'company' ? item.company.icon : item.id;
-    const missing = item.kind === 'pool' && access(item.id) === 'missing';
+    const facts = item.kind === 'pool' ? diagnostics?.[item.id] : undefined;
+    const fix = item.kind === 'pool' ? rowFixFor(item.id, facts) : null;
     return (
       // A div, not a label: a label would forward body clicks to the first button inside it.
       <div
@@ -339,18 +346,17 @@ export function ProviderList({ onOpenProvider, onOpenCompany, diagnostics }: Pro
             {status ? <SourceStatus status={status} id={statusId} /> : <span class="toggle-row__helper" id={statusId}>{'\u00a0'}</span>}
           </span>
         </button>
-        {missing ? (
-          <button type="button" class="row-action" aria-label={`Allow access to ${title} in Safari`} onClick={() => allow(item.id as ProviderId)}>
-            Allow
-          </button>
-        ) : null}
-        <Switch
-          checked={on}
-          label={`${on ? 'Hide' : 'Show'} ${title}`}
-          describedBy={statusId}
-          disabled={!loaded}
-          onChange={(next) => toggleItem(item, next)}
-        />
+        {fix ? (
+          <RowFixButton fix={fix} name={title} onAllow={() => item.kind === 'pool' && allow(item.id)} />
+        ) : (
+          <Switch
+            checked={on}
+            label={`${on ? 'Hide' : 'Show'} ${title}`}
+            describedBy={statusId}
+            disabled={!loaded}
+            onChange={(next) => toggleItem(item, next)}
+          />
+        )}
         <span class="settings-row__trail" aria-hidden="true">
           <IconChevronRight />
         </span>

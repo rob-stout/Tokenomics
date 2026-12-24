@@ -1304,20 +1304,3 @@ a.row-action {
   outline-offset: 2px;
 }
 
-/* A company page's pool rows: no drag, no page; the switch only. */
-.pool-row {
-  border-bottom: 1px solid var(--border);
-}
-
-.pool-row:last-child {
-  border-bottom: none;
-}
-
-.pool-row__main {
-  border-bottom: none;
-  cursor: default;
-}
-
-.pool-row__main:hover {
-  background: none;
-}

@@ -432,11 +432,24 @@ function Options({ onStop }: { onStop: () => void }) {
   const detail = (() => {
     switch (route.kind) {
       case 'provider':
-        return <ProviderDetail id={route.id} diagnostics={diagnostics} onBack={back} />;
+        return (
+          <ProviderDetail
+            id={route.id}
+            diagnostics={diagnostics}
+            backLabel={route.from ? companyByKey(route.from)?.title : undefined}
+            onBack={back}
+          />
+        );
       case 'company': {
         const company = companyByKey(route.key);
         return company ? (
-          <CompanyDetail company={company} diagnostics={diagnostics} onBack={back} onOpenGrouping={() => open({ kind: 'home' })} />
+          <CompanyDetail
+            company={company}
+            diagnostics={diagnostics}
+            onBack={back}
+            onOpenGrouping={() => open({ kind: 'home' })}
+            onOpenPool={(id) => open({ kind: 'provider', id, from: company.key })}
+          />
         ) : null;
       }
       case 'textSize':

@@ -12,7 +12,8 @@ import { applyIncomingOrder } from '../provider-order';
 import { macRequirement } from '../requirements';
 import type { ProviderId } from '../types';
 import type { ProviderDiagnostics } from '../diagnostics-report';
-import { providerStatusLine } from './options-logic';
+import { providerStatusLine, type RowAccess } from './options-logic';
+import { siteFor } from '../popup/popup-logic';
 
 export type CompanyKey = 'openai' | 'google' | 'xai';
 
@@ -152,6 +153,25 @@ export function sourceOf(p: Pick<ProviderDiagnostics, 'readBy'>): Source {
 /** True when this pool needs the Mac app, which isn't connected, before it can be read. */
 export function needsMacApp(p: ProviderDiagnostics): boolean {
   return p.readBy === 'mac-app' && !p.hasReading && p.macAppConnected === false && macRequirement(p.id) !== null;
+}
+
+/**
+ * What a pool needs before it can be read, shown in place of its switch: a
+ * switch means "this works, choose whether to see it"; no switch means "this
+ * can't work yet, and here's the fix". Null once it can be read.
+ */
+export type RowFix = { kind: 'allow' } | { kind: 'link'; label: string; href: string };
+
+export function rowFix(p: ProviderDiagnostics, access: RowAccess): RowFix | null {
+  if (access === 'missing') return { kind: 'allow' };
+  const need = needsMacApp(p) ? macRequirement(p.id) : null;
+  const first = need?.links[0];
+  if (first) return { kind: 'link', label: first.label, href: first.href };
+  if (p.signedOut && !p.hasReading) {
+    const site = siteFor(p.id);
+    if (site) return { kind: 'link', label: 'Sign in', href: site.url };
+  }
+  return null;
 }
 
 function needsAttention(p: ProviderDiagnostics): boolean {

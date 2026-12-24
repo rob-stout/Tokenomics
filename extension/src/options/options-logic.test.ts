@@ -440,3 +440,12 @@ test('status: signed out after a past reading asks them to sign in again', () =>
     'Last read 2 days ago · Not signed in: open claude.ai and sign in',
   );
 });
+
+test('routes: a pool opened from its company page goes back there', () => {
+  const route = { kind: 'provider', id: 'chatgpt', from: 'openai' } as const;
+  assert.equal(hashForRoute(route), '#company/openai/chatgpt');
+  assert.deepEqual(routeFromHash('#company/openai/chatgpt'), route);
+  assert.deepEqual(parentRoute(route), { kind: 'company', key: 'openai' });
+  assert.deepEqual(routeFromHash('#company/openai/nope'), { kind: 'company', key: 'openai' });
+  assert.deepEqual(routeFromHash('#company/nope/chatgpt'), { kind: 'connections' });
+});

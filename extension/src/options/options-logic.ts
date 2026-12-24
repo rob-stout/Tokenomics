@@ -245,7 +245,8 @@ export function rowStatusLine(p: ProviderDiagnostics, access: RowAccess): string
 export type SettingsRoute =
   | { kind: 'home' }
   | { kind: 'connections' }
-  | { kind: 'provider'; id: ProviderId }
+  /** `from`: opened from that company's page, so Back returns there. */
+  | { kind: 'provider'; id: ProviderId; from?: CompanyKey }
   | { kind: 'company'; key: CompanyKey }
   | { kind: 'textSize' }
   | { kind: 'about' }
@@ -257,6 +258,7 @@ export function parentRoute(route: SettingsRoute): SettingsRoute | null {
     case 'home':
       return null;
     case 'provider':
+      return route.from ? { kind: 'company', key: route.from } : { kind: 'connections' };
     case 'company':
       return { kind: 'connections' };
     default:
@@ -289,7 +291,7 @@ export function hashForRoute(route: SettingsRoute): string {
     case 'connections':
       return '#connections';
     case 'provider':
-      return `#provider/${route.id}`;
+      return route.from ? `#company/${route.from}/${route.id}` : `#provider/${route.id}`;
     case 'company':
       return `#company/${route.key}`;
     case 'textSize':
@@ -312,6 +314,12 @@ export function routeFromHash(hash: string): SettingsRoute {
     const id = provider[1];
     if (!isProviderId(id)) return { kind: 'home' };
     return hasProviderPage(id) ? { kind: 'provider', id } : { kind: 'connections' };
+  }
+  const pool = /^company\/([^/]+)\/(.+)$/.exec(value);
+  if (pool) {
+    const [, key, id] = pool;
+    if (!isCompanyKey(key)) return { kind: 'connections' };
+    return isProviderId(id) && hasProviderPage(id) ? { kind: 'provider', id, from: key } : { kind: 'company', key };
   }
   const company = /^company\/(.+)$/.exec(value);
   if (company) return isCompanyKey(company[1]) ? { kind: 'company', key: company[1] } : { kind: 'connections' };
