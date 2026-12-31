@@ -1,0 +1,19 @@
+# Secret scanning for commits (see .githooks/pre-commit). Uses gitleaks' built-in
+# rules; the allowlists below are only values known to be safe.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Fake keys and tokens used in tests"
+regexes = [
+  '''sk_live_123456''',
+  '''sk_test_FAKE''',
+  '''eyJhbGciOiJSUzI1NiJ9\.eyJzdWIiOiJ1c2VyXzEifQ\.c2lnbmF0dXJl''',
+]
+
+[[allowlists]]
+description = "Public by design: Sparkle's update-signing public key and the extension's public key"
+condition = "AND"
+regexTarget = "line"
+paths = ['''^project\.yml$''', '''^extension/src/manifest\.json$''']
+regexes = ['''SUPublicEDKey:''', '''^\s*"key":''']
