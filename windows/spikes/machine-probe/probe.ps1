@@ -71,6 +71,7 @@ if ($Mode -eq 'desktop') {
 } else {
   $layout = "$PSScriptRoot\out\layout"; New-Item -ItemType Directory -Force $layout | Out-Null
   Copy-Item "$PSScriptRoot\out\App" "$layout\App" -Recurse; Copy-Item "$PSScriptRoot\out\Bridge" "$layout\Bridge" -Recurse; Copy-Item "$PSScriptRoot\out\Widget" "$layout\Widget" -Recurse
+  Copy-Item "$layout\Widget\Microsoft.Windows.Widgets.winmd" $layout # Windows looks for it in the package root
   (Get-Content "$PSScriptRoot\package\AppxManifest.xml" -Raw).Replace('@ARCH@', $Arch) | Set-Content "$layout\AppxManifest.xml"
   Add-Type -AssemblyName System.Drawing
   $logo = [System.Drawing.Bitmap]::new(150,150); $logo.Save("$layout\logo.png"); $logo.Dispose()
