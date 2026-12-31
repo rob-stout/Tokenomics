@@ -1,0 +1,40 @@
+using Xunit;
+
+namespace Tokenomics.Core.Tests;
+
+public class RingIconTests
+{
+    static byte At(byte[] icon, int size, double turn, double radius)
+    {
+        var (x, y) = (size / 2.0 + radius * Math.Sin(turn * Math.Tau), size / 2.0 - radius * Math.Cos(turn * Math.Tau));
+        return icon[(int)y * size + (int)x];
+    }
+
+    [Theory]
+    [InlineData(16)]
+    [InlineData(20)]
+    [InlineData(24)]
+    [InlineData(32)]
+    public void ShortWindowIsTheInnerRingAndFillsClockwise(int size)
+    {
+        var icon = RingIcon.Render(size, new(0.5), new(0));
+        var (inner, outer) = (3.75 * size / 16, 6.75 * size / 16);
+        Assert.True(At(icon, size, 0.25, inner) > At(icon, size, 0.75, inner) + 60); // right half filled
+        Assert.InRange(Math.Abs(At(icon, size, 0.25, outer) - At(icon, size, 0.75, outer)), 0, 1); // long window empty
+    }
+
+    [Fact]
+    public void FillStopsAtFullAndSurvivesOddNumbers()
+    {
+        Assert.Equal(RingIcon.Render(16, new(1), new(1)), RingIcon.Render(16, new(4.2), new(1)));
+        Assert.Equal(RingIcon.Render(16, new(0), new(0)), RingIcon.Render(16, new(double.NaN), new(-1)));
+    }
+
+    [Fact]
+    public void PaceDotOnlyWhereItCanBeSeen()
+    {
+        Assert.Equal(RingIcon.Render(20, new(0.2), new(0.2)), RingIcon.Render(20, new(0.2, 0.6), new(0.2, 0.6)));
+        Assert.NotEqual(RingIcon.Render(24, new(0.2), new(0.2)), RingIcon.Render(24, new(0.2, 0.6), new(0.2, 0.6)));
+        Assert.Equal(RingIcon.Render(24, new(0.2), null), RingIcon.Render(24, new(0.2, 1), null));
+    }
+}

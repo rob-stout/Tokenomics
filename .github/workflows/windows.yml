@@ -30,6 +30,37 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet test windows/tests/Core.Tests
 
+  screens:
+    name: Screens ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, os: windows-2025 }
+          - { arch: arm64, os: windows-11-arm } # real Windows 11, so the real font
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: windows/ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run screens
+      - name: Generated colours match design-tokens/tokens.json
+        run: |
+          node ../../scripts/build-tokens.mjs
+          git diff --exit-code -- src/tokens.css
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens-${{ matrix.arch }}
+          path: windows/ui/shots
+
   machine-probe:
     name: Probe ${{ matrix.mode }} ${{ matrix.arch }}
     strategy:
