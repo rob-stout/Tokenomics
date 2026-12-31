@@ -64,6 +64,7 @@ final class UsageViewModel {
     var showHowItWorks = false
     var showNotifications = false
     var showTextSize = false
+    var showColor = false
 
     // MARK: - Demo Mode
 
@@ -1026,6 +1027,7 @@ final class UsageViewModel {
         showHowItWorks = false
         showNotifications = false
         showTextSize = false
+        showColor = false
     }
 
     // MARK: - Private

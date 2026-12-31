@@ -83,7 +83,7 @@ struct UsageBarView: View {
                 ZStack(alignment: .leading) {
                     // Track
                     Capsule()
-                        .fill(.quaternary)
+                        .fill(Tokens.Popover.barTrack)
                         .frame(height: Self.barHeight)
 
                     // Fill

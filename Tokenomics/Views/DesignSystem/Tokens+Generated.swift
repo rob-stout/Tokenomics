@@ -135,16 +135,59 @@ extension Tokens {
     // The menu-bar popover sits on macOS's translucent material, so its text uses the system's own label colors (they adapt to the material's vibrancy). The light/dark values here are approximations for the web guide and Figma; in Swift the ones marked `system` resolve to the real system styles.
 
     enum Popover {
-        static let text = HierarchicalShapeStyle.primary
-        static let textMuted = HierarchicalShapeStyle.secondary
-        static let textSubtle = HierarchicalShapeStyle.tertiary
+        static let text = ColorModeTextStyle(transparent: .primary, fullColor: FullColor.text)
+        static let textMuted = ColorModeTextStyle(transparent: .secondary, fullColor: FullColor.textMuted)
+        static let textSubtle = ColorModeTextStyle(transparent: .tertiary, fullColor: FullColor.textSubtle)
         /// Neutral pill buttons on the material.
         static let controlFill = SwiftUI.Color.primary.opacity(0.12)
         static let controlFillPressed = SwiftUI.Color.primary.opacity(0.18)
+        static let barTrack = ColorModeStyle(transparent: DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.12), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.12)), fullColor: FullColor.barTrack)
         /// Usage bars. Dark on light: white disappears against the light material.
-        static let barFill = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.45), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.5))
-        static let paceDot = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 1), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 1))
-        static let tabSelected = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 1), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.1))
+        static let barFill = ColorModeStyle(transparent: DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.25), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.4)), fullColor: FullColor.barFill)
+        static let paceDot = ColorModeStyle(transparent: DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 1), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 1)), fullColor: FullColor.paceDot)
+        static let tabSelected = ColorModeStyle(transparent: DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 1), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.1)), fullColor: FullColor.tabSelected)
+    }
+
+    // MARK: - Full Color
+    //
+    // Settings > Color > Full Color: the Tokenomics palette on solid backgrounds, for the Mac popover and the Windows panel.
+
+    enum FullColor {
+        static let surface = DynamicColor.dynamic(light: Color.cream50, dark: Color.ink850)
+        static let surfaceBorder = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 14/255, green: 51/255, blue: 77/255, opacity: 0.14), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.14))
+        static let text = DynamicColor.dynamic(light: Color.ink800, dark: Color.brand50)
+        static let textMuted = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 14/255, green: 51/255, blue: 77/255, opacity: 0.8), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.78))
+        static let textSubtle = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 14/255, green: 51/255, blue: 77/255, opacity: 0.72), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.62))
+        static let separator = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 14/255, green: 51/255, blue: 77/255, opacity: 0.12), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.12))
+        static let card = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 14/255, green: 51/255, blue: 77/255, opacity: 0.05), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.06))
+        static let controlFill = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 14/255, green: 51/255, blue: 77/255, opacity: 0.08), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.1))
+        static let controlFillPressed = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 14/255, green: 51/255, blue: 77/255, opacity: 0.13), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.16))
+        static let tabSelected = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 1), dark: SwiftUI.Color(.sRGB, red: 230/255, green: 238/255, blue: 246/255, opacity: 0.12))
+        static let barTrack = DynamicColor.dynamic(light: Color.ink700A12, dark: Color.brand300A25)
+        static let barFill = DynamicColor.dynamic(light: Color.brand600, dark: Color.brand200)
+        static let paceDot = DynamicColor.dynamic(light: Color.ink800, dark: Color.white)
+        static let accent = DynamicColor.dynamic(light: Color.ink800, dark: Color.brand200)
+        static let link = DynamicColor.dynamic(light: Color.ink800, dark: Color.brand200)
+        static let onAccent = DynamicColor.dynamic(light: Color.white, dark: Color.ink800)
+    }
+
+    // MARK: - Ring
+    //
+    // The menu bar and taskbar rings with Color set to Transparent. Short window inside, long window outside; “single” is the thicker ring of a service with one window.
+
+    struct RingPalette: Sendable {
+        let outer: SwiftUI.Color
+        let inner: SwiftUI.Color
+        let single: SwiftUI.Color
+        let track: SwiftUI.Color
+        let dot: SwiftUI.Color
+    }
+
+    enum Ring {
+        static let light = RingPalette(outer: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.3), inner: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.5), single: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.4), track: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.15), dot: Color.black)
+        static let dark = RingPalette(outer: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.4), inner: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.6), single: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.5), track: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.15), dot: Color.white)
+        static let fullColorLight = RingPalette(outer: Color.brand400, inner: Color.brand600, single: Color.brand600, track: Color.ink700A12, dot: Color.ink800)
+        static let fullColorDark = RingPalette(outer: Color.brand500, inner: Color.brand200, single: Color.brand200, track: Color.brand300A25, dot: Color.white)
     }
 
     // MARK: - Widget

@@ -24,11 +24,12 @@ final class DocSnapshotTests: XCTestCase {
                           "Set TEST_RUNNER_RENDER_DOCS=1 to render design-guide images")
         preserved = PreservedDefaults(keys: [
             "hasCompletedOnboarding", "pinnedProviders", "providerOrder", "hiddenProviders",
-            "selectedTab", "providerVisibility", "textSize", DemoModeService.userDefaultsKey,
+            "selectedTab", "providerVisibility", "textSize", SettingsService.colorModeKey, DemoModeService.userDefaultsKey,
             FeatureFlags.brandAggregationKey,
         ] + PreservedDefaults.notificationKeys)
         SettingsService.hasCompletedOnboarding = true
         SettingsService.selectedTab = .claude
+        AppDefaults.store.removeObject(forKey: SettingsService.colorModeKey)
     }
 
     override func tearDown() async throws {
@@ -97,6 +98,15 @@ final class DocSnapshotTests: XCTestCase {
         let textSize = demoViewModel()
         textSize.showTextSize = true
         try render("text-size") { PopoverView(viewModel: textSize, updaterService: updater) }
+
+        let color = demoViewModel()
+        color.showColor = true
+        try render("color") { PopoverView(viewModel: color, updaterService: updater) }
+
+        AppDefaults.store.set(ColorMode.full.rawValue, forKey: SettingsService.colorModeKey)
+        try render("home-full-color") { PopoverView(viewModel: home, updaterService: updater) }
+        try render("settings-full-color") { PopoverView(viewModel: settings, updaterService: updater) }
+        try render("ai-connections-full-color", height: 520) { PopoverView(viewModel: connections, updaterService: updater) }
     }
 
     func testRenderCelebration() throws {

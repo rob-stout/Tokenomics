@@ -177,7 +177,7 @@ struct BrandTabView: View {
             }
         }
         .contentShape(Rectangle())
-        .background(isSelected ? Tokens.Popover.tabSelected : .clear)
+        .background(isSelected ? AnyShapeStyle(Tokens.Popover.tabSelected) : AnyShapeStyle(.clear))
         .clipShape(RoundedRectangle(cornerRadius: 6))
         .foregroundStyle(isSelected ? .primary : .secondary)
         .scaleEffect(isDragging ? 1.08 : 1.0, anchor: .center)

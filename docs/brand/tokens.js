@@ -590,15 +590,29 @@ window.TOKENS = {
           "system": "primary"
         },
         {
+          "name": "bar-track",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.12)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.12)"
+          },
+          "swift": "Tokens.Popover.barTrack",
+          "system": null
+        },
+        {
           "name": "bar-fill",
           "description": "Usage bars. Dark on light: white disappears against the light material.",
           "light": {
             "ref": null,
-            "css": "rgba(0,0,0,0.45)"
+            "css": "rgba(0,0,0,0.25)"
           },
           "dark": {
             "ref": null,
-            "css": "rgba(255,255,255,0.5)"
+            "css": "rgba(255,255,255,0.4)"
           },
           "swift": "Tokens.Popover.barFill",
           "system": null
@@ -629,6 +643,642 @@ window.TOKENS = {
             "css": "rgba(255,255,255,0.1)"
           },
           "swift": "Tokens.Popover.tabSelected",
+          "system": null
+        }
+      ]
+    },
+    "full-color": {
+      "description": "Settings > Color > Full Color: the Tokenomics palette on solid backgrounds, for the Mac popover and the Windows panel.",
+      "tokens": [
+        {
+          "name": "surface",
+          "description": "",
+          "light": {
+            "ref": "cream-50",
+            "css": "#F3EFE5"
+          },
+          "dark": {
+            "ref": "ink-850",
+            "css": "#0A2439"
+          },
+          "swift": "Tokens.FullColor.surface",
+          "system": null
+        },
+        {
+          "name": "surface-acrylic",
+          "description": "",
+          "light": {
+            "ref": "cream-50",
+            "css": "#F3EFE5"
+          },
+          "dark": {
+            "ref": "ink-850",
+            "css": "#0A2439"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "surface-border",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(14,51,77,0.14)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.14)"
+          },
+          "swift": "Tokens.FullColor.surfaceBorder",
+          "system": null
+        },
+        {
+          "name": "text",
+          "description": "",
+          "light": {
+            "ref": "ink-800",
+            "css": "#0E334D"
+          },
+          "dark": {
+            "ref": "brand-50",
+            "css": "#E6EEF6"
+          },
+          "swift": "Tokens.FullColor.text",
+          "system": null
+        },
+        {
+          "name": "text-muted",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(14,51,77,0.8)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.78)"
+          },
+          "swift": "Tokens.FullColor.textMuted",
+          "system": null
+        },
+        {
+          "name": "text-subtle",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(14,51,77,0.72)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.62)"
+          },
+          "swift": "Tokens.FullColor.textSubtle",
+          "system": null
+        },
+        {
+          "name": "separator",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(14,51,77,0.12)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.12)"
+          },
+          "swift": "Tokens.FullColor.separator",
+          "system": null
+        },
+        {
+          "name": "card",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(14,51,77,0.05)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.06)"
+          },
+          "swift": "Tokens.FullColor.card",
+          "system": null
+        },
+        {
+          "name": "control-fill",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(14,51,77,0.08)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.1)"
+          },
+          "swift": "Tokens.FullColor.controlFill",
+          "system": null
+        },
+        {
+          "name": "control-fill-pressed",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(14,51,77,0.13)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.16)"
+          },
+          "swift": "Tokens.FullColor.controlFillPressed",
+          "system": null
+        },
+        {
+          "name": "tab-selected",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "#FFFFFF"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(230,238,246,0.12)"
+          },
+          "swift": "Tokens.FullColor.tabSelected",
+          "system": null
+        },
+        {
+          "name": "bar-track",
+          "description": "",
+          "light": {
+            "ref": "ink-700-a12",
+            "css": "rgba(40,97,149,0.12)"
+          },
+          "dark": {
+            "ref": "brand-300-a25",
+            "css": "rgba(75,166,210,0.25)"
+          },
+          "swift": "Tokens.FullColor.barTrack",
+          "system": null
+        },
+        {
+          "name": "bar-fill",
+          "description": "",
+          "light": {
+            "ref": "brand-600",
+            "css": "#2F84BF"
+          },
+          "dark": {
+            "ref": "brand-200",
+            "css": "#75CBF5"
+          },
+          "swift": "Tokens.FullColor.barFill",
+          "system": null
+        },
+        {
+          "name": "pace-dot",
+          "description": "",
+          "light": {
+            "ref": "ink-800",
+            "css": "#0E334D"
+          },
+          "dark": {
+            "ref": "white",
+            "css": "#FFFFFF"
+          },
+          "swift": "Tokens.FullColor.paceDot",
+          "system": null
+        },
+        {
+          "name": "accent",
+          "description": "",
+          "light": {
+            "ref": "ink-800",
+            "css": "#0E334D"
+          },
+          "dark": {
+            "ref": "brand-200",
+            "css": "#75CBF5"
+          },
+          "swift": "Tokens.FullColor.accent",
+          "system": null
+        },
+        {
+          "name": "link",
+          "description": "",
+          "light": {
+            "ref": "ink-800",
+            "css": "#0E334D"
+          },
+          "dark": {
+            "ref": "brand-200",
+            "css": "#75CBF5"
+          },
+          "swift": "Tokens.FullColor.link",
+          "system": null
+        },
+        {
+          "name": "on-accent",
+          "description": "",
+          "light": {
+            "ref": "white",
+            "css": "#FFFFFF"
+          },
+          "dark": {
+            "ref": "ink-800",
+            "css": "#0E334D"
+          },
+          "swift": "Tokens.FullColor.onAccent",
+          "system": null
+        }
+      ]
+    },
+    "ring": {
+      "description": "The menu bar and taskbar rings with Color set to Transparent. Short window inside, long window outside; “single” is the thicker ring of a service with one window.",
+      "tokens": [
+        {
+          "name": "outer",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.3)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.4)"
+          },
+          "swift": "Tokens.Ring.light/dark.outer",
+          "system": null
+        },
+        {
+          "name": "inner",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.5)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.6)"
+          },
+          "swift": "Tokens.Ring.light/dark.inner",
+          "system": null
+        },
+        {
+          "name": "single",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.4)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.5)"
+          },
+          "swift": "Tokens.Ring.light/dark.single",
+          "system": null
+        },
+        {
+          "name": "track",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.15)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.15)"
+          },
+          "swift": "Tokens.Ring.light/dark.track",
+          "system": null
+        },
+        {
+          "name": "dot",
+          "description": "",
+          "light": {
+            "ref": "black",
+            "css": "#000000"
+          },
+          "dark": {
+            "ref": "white",
+            "css": "#FFFFFF"
+          },
+          "swift": "Tokens.Ring.light/dark.dot",
+          "system": null
+        }
+      ]
+    },
+    "ring-full-color": {
+      "description": "The same rings in Full Color, matching the widgets.",
+      "tokens": [
+        {
+          "name": "outer",
+          "description": "",
+          "light": {
+            "ref": "brand-400",
+            "css": "#56A2D6"
+          },
+          "dark": {
+            "ref": "brand-500",
+            "css": "#3389C7"
+          },
+          "swift": "Tokens.Ring.fullColorLight/Dark.outer",
+          "system": null
+        },
+        {
+          "name": "inner",
+          "description": "",
+          "light": {
+            "ref": "brand-600",
+            "css": "#2F84BF"
+          },
+          "dark": {
+            "ref": "brand-200",
+            "css": "#75CBF5"
+          },
+          "swift": "Tokens.Ring.fullColorLight/Dark.inner",
+          "system": null
+        },
+        {
+          "name": "single",
+          "description": "",
+          "light": {
+            "ref": "brand-600",
+            "css": "#2F84BF"
+          },
+          "dark": {
+            "ref": "brand-200",
+            "css": "#75CBF5"
+          },
+          "swift": "Tokens.Ring.fullColorLight/Dark.single",
+          "system": null
+        },
+        {
+          "name": "track",
+          "description": "",
+          "light": {
+            "ref": "ink-700-a12",
+            "css": "rgba(40,97,149,0.12)"
+          },
+          "dark": {
+            "ref": "brand-300-a25",
+            "css": "rgba(75,166,210,0.25)"
+          },
+          "swift": "Tokens.Ring.fullColorLight/Dark.track",
+          "system": null
+        },
+        {
+          "name": "dot",
+          "description": "",
+          "light": {
+            "ref": "ink-800",
+            "css": "#0E334D"
+          },
+          "dark": {
+            "ref": "white",
+            "css": "#FFFFFF"
+          },
+          "swift": "Tokens.Ring.fullColorLight/Dark.dot",
+          "system": null
+        }
+      ]
+    },
+    "windows": {
+      "description": "The Windows taskbar panel with Color set to Transparent. Text is darker than the Mac's so it reads at 4.5:1 without vibrancy, and light mode uses dark bars, since the Mac's white fill would vanish.",
+      "tokens": [
+        {
+          "name": "surface",
+          "description": "Also what shows when transparency effects are off in Windows.",
+          "light": {
+            "ref": null,
+            "css": "#F9F9F9"
+          },
+          "dark": {
+            "ref": null,
+            "css": "#2C2C2C"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "surface-acrylic",
+          "description": "The tint over the blurred desktop.",
+          "light": {
+            "ref": null,
+            "css": "rgba(249,249,249,0.8)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "#2C2C2C"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "surface-border",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.1)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.1)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "text",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.89)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.95)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "text-muted",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.62)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.77)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "text-subtle",
+          "description": "Captions; the quietest text allowed.",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.6)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.58)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "separator",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.08)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.08)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "card",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.04)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.05)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "control-fill",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.08)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.1)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "control-fill-pressed",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.13)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.16)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "tab-selected",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "#FFFFFF"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.11)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "bar-track",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.12)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.12)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "bar-fill",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.25)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.4)"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "pace-dot",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "#000000"
+          },
+          "dark": {
+            "ref": null,
+            "css": "#FFFFFF"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "accent",
+          "description": "Windows' own accent blues.",
+          "light": {
+            "ref": null,
+            "css": "#005FB8"
+          },
+          "dark": {
+            "ref": null,
+            "css": "#60CDFF"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "link",
+          "description": "Accent-colored text; darker so it reads when a dark window shows through.",
+          "light": {
+            "ref": null,
+            "css": "#003E92"
+          },
+          "dark": {
+            "ref": null,
+            "css": "#60CDFF"
+          },
+          "swift": "Windows only",
+          "system": null
+        },
+        {
+          "name": "on-accent",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "#FFFFFF"
+          },
+          "dark": {
+            "ref": null,
+            "css": "#000000"
+          },
+          "swift": "Windows only",
           "system": null
         }
       ]

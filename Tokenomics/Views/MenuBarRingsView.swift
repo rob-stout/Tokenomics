@@ -7,6 +7,19 @@ import AppKit
 /// All drawing uses pt coordinates — CoreGraphics scales to @2x pixels automatically.
 enum MenuBarRingsRenderer {
 
+    /// Transparent: a template image, so macOS tints it like the icons beside it and only the
+    /// opacities count. Full Color: painted as is.
+    struct RingColors {
+        let isDark: Bool
+        let isFullColor: Bool
+
+        var palette: Tokens.RingPalette {
+            isFullColor
+                ? (isDark ? Tokens.Ring.fullColorDark : Tokens.Ring.fullColorLight)
+                : (isDark ? Tokens.Ring.dark : Tokens.Ring.light)
+        }
+    }
+
     // Extra transparent space on the right so the gap between
     // rings and percentage text survives MenuBarExtra layout compression.
     private static let trailingPadding: CGFloat = 6
@@ -16,7 +29,8 @@ enum MenuBarRingsRenderer {
         fiveHourFraction: Double,
         sevenDayFraction: Double,
         fiveHourPace: Double,
-        sevenDayPace: Double
+        sevenDayPace: Double,
+        colors: RingColors
     ) -> NSImage {
         let ptSize: CGFloat = 22
         let pxSize: CGFloat = 44
@@ -29,14 +43,15 @@ enum MenuBarRingsRenderer {
             fiveHourFraction: fiveHourFraction,
             sevenDayFraction: sevenDayFraction,
             fiveHourPace: fiveHourPace,
-            sevenDayPace: sevenDayPace
+            sevenDayPace: sevenDayPace,
+            palette: colors.palette
         ))
-        image.isTemplate = true
+        image.isTemplate = !colors.isFullColor
         return image
     }
 
     /// Renders a single, slightly thicker ring for providers with only one usage metric.
-    static func singleRingImage(fraction: Double, pace: Double) -> NSImage {
+    static func singleRingImage(fraction: Double, pace: Double, colors: RingColors) -> NSImage {
         let ptSize: CGFloat = 22
         let pxSize: CGFloat = 44
         let totalPtWidth = ptSize + trailingPadding
@@ -46,9 +61,10 @@ enum MenuBarRingsRenderer {
         image.addRepresentation(renderSingleRing(
             pxWidth: totalPxWidth, pxHeight: pxSize, ptWidth: totalPtWidth, ptHeight: ptSize,
             fraction: fraction,
-            pace: pace
+            pace: pace,
+            palette: colors.palette
         ))
-        image.isTemplate = true
+        image.isTemplate = !colors.isFullColor
         return image
     }
 
@@ -59,7 +75,8 @@ enum MenuBarRingsRenderer {
         fiveHourFraction: Double,
         sevenDayFraction: Double,
         fiveHourPace: Double,
-        sevenDayPace: Double
+        sevenDayPace: Double,
+        palette: Tokens.RingPalette
     ) -> NSBitmapImageRep {
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
@@ -94,31 +111,27 @@ enum MenuBarRingsRenderer {
         let strokeWidth: CGFloat = 3       // Figma: 6px
         let paceDotRadius: CGFloat = 1.375 // Figma: 2.75px
 
-        let trackAlpha: CGFloat = 0.15
-        let outerFillAlpha: CGFloat = 0.40
-        let innerFillAlpha: CGFloat = 0.50
-
         // --- Tracks (full circles) ---
         drawArc(in: ctx, center: center, radius: outerRadius,
                 fraction: 1.0, strokeWidth: strokeWidth,
-                color: CGColor(gray: 1, alpha: trackAlpha), roundCap: false)
+                color: cgColor(palette.track), roundCap: false)
         drawArc(in: ctx, center: center, radius: innerRadius,
                 fraction: 1.0, strokeWidth: strokeWidth,
-                color: CGColor(gray: 1, alpha: trackAlpha), roundCap: false)
+                color: cgColor(palette.track), roundCap: false)
 
         // --- Fill arcs ---
         drawArc(in: ctx, center: center, radius: outerRadius,
                 fraction: clamp(sevenDayFraction), strokeWidth: strokeWidth,
-                color: CGColor(gray: 1, alpha: outerFillAlpha), roundCap: true)
+                color: cgColor(palette.outer), roundCap: true)
         drawArc(in: ctx, center: center, radius: innerRadius,
                 fraction: clamp(fiveHourFraction), strokeWidth: strokeWidth,
-                color: CGColor(gray: 1, alpha: innerFillAlpha), roundCap: true)
+                color: cgColor(palette.inner), roundCap: true)
 
         // --- Pace dots ---
         drawPaceDot(in: ctx, center: center, ringRadius: outerRadius,
-                    pace: clamp(sevenDayPace), dotRadius: paceDotRadius)
+                    pace: clamp(sevenDayPace), dotRadius: paceDotRadius, color: cgColor(palette.dot))
         drawPaceDot(in: ctx, center: center, ringRadius: innerRadius,
-                    pace: clamp(fiveHourPace), dotRadius: paceDotRadius)
+                    pace: clamp(fiveHourPace), dotRadius: paceDotRadius, color: cgColor(palette.dot))
 
         NSGraphicsContext.restoreGraphicsState()
         return rep
@@ -148,7 +161,7 @@ enum MenuBarRingsRenderer {
     /// Skips drawing when pace is near zero or one (no meaningful position).
     private static func drawPaceDot(
         in ctx: CGContext, center: CGPoint, ringRadius: CGFloat,
-        pace: Double, dotRadius: CGFloat
+        pace: Double, dotRadius: CGFloat, color: CGColor
     ) {
         guard pace > 0.01 && pace < 0.99 else { return }
         let angle = CGFloat.pi / 2 - CGFloat(pace) * 2 * .pi
@@ -157,11 +170,13 @@ enum MenuBarRingsRenderer {
             y: center.y + ringRadius * sin(angle)
         )
 
-        ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+        ctx.setFillColor(color)
         ctx.addArc(center: dotCenter, radius: dotRadius,
                    startAngle: 0, endAngle: 2 * .pi, clockwise: false)
         ctx.fillPath()
     }
+
+    private static func cgColor(_ color: Color) -> CGColor { NSColor(color).cgColor }
 
     private static func clamp(_ value: Double) -> Double {
         min(max(value, 0), 1)
@@ -172,7 +187,8 @@ enum MenuBarRingsRenderer {
     private static func renderSingleRing(
         pxWidth: CGFloat, pxHeight: CGFloat, ptWidth: CGFloat, ptHeight: CGFloat,
         fraction: Double,
-        pace: Double
+        pace: Double,
+        palette: Tokens.RingPalette
     ) -> NSBitmapImageRep {
         guard let rep = NSBitmapImageRep(
             bitmapDataPlanes: nil,
@@ -204,19 +220,16 @@ enum MenuBarRingsRenderer {
         let strokeWidth: CGFloat = 5   // Thicker than either individual ring to fill the gap
         let paceDotRadius: CGFloat = 1.375
 
-        let trackAlpha: CGFloat = 0.15
-        let fillAlpha: CGFloat = 0.45
-
         drawArc(in: ctx, center: center, radius: radius,
                 fraction: 1.0, strokeWidth: strokeWidth,
-                color: CGColor(gray: 1, alpha: trackAlpha), roundCap: false)
+                color: cgColor(palette.track), roundCap: false)
 
         drawArc(in: ctx, center: center, radius: radius,
                 fraction: clamp(fraction), strokeWidth: strokeWidth,
-                color: CGColor(gray: 1, alpha: fillAlpha), roundCap: true)
+                color: cgColor(palette.single), roundCap: true)
 
         drawPaceDot(in: ctx, center: center, ringRadius: radius,
-                    pace: clamp(pace), dotRadius: paceDotRadius)
+                    pace: clamp(pace), dotRadius: paceDotRadius, color: cgColor(palette.dot))
 
         NSGraphicsContext.restoreGraphicsState()
         return rep

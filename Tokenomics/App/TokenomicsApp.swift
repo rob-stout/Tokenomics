@@ -466,6 +466,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 struct MenuBarLabel: View {
     var viewModel: UsageViewModel
     @Environment(\.openWindow) private var openWindow
+    @AppStorage(SettingsService.colorModeKey, store: AppDefaults.store) private var colorMode: ColorMode = .transparent
+
+    private var ringColors: MenuBarRingsRenderer.RingColors {
+        .init(isDark: MenuBarAppearance.shared.isDark, isFullColor: colorMode == .full)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -480,7 +485,8 @@ struct MenuBarLabel: View {
                     fiveHourFraction: 0,
                     sevenDayFraction: 0,
                     fiveHourPace: 0,
-                    sevenDayPace: 0
+                    sevenDayPace: 0,
+                    colors: ringColors
                 ))
 
             default:
@@ -491,6 +497,7 @@ struct MenuBarLabel: View {
         .accessibilityLabel(viewModel.menuBarTooltip)
         .help(viewModel.menuBarTooltip)
         .onAppear {
+            MenuBarAppearance.shared.start()
             UninstallWindowOpener.openWindow = openWindow
             RefreshThrottle.isRefreshInProgress = { viewModel.isLoading } // app-lifetime view model
             // First-launch users go through the guided flow before polling so
@@ -514,12 +521,14 @@ struct MenuBarLabel: View {
                     fiveHourFraction: usage.shortWindow.utilization / 100,
                     sevenDayFraction: longWindow.utilization / 100,
                     fiveHourPace: usage.shortWindow.pace,
-                    sevenDayPace: longWindow.pace
+                    sevenDayPace: longWindow.pace,
+                    colors: ringColors
                 ))
             } else {
                 Image(nsImage: MenuBarRingsRenderer.singleRingImage(
                     fraction: usage.shortWindow.utilization / 100,
-                    pace: usage.shortWindow.pace
+                    pace: usage.shortWindow.pace,
+                    colors: ringColors
                 ))
             }
 
@@ -537,7 +546,8 @@ struct MenuBarLabel: View {
                 fiveHourFraction: 0,
                 sevenDayFraction: 0,
                 fiveHourPace: 0,
-                sevenDayPace: 0
+                sevenDayPace: 0,
+                colors: ringColors
             ))
 
             Text("0%")

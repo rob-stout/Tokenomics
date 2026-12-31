@@ -157,6 +157,7 @@ targets:
       - path: Tokenomics/Services/WidgetDataStore.swift
         type: file
       - path: Tokenomics/Views/DesignSystem/Tokens+Generated.swift
+      - path: Tokenomics/Views/DesignSystem/ColorMode.swift
         type: file
       - path: Tokenomics/Resources/Provider Icons/PNG/1x
         buildPhase: resources
@@ -263,6 +264,7 @@ targets:
       - path: Tokenomics/Views/DesignSystem/Tokens.swift
         type: file
       - path: Tokenomics/Views/DesignSystem/Tokens+Generated.swift
+      - path: Tokenomics/Views/DesignSystem/ColorMode.swift
         type: file
       - path: Tokenomics/Views/DesignSystem/TokenButtonStyle.swift
         type: file

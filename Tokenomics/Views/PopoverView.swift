@@ -43,6 +43,8 @@ struct PopoverView: View {
     @AppStorage("textSize", store: AppDefaults.store) private var textSizeRaw: String = TextSize.compact.rawValue
     private var textSize: TextSize { TextSize(rawValue: textSizeRaw) ?? .compact }
 
+    @AppStorage(SettingsService.colorModeKey, store: AppDefaults.store) private var colorMode: ColorMode = .transparent
+
     @Environment(\.openWindow) private var openWindow
 
     private var appVersion: String {
@@ -61,6 +63,8 @@ struct PopoverView: View {
                 NotificationsView(viewModel: viewModel)
             } else if viewModel.showTextSize {
                 TextSizeView(onDismiss: { viewModel.showTextSize = false })
+            } else if viewModel.showColor {
+                ColorModeView(onDismiss: { viewModel.showColor = false })
             } else if showDebugMenu && BuildInfo.showsDebugTools {
                 DebugMenuView(
                     viewModel: viewModel,
@@ -135,6 +139,7 @@ struct PopoverView: View {
                 .transition(.opacity)
             }
         }
+        .popoverColors(colorMode)
         // Each popover open re-runs onAppear (the bars replay from it too).
         .onAppear {
             guard let celebration = viewModel.notificationService.consumePendingCelebration() else { return }
@@ -643,7 +648,7 @@ struct PopoverView: View {
             GeometryReader { geometry in
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(.quaternary)
+                        .fill(Tokens.Popover.barTrack)
                         .frame(height: 6)
 
                     Capsule()
@@ -1008,6 +1013,16 @@ struct PopoverView: View {
                     detail: textSize.displayName
                 ) {
                     viewModel.showTextSize = true
+                }
+
+                Divider().padding(.horizontal, 16)
+
+                settingsNavRow(
+                    icon: "paintpalette",
+                    label: "Color",
+                    detail: colorMode.displayName
+                ) {
+                    viewModel.showColor = true
                 }
 
                 Divider().padding(.horizontal, 16)

@@ -140,6 +140,11 @@ enum SettingsService {
         }
     }
 
+    // MARK: - Color
+
+    /// Read by the popover and the menu bar rings through @AppStorage.
+    static let colorModeKey = "colorMode"
+
     // MARK: - Pinned Providers (Menu Bar Display)
 
     /// Providers pinned to show individual rings in the menu bar.

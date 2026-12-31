@@ -5,13 +5,17 @@ import SwiftUI
 struct LoginView: View {
     var viewModel: UsageViewModel
 
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.tokenomicsColorMode) private var colorMode
+
     var body: some View {
         VStack(spacing: 12) {
             Image(nsImage: MenuBarRingsRenderer.image(
                 fiveHourFraction: 0,
                 sevenDayFraction: 0,
                 fiveHourPace: 0,
-                sevenDayPace: 0
+                sevenDayPace: 0,
+                colors: .init(isDark: scheme == .dark, isFullColor: colorMode == .full)
             ))
             .scaleEffect(2.0)
             .frame(width: 44, height: 44)

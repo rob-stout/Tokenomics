@@ -1695,6 +1695,22 @@
       <p class="tk-note" id="tk-pop-note"></p>
       <div id="tk-sem-popover"></div>
 
+      <h3 style="margin-top: var(--s-7);">Full Color tokens</h3>
+      <p class="tk-note" id="tk-note-full-color"></p>
+      <div id="tk-sem-full-color"></div>
+
+      <h3 style="margin-top: var(--s-7);">Ring tokens, Transparent</h3>
+      <p class="tk-note" id="tk-note-ring"></p>
+      <div id="tk-sem-ring"></div>
+
+      <h3 style="margin-top: var(--s-7);">Ring tokens, Full Color</h3>
+      <p class="tk-note" id="tk-note-ring-full-color"></p>
+      <div id="tk-sem-ring-full-color"></div>
+
+      <h3 style="margin-top: var(--s-7);">Windows panel tokens, Transparent</h3>
+      <p class="tk-note" id="tk-note-windows"></p>
+      <div id="tk-sem-windows"></div>
+
       <h3 style="margin-top: var(--s-7);">Widget tokens</h3>
       <p class="tk-note" id="tk-wid-note"></p>
       <div id="tk-sem-widget"></div>
@@ -3446,6 +3462,33 @@
         <div>
           <div class="menubar-scene" style="padding-top:20px;">
             <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/color-light.png" alt="">
+              <img class="dark" src="assets/popover/color-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Color: Transparent (the default) or Full Color</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/home-full-color-light.png" alt="">
+              <img class="dark" src="assets/popover/home-full-color-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Home in Full Color: the Tokenomics palette on a solid background</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
+              <img class="light" src="assets/popover/settings-full-color-light.png" alt="">
+              <img class="dark" src="assets/popover/settings-full-color-dark.png" alt="">
+            </div>
+          </div>
+          <p class="ps-cap">Settings in Full Color</p>
+        </div>
+        <div>
+          <div class="menubar-scene" style="padding-top:20px;">
+            <div class="menubar-popover ps-pop">
               <img class="light" src="assets/popover/notifications-light.png" alt="">
               <img class="dark" src="assets/popover/notifications-dark.png" alt="">
             </div>
@@ -3658,6 +3701,10 @@
       }).join('') + '</tbody></table>';
   }
   table('color', 'tk-sem-color'); table('popover', 'tk-sem-popover'); table('widget', 'tk-sem-widget');
+  ['full-color', 'ring', 'ring-full-color', 'windows'].forEach(function (group) {
+    table(group, 'tk-sem-' + group);
+    el('tk-note-' + group).textContent = T.semantic[group].description;
+  });
   el('tk-pop-note').textContent = T.semantic.popover.description;
   el('tk-wid-note').textContent = T.semantic.widget.description;
   el('tk-flags').innerHTML = T.contrastFlags.map(function (f) { return '<li>' + esc(f) + '</li>'; }).join('');
