@@ -95,7 +95,7 @@ actor ElevenLabsProvider: UsageProvider {
             guard let apiKey else { throw AppError.notAuthenticated }
             let sub = try await fetchSubscription(apiKey: apiKey)
             lastSource = .native
-            return mapToSnapshot(sub)
+            return Self.mapToSnapshot(sub)
         }
     }
 
@@ -150,7 +150,7 @@ actor ElevenLabsProvider: UsageProvider {
         WebCompanionProvider.map(snap, id: .elevenlabs, now: now)
     }
 
-    private func mapToSnapshot(_ sub: ElevenLabsSubscription) -> ProviderUsageSnapshot {
+    static func mapToSnapshot(_ sub: ElevenLabsSubscription) -> ProviderUsageSnapshot {
         let used = sub.characterCount
         let limit = sub.characterLimit
         let utilization = limit > 0 ? Double(used) / Double(limit) * 100 : 0

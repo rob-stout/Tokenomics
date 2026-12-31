@@ -70,9 +70,10 @@ actor GeminiProvider: UsageProvider {
     }
 
     func fetchUsage() async throws -> ProviderUsageSnapshot {
-        let plan = SettingsService.geminiPlan ?? .free
-        let now = Date()
+        fetchUsage(plan: SettingsService.geminiPlan ?? .free, now: Date())
+    }
 
+    func fetchUsage(plan: GeminiPlan, now: Date) -> ProviderUsageSnapshot {
         let midnightPT = Self.midnightPacific(for: now)
         let messages = collectGeminiMessages(modifiedSince: midnightPT)
 

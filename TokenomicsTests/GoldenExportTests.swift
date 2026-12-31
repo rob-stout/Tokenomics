@@ -181,6 +181,80 @@ final class GoldenExportTests: XCTestCase {
         ]) { CursorProvider.mapToSnapshot(try JSONDecoder().decode(CursorUsageSummary.self, from: Data($0.utf8))) }
     }
 
+    func testCursorUnified() throws {
+        let usage = "{\"billingCycleEnd\":\"1799020800000\",\"planUsage\":{\"totalPercentUsed\":%@}}"
+        let plan = "{\"isMerged\":true,\"planInfo\":{\"includedUsageResetsAt\":%@}}"
+        let inputs: [(name: String, type: String, usage: String, plan: String?)] = [
+            ("weekly reset as text", "unified_ultra", String(format: usage, "12.25"), String(format: plan, "\"1798934400123\"")),
+            ("weekly reset as number", "unified_pro", String(format: usage, "64.35"), String(format: plan, "1798934400000")),
+            ("no plan answer", "unified_team_x", String(format: usage, "1200"), nil),
+            ("no usage", "unified_free", "{}", "{}"),
+            ("below zero", "UNIFIED_pro", String(format: usage, "-3"), "{\"planInfo\":{}}"),
+        ]
+        try write("cursor-unified", inputs.map { c in
+            let summary = "{\"membershipType\":\"\(c.type)\"}"
+            let decoder = JSONDecoder()
+            let snapshot = CursorProvider.mapUnifiedSnapshot(
+                summary: try decoder.decode(CursorUsageSummary.self, from: Data(summary.utf8)),
+                usage: try decoder.decode(CursorCurrentPeriodUsage.self, from: Data(c.usage.utf8)),
+                plan: try c.plan.map { try decoder.decode(CursorPlanInfoResponse.self, from: Data($0.utf8)) }
+            )
+            return ["name": c.name, "summary": summary, "usage": c.usage, "plan": orNull(c.plan), "expected": dump(snapshot)]
+        })
+    }
+
+    func testElevenLabs() throws {
+        let inputs = [
+            ("typical", #"{"tier":"creator","character_count":95123,"character_limit":100000,"next_character_count_reset_unix":1799712000}"#),
+            ("no reset or tier", #"{"tier":null,"character_count":0,"character_limit":10000}"#),
+            ("no limit", #"{"tier":"free","character_count":12,"character_limit":0}"#),
+            ("far over, whole numbers with a decimal point", #"{"tier":"growing_business","character_count":1234567.0,"character_limit":100}"#),
+        ]
+        try write("elevenlabs", inputs.map { name, json in
+            let sub = try JSONDecoder().decode(ElevenLabsSubscription.self, from: Data(json.utf8))
+            return ["name": name, "input": json, "expected": dump(ElevenLabsProvider.mapToSnapshot(sub))]
+        })
+    }
+
+    /// Whole session files through the real reader, including days when the clocks change.
+    func testGeminiCLI() async throws {
+        func message(_ at: String, _ tokens: String = "{\"total\":20481}", type: String = "gemini") -> String {
+            "{\"type\":\"\(type)\",\"timestamp\":\"\(at)\",\"tokens\":\(tokens)}"
+        }
+        func file(_ messages: String...) -> String { "{\"messages\":[\(messages.joined(separator: ","))]}" }
+        let today = "2026-12-31T08:30:00.528Z"
+        let inputs: [(name: String, plan: GeminiPlan, now: Double, files: [String])] = [
+            ("nothing yet", .free, 1_798_707_600, []),
+            ("either side of Pacific midnight", .standard, 1_798_707_600,
+             [file(message("2026-12-31T07:59:59.999Z"), message("2026-12-31T08:00:00Z"), message(today))]),
+            ("two files, only Gemini's replies", .enterprise, 1_798_707_600,
+             [file(message(today), message(today, type: "user")), file(message(today, "{\"total\":1500000}"))]),
+            ("bad messages drop only themselves", .standard, 1_798_707_600,
+             [file("{\"type\":\"gemini\"}", "7", message("yesterday"), message(today, "{\"total\":\"x\"}"), message(today, "null"), message(today, "{\"total\":999}")),
+              "not json", "{}"]),
+            ("over the budget", .free, 1_798_707_600, [file(message(today, "{\"total\":2500000}"))]),
+            ("clocks go back", .standard, 1_793_550_000, [file(message("2026-11-01T07:30:00Z"))]),
+            ("clocks go forward", .standard, 1_805_054_400, [file(message("2027-03-14T08:30:00Z"))]),
+        ]
+        var cases: [[String: Any]] = []
+        for c in inputs {
+            let home = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: home) }
+            let chats = home.appendingPathComponent(".gemini/tmp/p/chats")
+            try FileManager.default.createDirectory(at: chats, withIntermediateDirectories: true)
+            let now = Date(timeIntervalSince1970: c.now)
+            for (i, text) in c.files.enumerated() {
+                let url = chats.appendingPathComponent("session-\(i).json")
+                try Data(text.utf8).write(to: url)
+                try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: url.path)
+            }
+            let provider = GeminiProvider(home: home, fixedCLIPath: { nil }, findInLoginShell: { _ in nil })
+            let snapshot = await provider.fetchUsage(plan: c.plan, now: now)
+            cases.append(["name": c.name, "plan": c.plan.rawValue, "now": c.now, "files": c.files, "expected": dump(snapshot)])
+        }
+        try write("gemini-cli", cases)
+    }
+
     func testGrokBot() throws {
         try export("grok-bot", [
             ("used up", #"{"currentPeriodStart":"2026-12-28T16:10:15.372Z","nextResetTimestampUtc":"2027-01-04T16:10:15.372Z","grokPlanLabel":"Grok Bot Plan","cursorPlanName":"Free","includedLimitZero":true}"#),
