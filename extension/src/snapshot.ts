@@ -40,6 +40,9 @@ export interface ProviderUsageSnapshot {
   /** True when the numbers come from a local counter rather than a
    *  real usage endpoint (e.g. ChatGPT, eventually Gemini). */
   estimated?: boolean;
+  /** Signed in, but with no paid plan, so there's no allowance to show.
+   *  Popup only; the bridge doesn't send it (the Mac still gets the bar). */
+  noSubscription?: boolean;
 }
 
 /** A value remembered with the time it was fetched (for plan lookups that rarely change). */

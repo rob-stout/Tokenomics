@@ -15,6 +15,7 @@
  */
 
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
+import { directFetch, type SiteFetch } from './site-fetch';
 
 // Stored values must stay backward compatible: 'pro' is the original $200 Pro
 // tier, so the newer Pro tiers get their own ids ('prolite' $100, 'promax').
@@ -45,15 +46,15 @@ interface MeResponse {
  * anonymous profile (no plan), so read it from the web session first
  * (`account.planType`), then ask /me with the session's Bearer token.
  */
-export async function detectChatGPTPlan(): Promise<ChatGPTPlan> {
+export async function detectChatGPTPlan(siteFetch: SiteFetch = directFetch): Promise<ChatGPTPlan> {
   try {
-    const sessionRes = await fetch('https://chatgpt.com/api/auth/session', { credentials: 'include' });
+    const sessionRes = await siteFetch('https://chatgpt.com/api/auth/session', { credentials: 'include' });
     if (!sessionRes.ok) return 'unknown';
     const session = (await sessionRes.json()) as { accessToken?: string; account?: { planType?: string } };
     const fromSession = canonicalPlan(session.account?.planType);
     if (fromSession !== 'unknown' || !session.accessToken) return fromSession;
 
-    const res = await fetch('https://chatgpt.com/backend-api/me', {
+    const res = await siteFetch('https://chatgpt.com/backend-api/me', {
       credentials: 'include',
       headers: { Authorization: `Bearer ${session.accessToken}` },
     });
@@ -125,9 +126,9 @@ export class AuthError extends Error {
  * 'signedOut' when the session endpoint answers 200 with no token (what it
  * returns signed out); null on any other failure.
  */
-async function fetchSessionAccessToken(): Promise<string | 'signedOut' | null> {
+async function fetchSessionAccessToken(siteFetch: SiteFetch): Promise<string | 'signedOut' | null> {
   try {
-    const res = await fetch('https://chatgpt.com/api/auth/session', { credentials: 'include' });
+    const res = await siteFetch('https://chatgpt.com/api/auth/session', { credentials: 'include' });
     if (!res.ok) return null;
     const data = (await res.json()) as { accessToken?: unknown } | null;
     return typeof data?.accessToken === 'string' && data.accessToken !== '' ? data.accessToken : 'signedOut';
@@ -142,11 +143,12 @@ async function fetchSessionAccessToken(): Promise<string | 'signedOut' | null> {
  */
 export async function fetchExactChatGPTSnapshot(
   now: number = Date.now(),
+  siteFetch: SiteFetch = directFetch,
 ): Promise<ProviderUsageSnapshot | null> {
-  const token = await fetchSessionAccessToken();
+  const token = await fetchSessionAccessToken(siteFetch);
   if (!token || token === 'signedOut') return null;
   try {
-    const res = await fetch('https://chatgpt.com/backend-api/wham/usage', {
+    const res = await siteFetch('https://chatgpt.com/backend-api/wham/usage', {
       credentials: 'include',
       headers: { Authorization: `Bearer ${token}` },
     });
@@ -217,9 +219,9 @@ const CHAT_FEATURES: ReadonlyArray<{ key: string; label: string }> = [
   { key: 'deep_research', label: 'Deep Research' },
 ];
 
-async function fetchChatLimits(token: string): Promise<ChatLimit[] | null> {
+async function fetchChatLimits(siteFetch: SiteFetch, token: string): Promise<ChatLimit[] | null> {
   try {
-    const res = await fetch('https://chatgpt.com/backend-api/conversation/init', {
+    const res = await siteFetch('https://chatgpt.com/backend-api/conversation/init', {
       method: 'POST',
       credentials: 'include',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -301,15 +303,16 @@ export function combineChatGPTReading(
 export async function fetchExactChatGPTReading(
   priorCaps: ChatGPTCaps = {},
   now: number = Date.now(),
+  siteFetch: SiteFetch = directFetch,
 ): Promise<{ snapshot: ProviderUsageSnapshot; caps: ChatGPTCaps } | null> {
-  const token = await fetchSessionAccessToken();
+  const token = await fetchSessionAccessToken(siteFetch);
   // Signed out must not look like "no exact reading" (which keeps the old one).
   if (token === 'signedOut') throw new AuthError();
   if (!token) return null;
   const [codex, limits] = await Promise.all([
     (async () => {
       try {
-        const res = await fetch('https://chatgpt.com/backend-api/wham/usage', {
+        const res = await siteFetch('https://chatgpt.com/backend-api/wham/usage', {
           credentials: 'include',
           headers: { Authorization: `Bearer ${token}` },
         });
@@ -318,7 +321,7 @@ export async function fetchExactChatGPTReading(
         return null;
       }
     })(),
-    fetchChatLimits(token),
+    fetchChatLimits(siteFetch, token),
   ]);
   const caps = limits ? mergeChatCaps(limits, priorCaps) : priorCaps;
   const snapshot = combineChatGPTReading(codex, limits ? chatLimitWindows(limits, caps, now) : [], now);

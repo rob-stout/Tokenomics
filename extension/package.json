@@ -1,6 +1,6 @@
 {
   "name": "tokenomics-web-companion",
-  "version": "1.1.5",
+  "version": "1.1.6",
   "private": true,
   "type": "module",
   "description": "Tokenomics browser companion — AI usage at a glance.",
@@ -9,7 +9,9 @@
     "watch": "node build.mjs --watch",
     "package": "node build.mjs --store",
     "typecheck": "tsc --noEmit",
-    "test": "node build-tests.mjs && node --test 'dist-test/**/*.test.mjs'"
+    "test": "node build-tests.mjs && node --test 'dist-test/**/*.test.mjs'",
+    "prototype": "node scripts/build-settings-prototype.mjs",
+    "check:bundles": "node build.mjs && node build.mjs --safari && node check-trace-bundles.mjs dist dist-safari && node check-injected-functions.mjs dist dist-safari && node build-safari.mjs check dist-safari"
   },
   "dependencies": {
     "preact": "^10.24.0",

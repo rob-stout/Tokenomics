@@ -18,7 +18,7 @@ import { PROVIDERS } from './types';
 test('default PROVIDERS order matches the Mac ProviderId.allCases order (minus ids we lack)', () => {
   assert.deepEqual([...PROVIDERS], [
     'claude', 'codex', 'gemini', 'chatgpt', 'geminiConsumer', 'copilot', 'cursor',
-    'midjourney', 'leonardo', 'elevenlabs', 'suno', 'udio', 'grok', 'perplexity',
+    'midjourney', 'leonardo', 'elevenlabs', 'suno', 'udio', 'grok', 'grokBot', 'perplexity',
   ]);
 });
 
@@ -48,8 +48,12 @@ test('applyIncomingOrder: duplicates count once and the result is a permutation'
 });
 
 test('effectiveOrder: undefined/empty = defaults; unknown + duplicate ids dropped; missing appended', () => {
-  assert.deepEqual(effectiveOrder(undefined), [...PROVIDERS]);
-  assert.deepEqual(effectiveOrder([]), [...PROVIDERS]);
+  // The defaults come grouped by company: Codex CLI beside ChatGPT, Gemini CLI beside Gemini.
+  assert.deepEqual(effectiveOrder(undefined).slice(0, 5), ['claude', 'codex', 'chatgpt', 'gemini', 'geminiConsumer']);
+  assert.deepEqual(effectiveOrder([]), effectiveOrder(undefined));
+  assert.equal(effectiveOrder(undefined).length, PROVIDERS.length);
+  // An order saved before grouping comes back grouped.
+  assert.deepEqual(effectiveOrder(['gemini', 'claude', 'geminiConsumer']).slice(0, 3), ['gemini', 'geminiConsumer', 'claude']);
   const result = effectiveOrder(['udio', 'nope', 'udio', 'claude']);
   assert.deepEqual(result.slice(0, 2), ['udio', 'claude']);
   assert.equal(result.length, PROVIDERS.length);

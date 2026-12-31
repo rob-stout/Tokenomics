@@ -139,6 +139,22 @@ if (!w[GUARD_KEY]) {
   }
 
   /** Returns true if the string looks like a UUID (any version). */
+  // Leonardo's page stopped sending a request whose variables carry the user's
+  // id (Dec 2026: GetFeeds sends `userId`, a different id), so the id is read
+  // from the access token itself: its `sub` claim is the same cognito id the
+  // usage query needs (`cognito:username` matches it).
+  function subFromToken(token: string): string {
+    try {
+      const part = token.split('.')[1];
+      if (!part) return '';
+      const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+      const sub = (JSON.parse(json) as { sub?: unknown }).sub;
+      return typeof sub === 'string' && isUuid(sub) ? sub : '';
+    } catch {
+      return '';
+    }
+  }
+
   function isUuid(s: string): boolean {
     return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s);
   }
@@ -212,7 +228,10 @@ if (!w[GUARD_KEY]) {
         // --- extract Authorization header ---
         const rawAuth = extractAuthHeader(input, init);
         const token = stripBearer(rawAuth);
-        if (token.length > 0) cachedIdToken = token;
+        if (token.length > 0) {
+          cachedIdToken = token;
+          if (!cachedUserSub) cachedUserSub = subFromToken(token);
+        }
 
         // --- extract userSub from body ---
         // `init.body` is a string for JSON payloads; otherwise clone a Request.

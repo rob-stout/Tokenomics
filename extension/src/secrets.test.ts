@@ -6,11 +6,14 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  migrationAttemptsKey,
   keyStoreFailure,
   removedFlagKey,
+  setSecretStepTimeoutForTests,
   type KeyStore,
 } from './secrets';
 import { fakeKeyStore } from './__mocks__/key-store';
+import { TimeoutError } from './timeout';
 
 const KEY = 'sk_live_1234567890abcdef';
 const MIGRATE_KEYS = {
@@ -279,4 +282,158 @@ test('migration race: a removed-key flag written just after a revoke is removed 
   revokeBeforeWriteOf(local, removedFlagKey('elevenLabsApiKey'), store);
   await migrateStoredSecrets(local, store, MIGRATE_KEYS);
   assert.deepEqual(await local.get(['elevenLabsApiKey', removedFlagKey('elevenLabsApiKey'), 'consent']), {});
+});
+
+// ── Time limits (Safari's worker left a key save waiting forever, Dec 2026) ──
+
+/** Runs `run` with a 20 ms step limit, so stalled steps fail fast. */
+async function withShortLimit(run: () => Promise<void>): Promise<void> {
+  setSecretStepTimeoutForTests(20);
+  try {
+    await run();
+  } finally {
+    setSecretStepTimeoutForTests(5_000);
+  }
+}
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('time limit: a key store that never answers fails the save, and the next save works', async () => {
+  await withShortLimit(async () => {
+    const stalled = fakeKeyStore({ hang: ['load'] });
+    await assert.rejects(encryptSecret(KEY, stalled), TimeoutError);
+    // The shared "one creation at a time" promise was cleared, not left stuck.
+    const store = fakeKeyStore();
+    const enc = await encryptSecret(KEY, store);
+    assert.equal(await decryptSecret(enc, store), KEY);
+  });
+});
+
+test('time limit: a key save that never commits is rolled back, never lands later', async () => {
+  await withShortLimit(async () => {
+    const store = fakeKeyStore({ hang: ['save'] });
+    await assert.rejects(encryptSecret(KEY, store), TimeoutError);
+    assert.equal(store.aborted, 1);
+    await pause(50);
+    assert.equal(store.key, null);
+    assert.equal(store.saves, 0);
+    // Once the store works again, a retry creates and saves one key.
+    store.hang.clear();
+    const enc = await encryptSecret(KEY, store);
+    assert.equal(store.saves, 1);
+    assert.equal(await decryptSecret(enc, store), KEY);
+  });
+});
+
+test('time limit: if generateKey never settles the save fails and nothing is stored', async () => {
+  const subtle = crypto.subtle as { generateKey: SubtleCrypto['generateKey'] };
+  const real = subtle.generateKey;
+  let release: (() => void) | null = null;
+  subtle.generateKey = (() =>
+    new Promise((resolve) => {
+      release = () => resolve(real.call(crypto.subtle, { name: 'AES-GCM', length: 256 } as AesKeyGenParams, false, ['encrypt', 'decrypt']));
+    })) as SubtleCrypto['generateKey'];
+  try {
+    await withShortLimit(async () => {
+      const store = fakeKeyStore();
+      await assert.rejects(encryptSecret(KEY, store), (err: unknown) => err instanceof TimeoutError && err.step === 'generate encryption key');
+      // The stalled call finishing late must not save a key behind our back.
+      (release as (() => void) | null)?.();
+      await pause(30);
+      assert.equal(store.key, null);
+      assert.equal(store.saves, 0);
+    });
+  } finally {
+    subtle.generateKey = real;
+  }
+  const store = fakeKeyStore();
+  assert.equal(await decryptSecret(await encryptSecret(KEY, store), store), KEY);
+});
+
+test('time limit: a decrypt whose key store never answers reads as "no key"', async () => {
+  const store = fakeKeyStore();
+  const enc = await encryptSecret(KEY, store);
+  store.hang.add('load');
+  await withShortLimit(async () => {
+    assert.equal(await decryptSecret(enc, store), null);
+  });
+});
+
+test('time limit: a timeout is a storage error, never the Safari-update case', () => {
+  assert.equal(keyStoreFailure(new TimeoutError('save encryption key', 5_000), true), 'storage-error');
+});
+
+test('time limit: a migration that times out keeps the key and tries again at the next start, three starts in all', async () => {
+  await withShortLimit(async () => {
+    const local = memoryArea();
+    const store = fakeKeyStore({ hang: ['save'] });
+    await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+    const state = () =>
+      local.get(['elevenLabsApiKey', migrationAttemptsKey('elevenLabsApiKey'), removedFlagKey('elevenLabsApiKey')]);
+    // Starts 1 and 2: the plaintext key stays (still usable) and the attempt is counted.
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS, true);
+    assert.deepEqual(await state(), { elevenLabsApiKey: KEY, elevenLabsApiKeyMigrationAttempts: 1 });
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS, true);
+    assert.deepEqual(await state(), { elevenLabsApiKey: KEY, elevenLabsApiKeyMigrationAttempts: 2 });
+    // Start 3 times out too: deleted and flagged as a storage error, counter gone.
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS, true);
+    assert.deepEqual(await state(), { elevenLabsApiKeyRemoved: 'storage-error' });
+    assert.equal(store.saves, 0);
+  });
+});
+
+test('time limit: a migration that timed out once encrypts the key on the next start and drops the counter', async () => {
+  await withShortLimit(async () => {
+    const local = memoryArea();
+    const store = fakeKeyStore({ hang: ['load'] });
+    await local.set({ consent: CONSENT, leonardoApiKey: 'leo_key' });
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+    assert.equal((await local.get('leonardoApiKey'))['leonardoApiKey'], 'leo_key');
+    store.hang.clear();
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+    const after = await local.get(['leonardoApiKey', migrationAttemptsKey('leonardoApiKey')]);
+    assert.deepEqual(Object.keys(after), ['leonardoApiKey']);
+    assert.equal(await decryptSecret(after['leonardoApiKey'], store), 'leo_key');
+  });
+});
+
+test('migration: a definite storage failure deletes at once, even with attempts left', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, elevenLabsApiKey: KEY, [migrationAttemptsKey('elevenLabsApiKey')]: 1 });
+  await migrateStoredSecrets(local, fakeKeyStore({ failSave: true }), MIGRATE_KEYS, true);
+  assert.deepEqual(
+    await local.get(['elevenLabsApiKey', migrationAttemptsKey('elevenLabsApiKey'), removedFlagKey('elevenLabsApiKey')]),
+    { elevenLabsApiKeyRemoved: 'safari-update' },
+  );
+});
+
+test('migration: a leftover attempt counter goes once the key was saved or removed', async () => {
+  const local = memoryArea();
+  await local.set({ consent: CONSENT, [migrationAttemptsKey('elevenLabsApiKey')]: 2 });
+  await migrateStoredSecrets(local, fakeKeyStore(), MIGRATE_KEYS);
+  assert.deepEqual(await local.get(migrationAttemptsKey('elevenLabsApiKey')), {});
+});
+
+test('time limit: a revoke while a timed-out attempt is counted leaves nothing behind', async () => {
+  await withShortLimit(async () => {
+    const local = memoryArea();
+    const store = fakeKeyStore({ hang: ['save'] });
+    await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+    revokeBeforeWriteOf(local, migrationAttemptsKey('elevenLabsApiKey'), store);
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+    assert.deepEqual(await local.get(['elevenLabsApiKey', migrationAttemptsKey('elevenLabsApiKey'), 'consent']), {});
+  });
+});
+
+test('time limit: a revoke during the migration still finishes when the key store never deletes', async () => {
+  await withShortLimit(async () => {
+    const local = memoryArea();
+    await local.set({ consent: CONSENT, elevenLabsApiKey: KEY });
+    const store = storeWithInterruption(async () => {
+      await local.clear();
+    });
+    store.hang.add('remove');
+    await migrateStoredSecrets(local, store, MIGRATE_KEYS);
+    assert.deepEqual(await local.get(['elevenLabsApiKey', 'consent']), {});
+  });
 });

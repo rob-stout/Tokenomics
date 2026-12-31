@@ -11,10 +11,14 @@
  * The TAG constant must match the LEO_TAG constant in leonardo-main.ts exactly.
  */
 
-import browser from 'webextension-polyfill';
 import type { ExtensionMessage } from '../messages';
-import { hasConsent } from '../storage';
+import { mayReadHere } from './may-read';
 import { relayConsentToMainWorld } from './consent-relay';
+import { watchSiteOpened } from './site-opened';
+import { sendQuietly } from './quiet-runtime';
+
+// Set by build.mjs; used directly so Chrome and Edge bundles drop the Safari part.
+declare const __SAFARI_BUILD__: boolean;
 
 // Must match LEO_TAG in leonardo-main.ts exactly.
 const LEO_TAG = '__tokenomics_leonardo_msg__';
@@ -35,14 +39,28 @@ window.addEventListener('message', async (event: MessageEvent) => {
   if (!data.idToken || !data.userSub) return;
 
   // Nothing leaves the page until the user agrees on the consent screen.
-  if (!(await hasConsent())) return;
+  if (!(await mayReadHere())) return;
 
   const message: ExtensionMessage = {
     kind: 'LEONARDO_TOKEN',
     idToken: data.idToken,
     userSub: data.userSub,
   };
-  browser.runtime.sendMessage(message).catch(() => {
-    // SW may be asleep — the next page request will re-trigger the hook.
-  });
+  // SW may be asleep — the next page request will re-trigger the hook.
+  void sendQuietly(message);
 });
+
+/**
+ * Safari only: ask the background to read now that an app.leonardo.ai tab is
+ * here. The background reads the session through this tab (site-transport.ts)
+ * now; this script no longer fetches it itself.
+ */
+if (__SAFARI_BUILD__) {
+  watchSiteOpened(() => {
+    void (async () => {
+      if (!(await mayReadHere())) return;
+      // Background restarting — the next visit or alarm catches up.
+      await sendQuietly({ kind: 'SITE_OPENED', provider: 'leonardo' });
+    })();
+  });
+}

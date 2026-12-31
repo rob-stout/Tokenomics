@@ -37,6 +37,8 @@
 
 import { isFresh, type CachedValue, type ProviderUsageSnapshot, type WindowUsage } from './snapshot';
 
+import { directFetch, type SiteFetch } from './site-fetch';
+
 const RATE_LIMIT_URL = 'https://www.perplexity.ai/rest/rate-limit/all';
 const SESSION_URL = 'https://www.perplexity.ai/api/auth/session';
 const SETTINGS_URL = 'https://www.perplexity.ai/rest/user/settings';
@@ -120,10 +122,10 @@ interface RateLimitAllResponse {
  * `{}` when signed out. If the check itself fails we carry on rather than
  * report a false sign-out.
  */
-async function assertSignedIn(): Promise<void> {
+async function assertSignedIn(siteFetch: SiteFetch): Promise<void> {
   let data: unknown;
   try {
-    const res = await fetch(SESSION_URL, { credentials: 'include' });
+    const res = await siteFetch(SESSION_URL, { credentials: 'include' });
     if (!res.ok) return;
     data = await res.json();
   } catch {
@@ -133,13 +135,13 @@ async function assertSignedIn(): Promise<void> {
   if (!user) throw new AuthError(401);
 }
 
-async function fetchPlan(): Promise<PerplexityPlan | null> {
+async function fetchPlan(siteFetch: SiteFetch = directFetch): Promise<PerplexityPlan | null> {
   // The session's user.subscription_tier names the plan ("pro" / "max"). Since
   // late 2026 /rest/user/settings' subscription_tier holds the billing interval
   // ("monthly"), so it's only a fallback.
   for (const url of [SESSION_URL, SETTINGS_URL]) {
     try {
-      const res = await fetch(url, { credentials: 'include' });
+      const res = await siteFetch(url, { credentials: 'include' });
       if (!res.ok) continue;
       const body = (await res.json()) as { user?: UserSettingsResponse } & UserSettingsResponse;
       const fields = url === SESSION_URL ? body?.user : body;
@@ -181,8 +183,8 @@ export function looksSignedOut(raw: RateLimitAllResponse): boolean {
   );
 }
 
-async function fetchRateLimitAll(): Promise<RateLimitAllResponse> {
-  const res = await fetch(RATE_LIMIT_URL, { credentials: 'include' });
+async function fetchRateLimitAll(siteFetch: SiteFetch): Promise<RateLimitAllResponse> {
+  const res = await siteFetch(RATE_LIMIT_URL, { credentials: 'include' });
 
   if (res.status === 401 || res.status === 403) throw new AuthError(res.status);
   if (res.status === 429) throw new RateLimitError();
@@ -228,19 +230,19 @@ export function parseBilling(quota: QuotaResponse | null, credits: CreditsRespon
   return out;
 }
 
-async function getOptionalJson<T>(url: string): Promise<T | null> {
+async function getOptionalJson<T>(siteFetch: SiteFetch, url: string): Promise<T | null> {
   try {
-    const res = await fetch(url, { credentials: 'include' });
+    const res = await siteFetch(url, { credentials: 'include' });
     return res.ok ? ((await res.json()) as T) : null;
   } catch {
     return null;
   }
 }
 
-async function fetchBilling(): Promise<PerplexityBilling> {
+async function fetchBilling(siteFetch: SiteFetch): Promise<PerplexityBilling> {
   const [quota, credits] = await Promise.all([
-    getOptionalJson<QuotaResponse>(QUOTA_URL),
-    getOptionalJson<CreditsResponse>(CREDITS_URL),
+    getOptionalJson<QuotaResponse>(siteFetch, QUOTA_URL),
+    getOptionalJson<CreditsResponse>(siteFetch, CREDITS_URL),
   ]);
   return parseBilling(quota, credits);
 }
@@ -257,15 +259,16 @@ async function fetchBilling(): Promise<PerplexityBilling> {
 export async function fetchPerplexityUsage(
   priorCaps: PerplexityCaps = {},
   priorPlan: CachedValue<PerplexityPlan> | null = null,
+  siteFetch: SiteFetch = directFetch,
 ): Promise<{
   snapshot: ProviderUsageSnapshot;
   caps: PerplexityCaps;
   plan: CachedValue<PerplexityPlan>;
 }> {
   const now = Date.now();
-  const raw = await fetchRateLimitAll();
+  const raw = await fetchRateLimitAll(siteFetch);
   // Only ask the session endpoint when the numbers could mean "signed out".
-  if (looksSignedOut(raw)) await assertSignedIn();
+  if (looksSignedOut(raw)) await assertSignedIn(siteFetch);
   // A cached plan can't be right once the counts say otherwise: paid-sized counts
   // on a cached "free" (an upgrade), or free-sized counts on a cached paid plan (a
   // cancellation: live 2026-11-30, 200 -> 3). Look the plan up again instead of
@@ -274,12 +277,12 @@ export async function fetchPerplexityUsage(
   const stale =
     (priorPlan?.value.kind === 'free' && pro > FREE_PRO_MAX) ||
     (priorPlan?.value.kind === 'paid' && pro <= FREE_PRO_MAX);
-  const plan = await resolvePlan(stale ? null : priorPlan, now);
+  const plan = await resolvePlan(stale ? null : priorPlan, now, () => fetchPlan(siteFetch));
   // Totals are learned per plan: after a plan change the old highs (200 Pro
   // searches) would make 3 left on Free read as 99% used.
   const planChanged = priorPlan !== null && priorPlan.value.kind !== plan.value.kind;
   const caps = mergeCaps(raw, planChanged ? {} : priorCaps);
-  const billing = plan.value.kind === 'free' ? {} : await fetchBilling();
+  const billing = plan.value.kind === 'free' ? {} : await fetchBilling(siteFetch);
   const snapshot = mapToSnapshot(raw, caps, now, plan.value, billing);
   return { snapshot, caps, plan };
 }

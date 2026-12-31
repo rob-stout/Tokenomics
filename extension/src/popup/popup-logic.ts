@@ -47,6 +47,7 @@ export const COMPANY_GROUPS: ReadonlyArray<{
 }> = [
   { tab: 'chatgpt', tabTitle: 'ChatGPT', member: 'codex', memberTitle: 'Codex CLI' },
   { tab: 'geminiConsumer', tabTitle: 'Gemini (app)', member: 'gemini', memberTitle: 'Gemini CLI' },
+  { tab: 'grok', tabTitle: 'Grok', member: 'grokBot', memberTitle: 'Grok Bot' },
 ];
 
 /**
@@ -64,7 +65,7 @@ export function memberHasNothingCurrent(snap: BridgeSnapshot | null | undefined)
 // 'codex' is the Codex CLI (Mac-only). It must NOT share a key with the ChatGPT web
 // reading: they are separate usage meters, and keying both as 'codex' let the newer one
 // replace the other in the OpenAI tab.
-export const NATIVE_ONLY_PROVIDERS: readonly ProviderId[] = ['codex', 'copilot', 'cursor', 'gemini'];
+export const NATIVE_ONLY_PROVIDERS: readonly ProviderId[] = ['codex', 'copilot', 'cursor', 'gemini', 'grokBot'];
 
 // Web providers whose usage the extension reads from the logged-in browser
 // session. Their empty state tells the user to sign in to that site (NOT to
@@ -90,6 +91,41 @@ export const SIGN_IN: Partial<Record<ProviderId, { url: string; site: string }>>
 export const COUNT_LOCALLY: Partial<Record<ProviderId, { url: string; site: string }>> = {
   chatgpt: { url: 'https://chatgpt.com', site: 'chatgpt.com' },
 };
+
+// ── Safari: reading through an open tab ──────────────────────────
+
+/**
+ * Safari reads the cookie sites only through an open tab of the site
+ * (site-transport.ts). When there's none, or Safari won't run scripts in the
+ * one that's open until it reloads, the popup says so plainly instead of
+ * telling a signed-in user to sign in.
+ */
+export type TabWaitState = 'no-tab' | 'needs-reload';
+
+/** The site the user should open for a provider (claude.ai, chatgpt.com, …). */
+export function siteFor(id: ProviderId): { url: string; site: string } | null {
+  return SIGN_IN[id] ?? COUNT_LOCALLY[id] ?? null;
+}
+
+/** Empty-state copy when there's no reading yet. */
+export function tabWaitEmptyCopy(state: TabWaitState, displayName: string, site: string): string {
+  return state === 'no-tab'
+    ? `In Safari, Tokenomics reads your ${displayName} usage from an open ${site} tab. Open ${site} to see it here.`
+    : `Reload your ${site} tab so Tokenomics can read your ${displayName} usage.`;
+}
+
+/**
+ * The empty state's button. With no tab it opens the site; with a tab that
+ * needs a reload it reloads that tab and brings it forward (popup.tsx).
+ */
+export function tabWaitCta(state: TabWaitState, site: string): string {
+  return state === 'no-tab' ? `Open ${site} →` : `Reload ${site} tab`;
+}
+
+/** One line under an existing (older) reading. */
+export function tabWaitNote(state: TabWaitState, site: string): string {
+  return state === 'no-tab' ? `Open ${site} to update this reading.` : `Reload your ${site} tab to update this reading.`;
+}
 
 // Gemini is tracked by the Mac app but not yet sending real snapshots (Phase 2 deferred).
 // Including it here means its row will appear once the bridge sends data for it.
@@ -245,6 +281,75 @@ export function refreshNotice(
     return `Couldn’t refresh ${response.failed.map(displayName).join(', ')}`;
   }
   return null;
+}
+
+// ── Refresh arrow spin ───────────────────────────────────────────
+
+/** One linear turn while a refresh runs (the Mac's refreshSpin is 0.6s). */
+export const REFRESH_TURN_MS = 650;
+
+/**
+ * CSS `ease-out` (cubic-bezier(0, 0, 0.58, 1)) starts at 1 / 0.58 of its
+ * average speed. Stretching the last turn by this keeps the arrow at the
+ * running spin's speed at hand-off, so it slows down instead of lurching.
+ */
+const EASE_OUT_START_SPEED = 1 / 0.58;
+
+/**
+ * Clockwise rotation in [0, 360) from a computed `transform` value
+ * ("none" or "matrix(a, b, c, d, e, f)"); 0 when it can't be read.
+ */
+export function rotationDegrees(transform: string): number {
+  const match = /^matrix\(([^)]+)\)$/.exec(transform.trim());
+  if (!match) return 0;
+  const [a, b] = (match[1] ?? '').split(',').map(Number);
+  if (a === undefined || b === undefined || !Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  const deg = (Math.atan2(b, a) * 180) / Math.PI;
+  return deg < 0 ? deg + 360 : deg;
+}
+
+/** How long the ease-out from `fromDeg` back to upright takes. */
+export function settleDurationMs(fromDeg: number): number {
+  const remaining = (360 - fromDeg) / 360;
+  return remaining * REFRESH_TURN_MS * EASE_OUT_START_SPEED;
+}
+
+// ── Display-mode menu fit ────────────────────────────────────────
+
+/** Space between the footer button and the menu (popup.css `.display-mode__panel`). */
+export const MENU_ANCHOR_GAP_PX = 4;
+/** Space kept between the menu and the popup's top edge. */
+export const MENU_EDGE_MARGIN_PX = 8;
+/** Chrome and Edge stop growing an extension popup at 600px tall. */
+export const POPUP_MAX_HEIGHT_PX = 600;
+
+export interface MenuFit {
+  /** Height to hold the popup at while the menu is open, so the browser grows it. */
+  popupMinHeight: number;
+  /** Tallest the menu can be in the popup as it is now; it scrolls past this. */
+  panelMaxHeight: number;
+}
+
+/**
+ * The menu opens upward from a button on the popup's bottom edge, and a popup
+ * can't draw outside its own window. So the popup grows (up to the browser's
+ * cap) to fit the whole menu, and the menu scrolls within whatever room it
+ * gets. `menuHeight` is the menu's full height; `anchorTop` is the button's
+ * top in the current viewport. The answer doesn't change once the popup has
+ * grown, so it's safe to recompute on every resize.
+ */
+export function displayMenuFit(args: {
+  menuHeight: number;
+  anchorTop: number;
+  viewportHeight: number;
+}): MenuFit {
+  const { menuHeight, anchorTop, viewportHeight } = args;
+  const belowAnchor = Math.max(0, viewportHeight - anchorTop);
+  const needed = Math.ceil(menuHeight + MENU_ANCHOR_GAP_PX + MENU_EDGE_MARGIN_PX + belowAnchor);
+  return {
+    popupMinHeight: Math.min(needed, POPUP_MAX_HEIGHT_PX),
+    panelMaxHeight: Math.max(0, Math.floor(anchorTop - MENU_ANCHOR_GAP_PX - MENU_EDGE_MARGIN_PX)),
+  };
 }
 
 // ── Mac app banner ───────────────────────────────────────────────

@@ -33,6 +33,7 @@ import {
   setSelectedTab,
 } from '../storage';
 import { useTextLabels } from '../label-mode';
+import { withTimeout } from '../timeout';
 import { applyIncomingOrder, effectiveOrder, groupByBrand, stampUserOrder } from '../provider-order';
 import { isProviderId, PROVIDER_META, type ProviderId } from '../types';
 
@@ -41,23 +42,44 @@ function displayNameOf(id: string): string {
 }
 import { BridgeBanner } from './components/BridgeBanner';
 import { ConsentScreen } from './components/ConsentScreen';
-import { EmptyState } from './components/EmptyState';
+import { EmptyState, type SiteAccessNeed } from './components/EmptyState';
+import { RequirementNote } from './components/RequirementNote';
+import { macRequirement } from '../requirements';
+import { hostOf, missingOrigins, PROVIDER_ORIGINS, SAFARI_BUILD } from '../site-access';
 import { Header } from './components/Header';
 import { NativeFooter } from './components/NativeFooter';
+import { TabWaitNote } from './components/TabWaitNote';
+import { isTabReadProvider, SITE_REQUESTS } from '../site-requests';
+import { pickSiteTab } from '../tab-fetch';
+import { applySiteTabStateChanges, parseSiteTabStates, SITE_TAB_STATE_KEYS, type SiteTabStates } from '../site-tab-state';
 import { ProviderTabBar } from './components/ProviderTabBar';
 import { SyncFooter } from './components/SyncFooter';
 import { UsageBar } from './components/UsageBar';
-import { getGroupByCompany } from '../storage';
+import { getGroupByCompany, getTextSize, TEXT_SIZE_KEY } from '../storage';
+import { applyTextSize, parseTextSize } from '../text-size';
 import {
+  bridgeBannerKind,
   buildVisibleProviders,
   bridgeWindowToWindowUsage,
   COMPANY_GROUPS,
   memberHasNothingCurrent,
   refreshNotice,
   liveNativeSnapshots,
+  siteFor,
+  tabWaitNote,
   WEB_PROVIDERS,
   type VisibleProvider,
 } from './popup-logic';
+
+/**
+ * Longest a manual Refresh may spin. Each in-tab request is limited to 20 s
+ * (tab-fetch.ts), so this only ends a refresh that is stuck.
+ */
+const REFRESH_LIMIT_MS = 60_000;
+
+// Set by build.mjs. Used directly so esbuild drops Safari-only tab code
+// (reloadSiteTab) from the Chrome and Edge popup.
+declare const __SAFARI_BUILD__: boolean;
 
 // ── Theme ─────────────────────────────────────────────────────────
 
@@ -108,7 +130,7 @@ function barProps(w: WindowUsage, capturedAt: number | undefined) {
   return { label: w.label, utilization: w.utilization, pace: computePace(w), sublabel: formatTimeUntilReset(w) };
 }
 
-function renderUsageBars(snapshot: ProviderUsageSnapshot) {
+function renderUsageBars(snapshot: ProviderUsageSnapshot, note: string | null = null) {
   const capturedAt = snapshot.capturedAt;
   const short = snapshot.shortWindow;
   const long = snapshot.longWindow;
@@ -138,6 +160,7 @@ function renderUsageBars(snapshot: ProviderUsageSnapshot) {
           </div>
         </>
       ) : null}
+      {note ? <TabWaitNote text={note} /> : null}
     </div>
   );
 }
@@ -185,6 +208,8 @@ function UsageApp() {
   const [tabOrder, setTabOrder] = useState<string[] | undefined>(undefined);
   const [bridgeState, setBridgeState] = useState<BridgeState | null>(null);
   const [signedOut, setSignedOut] = useState<ReadonlySet<ProviderId>>(new Set());
+  // Safari only: providers waiting for their site's tab (site-tab-state.ts).
+  const [tabWaits, setTabWaits] = useState<SiteTabStates>({});
   const [groupByCompany, setGroupByCompanyState] = useState<boolean>(true);
 
   useEffect(() => {
@@ -197,8 +222,48 @@ function UsageApp() {
     browser.storage.onChanged.addListener(handler);
     return () => browser.storage.onChanged.removeListener(handler);
   }, []);
+  // ── Safari site access (empty outside the Safari build) ────────
+  const [missingAccess, setMissingAccess] = useState<Partial<Record<ProviderId, string[]>>>({});
+  const [blockedAccess, setBlockedAccess] = useState<ReadonlySet<ProviderId>>(new Set());
+  useEffect(() => {
+    if (!SAFARI_BUILD) return;
+    const load = () => void loadMissingAccess().then(setMissingAccess);
+    load();
+    // Also covers grants made in Safari's own prompt or settings while the popup is open.
+    browser.permissions.onAdded.addListener(load);
+    browser.permissions.onRemoved.addListener(load);
+    return () => {
+      browser.permissions.onAdded.removeListener(load);
+      browser.permissions.onRemoved.removeListener(load);
+    };
+  }, []);
+
+  // Called straight from the click: Safari only shows its prompt during a user
+  // gesture, so nothing may be awaited before `request`.
+  const handleAllow = (provider: ProviderId) => {
+    const origins = missingAccess[provider] ?? [];
+    if (origins.length === 0) return;
+    void browser.permissions
+      .request({ origins })
+      .catch(() => false)
+      .then(async () => {
+        // Re-check instead of trusting the answer: Safari resolves `true` without
+        // asking for a site the user already set to Deny.
+        const stillMissing = await missingOrigins(provider, browser.permissions);
+        setMissingAccess((prev) => ({ ...prev, [provider]: stillMissing }));
+        setBlockedAccess((prev) => {
+          const next = new Set(prev);
+          if (stillMissing.length > 0) next.add(provider);
+          else next.delete(provider);
+          return next;
+        });
+      });
+  };
+
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
+  // Bumped when a refresh finishes; keys the body so its bars build in again.
+  const [refreshCount, setRefreshCount] = useState(0);
   useEffect(() => {
     if (refreshNote === null) return;
     const id = setTimeout(() => setRefreshNote(null), 8000);
@@ -244,6 +309,9 @@ function UsageApp() {
     });
     void loadBridgeState().then(setBridgeState);
     void getSignedOutProviders().then(setSignedOut);
+    if (SAFARI_BUILD) {
+      void browser.storage.local.get([...SITE_TAB_STATE_KEYS]).then((r) => setTabWaits(parseSiteTabStates(r)));
+    }
     // Pull the Mac's latest (order, visibility, readings) as the popup opens; the
     // storage listeners below update the view when it lands.
     const sync: ExtensionMessage = { kind: 'SYNC_NOW' };
@@ -312,6 +380,9 @@ function UsageApp() {
       if (AUTH_STORAGE_KEYS.some((key) => key in changes)) {
         void getSignedOutProviders().then(setSignedOut);
       }
+      if (SITE_TAB_STATE_KEYS.some((key) => key in changes)) {
+        setTabWaits((prev) => applySiteTabStateChanges(prev, changes));
+      }
       if ('bridgeState' in changes) {
         const next = changes['bridgeState']?.newValue as BridgeState | undefined;
         if (next) setBridgeState(next);
@@ -323,6 +394,7 @@ function UsageApp() {
   }, []);
 
   // ── Derived provider list ──────────────────────────────────────
+  const macConnected = bridgeBannerKind(bridgeState, Date.now()) === 'connected';
   const visibleProviders = buildVisibleProviders({
     visibility,
     webSnapshots,
@@ -398,7 +470,9 @@ function UsageApp() {
     setRefreshNote(null);
     try {
       const message: ExtensionMessage = { kind: 'REFRESH_REQUESTED' };
-      const response = (await browser.runtime.sendMessage(message)) as
+      // Bounded, so a read that never finishes can't leave the button spinning;
+      // past the limit it shows the usual "Couldn’t refresh".
+      const response = (await withTimeout('refresh', REFRESH_LIMIT_MS, () => browser.runtime.sendMessage(message))) as
         | ExtensionResponse
         | undefined;
       if (response?.kind === 'REFRESH_FAILED') {
@@ -410,6 +484,7 @@ function UsageApp() {
       setRefreshNote(refreshNotice(undefined, displayNameOf));
     } finally {
       setIsRefreshing(false);
+      setRefreshCount((n) => n + 1);
     }
   };
 
@@ -433,6 +508,12 @@ function UsageApp() {
       ? new Date(currentWebSnap.capturedAt)
       : null;
 
+  function tabWaitNoteFor(id: ProviderId): string | null {
+    const state = tabWaits[id];
+    const site = state ? siteFor(id) : null;
+    return state && site ? tabWaitNote(state, site.site) : null;
+  }
+
   // ── Render body ────────────────────────────────────────────────
   function renderBody() {
     if (!currentEntry) {
@@ -454,7 +535,7 @@ function UsageApp() {
       const web = (
         <section class="pool-group">
           <div class="pool-group__header">{group.tabTitle}</div>
-          {renderUsageBars(currentWebSnap)}
+          {renderUsageBars(currentWebSnap, tabWaitNoteFor(safeSelected))}
         </section>
       );
       const cli = (
@@ -471,16 +552,56 @@ function UsageApp() {
       );
     }
 
-    if (currentEntry.source === 'web' && currentWebSnap) {
-      return renderUsageBars(currentWebSnap);
+    // The company's Mac-only pool with no Mac app: say what it needs under its own header.
+    const needs = groupByCompany && !macConnected
+      ? COMPANY_GROUPS.find((g) => g.tab === safeSelected && visibility[g.member]?.enabled !== false)
+      : undefined;
+    const needsWhat = needs ? macRequirement(needs.member) : null;
+    if (needs && needsWhat && currentEntry.source === 'web' && currentWebSnap && !currentWebSnap.noSubscription) {
+      return (
+        <div class="pool-groups">
+          <section class="pool-group">
+            <div class="pool-group__header">{needs.tabTitle}</div>
+            {renderUsageBars(currentWebSnap, tabWaitNoteFor(safeSelected))}
+          </section>
+          <section class="pool-group">
+            <div class="pool-group__header">{needs.memberTitle}</div>
+            <RequirementNote requirement={needsWhat} />
+          </section>
+        </div>
+      );
     }
 
+    // A 0% bar would suggest an allowance there is none of.
+    if (currentEntry.source === 'web' && currentWebSnap?.noSubscription) {
+      return (
+        <div class="empty-state">
+          <p class="empty-state__copy">
+            No active {PROVIDER_META[safeSelected].displayName} subscription.
+          </p>
+        </div>
+      );
+    }
+    if (currentEntry.source === 'web' && currentWebSnap) {
+      return renderUsageBars(currentWebSnap, tabWaitNoteFor(safeSelected));
+    }
+    const tabWait = tabWaits[safeSelected];
+
     // No data from either source.
+    const missing = missingAccess[safeSelected] ?? [];
+    const access: SiteAccessNeed | undefined =
+      missing.length > 0
+        ? { state: blockedAccess.has(safeSelected) ? 'blocked' : 'needed', hosts: missing.map(hostOf) }
+        : undefined;
     return (
       <EmptyState
         provider={safeSelected}
         isNativeSource={currentEntry.source === 'native'}
         signedOut={currentEntry.signedOut}
+        tabWait={tabWait}
+        onReloadTab={__SAFARI_BUILD__ ? () => void reloadSiteTab(safeSelected) : undefined}
+        access={access}
+        onAllow={() => handleAllow(safeSelected)}
       />
     );
   }
@@ -499,7 +620,11 @@ function UsageApp() {
         onReorder={handleReorder}
       />
 
-      <main class="popup__body">{renderBody()}</main>
+      {/* Remounts on tab switch and after a refresh, so the bars and pace dots
+          build in from the left instead of sliding from the last tab's values. */}
+      <main class="popup__body" key={`${safeSelected}:${refreshCount}`}>
+        {renderBody()}
+      </main>
 
       <SyncFooter
         lastSynced={lastSynced}
@@ -516,10 +641,50 @@ function UsageApp() {
   );
 }
 
+/**
+ * Safari, "needs reload": reloads the tab the background would read through
+ * and brings it forward; its load then starts a read (site-opened.ts). If that
+ * tab has gone meanwhile, opens the site instead.
+ */
+async function reloadSiteTab(provider: ProviderId): Promise<void> {
+  const site = siteFor(provider);
+  if (!site) return;
+  if (isTabReadProvider(provider)) {
+    const { origin, tabPattern } = SITE_REQUESTS[provider];
+    const tabId = pickSiteTab(await browser.tabs.query({ url: tabPattern }), origin);
+    if (tabId !== null) {
+      await browser.tabs.reload(tabId);
+      await browser.tabs.update(tabId, { active: true });
+      return;
+    }
+  }
+  await browser.tabs.create({ url: site.url });
+}
+
+/** Each provider's sites Safari hasn't allowed yet (providers with none left out). */
+async function loadMissingAccess(): Promise<Partial<Record<ProviderId, string[]>>> {
+  const providers = Object.keys(PROVIDER_ORIGINS) as ProviderId[];
+  const missing = await Promise.all(providers.map((p) => missingOrigins(p, browser.permissions)));
+  const result: Partial<Record<ProviderId, string[]>> = {};
+  providers.forEach((p, i) => {
+    if ((missing[i] ?? []).length > 0) result[p] = missing[i];
+  });
+  return result;
+}
+
 applyTheme();
 window
   .matchMedia('(prefers-color-scheme: dark)')
   .addEventListener('change', applyTheme);
+
+// Asked for before the consent check below, so it lands before the first
+// paint; also follows a change made in settings while the popup is open.
+void getTextSize().then((size) => applyTextSize(document.documentElement, size));
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && TEXT_SIZE_KEY in changes) {
+    applyTextSize(document.documentElement, parseTextSize(changes[TEXT_SIZE_KEY]?.newValue));
+  }
+});
 
 /** Shows the consent screen until the user agrees, then the usage popup. */
 function App() {

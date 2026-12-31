@@ -56,6 +56,7 @@
 import { isRecord, ShapeError } from './shape-error';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
 import type { RenewalPoll } from './renewal';
+import { directFetch, type SiteFetch } from './site-fetch';
 
 const GRAPHQL_URL = 'https://api.leonardo.ai/v1/graphql';
 const DAY_SEC = 86400;
@@ -168,8 +169,8 @@ const GET_USER_DETAILS_QUERY = `
  * @param idToken  - Auth0 access token captured by the MAIN-world content script.
  * @param userSub  - User's cognitoId (UUID; unchanged across the Auth0 migration).
  */
-async function fetchUserDetails(idToken: string, userSub: string): Promise<UserDetails> {
-  const res = await fetch(GRAPHQL_URL, {
+async function fetchUserDetails(idToken: string, userSub: string, fetchFn: SiteFetch): Promise<UserDetails> {
+  const res = await fetchFn(GRAPHQL_URL, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${idToken}`,
@@ -188,7 +189,6 @@ async function fetchUserDetails(idToken: string, userSub: string): Promise<UserD
   if (!res.ok) throw new Error(`leonardo graphql fetch failed: ${res.status}`);
 
   const details = userDetailsFromGraphQL(await res.json());
-  console.log('[tokenomics] leonardo raw user_details:', details);
   return details;
 }
 
@@ -209,8 +209,8 @@ interface MeResponse {
 /** Renewal inputs: balance = subscriptionTokens, purchased = paidTokens (see renewal.ts). */
 export type LeoPoll = RenewalPoll;
 
-export async function fetchLeonardoUsageWithApiKey(apiKey: string): Promise<LeoPoll> {
-  const res = await fetch(ME_URL, {
+export async function fetchLeonardoUsageWithApiKey(apiKey: string, fetchFn: SiteFetch = directFetch): Promise<LeoPoll> {
+  const res = await fetchFn(ME_URL, {
     headers: { Authorization: `Bearer ${apiKey}`, accept: 'application/json' },
   });
 
@@ -274,9 +274,11 @@ export function mapMeToSnapshot(
  * access token plus the cognitoSub our query needs. Null when signed out or on
  * any failure, so the caller can fall back to captured credentials.
  */
-export async function fetchLeonardoSessionCredentials(): Promise<{ idToken: string; userSub: string } | null> {
+export async function fetchLeonardoSessionCredentials(
+  siteFetch: SiteFetch = directFetch,
+): Promise<{ idToken: string; userSub: string } | null> {
   try {
-    const res = await fetch('https://app.leonardo.ai/api/auth/get-session', { credentials: 'include' });
+    const res = await siteFetch('https://app.leonardo.ai/api/auth/get-session', { credentials: 'include' });
     if (!res.ok) return null;
     const data = (await res.json()) as { session?: { accessToken?: string; cognitoSub?: string } } | null;
     const idToken = data?.session?.accessToken;
@@ -296,8 +298,9 @@ export async function fetchLeonardoSessionCredentials(): Promise<{ idToken: stri
 export async function fetchLeonardoUsage(
   idToken: string,
   userSub: string,
+  fetchFn: SiteFetch = directFetch,
 ): Promise<LeoPoll> {
-  const details = await fetchUserDetails(idToken, userSub);
+  const details = await fetchUserDetails(idToken, userSub, fetchFn);
   const now = Date.now();
   return {
     snapshot: mapToSnapshot(details, now),

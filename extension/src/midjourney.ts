@@ -24,6 +24,8 @@
 import { isRecord, ShapeError } from './shape-error';
 import { nextMonthlyReset, type ProviderUsageSnapshot, type WindowUsage } from './snapshot';
 
+import { directFetch, type SiteFetch } from './site-fetch';
+
 const API_URL = 'https://www.midjourney.com/api/user-account';
 
 /** 60,000 credits = 1 Fast minute. Stable across all paid tiers. */
@@ -87,8 +89,8 @@ interface UserAccountResponse {
   };
 }
 
-export async function fetchMidjourneyUsage(): Promise<ProviderUsageSnapshot> {
-  const res = await fetch(API_URL, {
+export async function fetchMidjourneyUsage(siteFetch: SiteFetch = directFetch): Promise<ProviderUsageSnapshot> {
+  const res = await siteFetch(API_URL, {
     credentials: 'include',
     headers: { 'X-CSRF-Protection': '1' },
   });
@@ -148,7 +150,9 @@ export function mapToSnapshot(
     label: 'Fast Hours',
     utilization,
     resetsAt,
-    windowDurationSec: THIRTY_DAY_SEC,
+    // No subscription = no billing period to pace against; 0 keeps the pace dot
+    // off (same as Perplexity) while resetsAt stays valid for the bridge.
+    windowDurationSec: subscribed ? THIRTY_DAY_SEC : 0,
     sublabelOverride: subscribed
       ? formatFastSublabel(fastMinutesUsed, fastMinutesTotal, resetMs, now)
       : 'No active subscription',
@@ -162,6 +166,7 @@ export function mapToSnapshot(
     planLabel,
     capturedAt: now,
     estimated: false,
+    ...(subscribed ? {} : { noSubscription: true }),
   };
 }
 

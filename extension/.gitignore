@@ -6,3 +6,4 @@ release/
 dist-test/
 *.tsbuildinfo
 .DS_Store
+dist-prototype/

@@ -33,6 +33,7 @@ import { CONSENT_KEY, isConsentGranted } from './consent-state';
 import { adoptIncomingOrder } from './provider-order';
 import { toWireDate } from './wire-date';
 import type { ProviderUsageSnapshot, WindowUsage } from './snapshot';
+import { startTrace, type TraceRecorder, type TraceTrigger } from './read-trace-core';
 
 // Storage keys for provider snapshots — must stay in sync with storage.ts KEYS.
 // Every web reader's storage key. Keep in sync with storage.ts KEYS. The bridge
@@ -103,6 +104,14 @@ export interface BridgeState {
 
 export type BridgeSendReason = 'snapshot' | 'heartbeat' | 'settings' | 'ping';
 
+/** What a send's read trace says started it, unless the caller says more (popup open, Refresh). */
+const REASON_TRIGGER: Record<BridgeSendReason, TraceTrigger> = {
+  snapshot: 'reading',
+  heartbeat: 'alarm',
+  settings: 'settings',
+  ping: 'startup',
+};
+
 // ── Internal state ───────────────────────────────────────────────
 
 const BRIDGE_STATUS_CAP = 50;
@@ -112,6 +121,7 @@ let inFlightPromise: Promise<BridgeResponse | null> | null = null;
 /** One follow-up send for callers that arrived while a send was in flight. */
 let followUpPromise: Promise<BridgeResponse | null> | null = null;
 let followUpReason: BridgeSendReason = 'snapshot';
+let followUpWhy: TraceTrigger | undefined;
 
 /** Debounce timer handle for scheduleBridgeSend. */
 let debounceTimer: ReturnType<typeof setTimeout> | null = null;
@@ -172,6 +182,30 @@ function isFiniteOrNull(n: unknown): n is number | null {
 }
 
 /**
+ * Swift's `Date.distantFuture` on the wire. The Mac app (2.10.5 too) treats
+ * that date as "no reset": no countdown, no pace dot, never "reset passed",
+ * and with a sublabel override it shows the override instead of a date.
+ * It's the same window the Mac builds itself for an idle Claude or Codex
+ * session (resetsAt .distantFuture, "No active session").
+ */
+export const NO_RESET_WIRE_DATE = '4001-01-01T00:00:00Z';
+export const IDLE_SESSION_TEXT = 'No active session';
+
+/**
+ * The Gemini app's 5-hour window while idle has no reset time (Google omits
+ * it until the next prompt). The Mac needs a date there, and without one the
+ * whole Gemini reading used to be left out of the sync, so the Mac kept
+ * showing the last 5-hour number. Sent as the Mac's own idle window instead:
+ * 0% as read, "No active session", no countdown or pace dot. The stored
+ * snapshot (and the popup) keep the empty reset.
+ */
+function idleForMac(snap: ProviderUsageSnapshot): ProviderUsageSnapshot['shortWindow'] {
+  const w = snap.shortWindow;
+  if (snap.provider !== 'geminiConsumer' || (w.resetsAt ?? '') !== '') return w;
+  return { ...w, resetsAt: NO_RESET_WIRE_DATE, sublabelOverride: IDLE_SESSION_TEXT };
+}
+
+/**
  * Converts a ProviderUsageSnapshot (capturedAt as ms epoch, utilization 0-100)
  * to a BridgeSnapshot (whole-second ISO dates, utilization 0-1).
  *
@@ -180,7 +214,7 @@ function isFiniteOrNull(n: unknown): n is number | null {
  * left out entirely. Exported for tests.
  */
 export function toBridgeSnapshotSafe(snap: ProviderUsageSnapshot): BridgeSnapshot | null {
-  const shortWindow = toBridgeWindow(snap.shortWindow);
+  const shortWindow = toBridgeWindow(idleForMac(snap));
   const capturedAt = toWireDate(snap.capturedAt);
   if (shortWindow === null || capturedAt === null) return null;
   const wire: BridgeSnapshot = {
@@ -353,7 +387,7 @@ function sendNative(request: BridgeRequest): Promise<{ response: unknown; error:
  * reply is stored — the Mac's native readings are user data too. With
  * `clearWebSnapshots` it also asks the Mac to drop what this browser bridged.
  */
-async function sendWithoutConsent(clearWebSnapshots = false): Promise<BridgeResponse | null> {
+async function sendWithoutConsent(clearWebSnapshots = false, t?: TraceRecorder): Promise<BridgeResponse | null> {
   const request: BridgeRequest = {
     schemaVersion: BRIDGE_SCHEMA_VERSION,
     envelopeSentAt: toWireDate(Date.now()) ?? '',
@@ -361,12 +395,42 @@ async function sendWithoutConsent(clearWebSnapshots = false): Promise<BridgeResp
     snapshots: [],
     ...(clearWebSnapshots ? { clearWebSnapshots: true } : {}),
   };
-  const { response } = await sendNative(request);
-  return isOkResponse(response) ? response : null;
+  const started = Date.now();
+  const { response, error } = await sendNative(request);
+  if (t) traceHost(t, error, started);
+  const ok = isOkResponse(response);
+  if (t && error === null) t.step('reply', ok ? 'ok' : 'sync-failed', ok ? undefined : 'host-error');
+  return ok ? response : null;
 }
 
-async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null> {
-  if (!(await hasStoredConsent())) return sendWithoutConsent();
+/** The native host step: how sendNativeMessage itself went (never its message text). */
+function traceHost(t: TraceRecorder, nativeError: string | null, started: number): void {
+  const ms = Date.now() - started;
+  if (nativeError === null) t.step('host', 'ok', undefined, ms);
+  else t.step('host', 'sync-failed', nativeError.includes('host not found') ? 'no-host' : 'native-error', ms);
+}
+
+/** One exchange with the Mac, traced as the `mac-sync` read. */
+async function doSend(reason: BridgeSendReason, why?: TraceTrigger): Promise<BridgeResponse | null> {
+  const t = startTrace('mac-sync', why ?? REASON_TRIGGER[reason]);
+  try {
+    return await exchange(t);
+  } catch (err) {
+    // After the reply only storage writes remain; before the send, storage reads.
+    if (t.last()?.step === 'reply') t.step('store', 'store-failed');
+    else t.step('snapshots', 'error');
+    throw err;
+  } finally {
+    t.end();
+  }
+}
+
+async function exchange(t: TraceRecorder): Promise<BridgeResponse | null> {
+  if (!(await hasStoredConsent())) {
+    t.step('consent', 'no-consent');
+    return sendWithoutConsent(false, t);
+  }
+  t.step('consent', 'ok');
 
   // 1. Gather provider snapshots directly from chrome.storage.local (avoids
   //    pulling in webextension-polyfill — storage.ts owns those reads in prod,
@@ -387,6 +451,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
     const wire = snap ? toBridgeSnapshotSafe(snap) : null;
     if (wire) snapshots.push(wire);
   }
+  t.step('snapshots', 'ok', snapshots.length);
 
   // 2. Gather settings and pending actions from storage
   const stored = await storageGet(['providerVisibility', 'providerOrder', 'pendingRequestedActions']);
@@ -410,10 +475,15 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   };
 
   // 4. Send over NMH (callback → promise)
+  const sendStarted = Date.now();
   const { response, error: nativeError } = await sendNative(request);
+  traceHost(t, nativeError, sendStarted);
 
   // Consent may have been withdrawn while the Mac was answering: store nothing.
-  if (!(await hasStoredConsent())) return null;
+  if (!(await hasStoredConsent())) {
+    t.step('reply', 'no-consent');
+    return null;
+  }
 
   // 5. Load current bridge state for mutation
   const state = await loadBridgeState();
@@ -427,6 +497,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
       state.lastSuccessAt = null;
     }
     await saveBridgeState(state);
+    t.step('store', 'ok');
     return null;
   }
 
@@ -439,9 +510,12 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
     state.lastHostError = { at: Date.now(), message };
     // The error frame still says which schema the host speaks; the next request uses it.
     if (typeof raw?.bridgeSchemaVersion === 'number') state.lastBridgeSchemaVersion = raw.bridgeSchemaVersion;
+    t.step('reply', 'sync-failed', 'host-error');
     await saveBridgeState(state);
+    t.step('store', 'ok');
     return null;
   }
+  t.step('reply', 'ok');
 
   // 6. Process successful response
   // Replace nativeSnapshots with the reply's complete set (C4).
@@ -498,6 +572,7 @@ async function doSend(_reason: BridgeSendReason): Promise<BridgeResponse | null>
   state.macAppPresent = typeof response.macAppPresent === 'boolean' ? response.macAppPresent : null;
   state.status = appendStatus(state.status, 'ok', `Bridge ok — Mac app ${response.macAppVersion}`);
   await saveBridgeState(state);
+  t.step('store', 'ok');
 
   return response;
 }
@@ -537,20 +612,21 @@ export async function sendRevokeNotice(): Promise<void> {
  * would miss the change the caller is flushing. All such callers share ONE
  * follow-up send that starts when the current one ends.
  */
-export function sendBridgeBatch(reason: BridgeSendReason): Promise<BridgeResponse | null> {
+export function sendBridgeBatch(reason: BridgeSendReason, why?: TraceTrigger): Promise<BridgeResponse | null> {
   if (inFlightPromise === null) {
-    inFlightPromise = doSend(reason).finally(() => {
+    inFlightPromise = doSend(reason, why).finally(() => {
       inFlightPromise = null;
     });
     return inFlightPromise;
   }
   followUpReason = reason;
+  followUpWhy = why;
   if (followUpPromise === null) {
     followUpPromise = inFlightPromise
       .catch(() => null)
       .then(() => {
         followUpPromise = null;
-        return sendBridgeBatch(followUpReason);
+        return sendBridgeBatch(followUpReason, followUpWhy);
       });
   }
   return followUpPromise;

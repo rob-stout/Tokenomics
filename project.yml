@@ -279,8 +279,8 @@ targets:
         CFBundleDisplayName: Tokenomics for Safari
         CFBundleIconFile: AppIcon
         CFBundleIconName: AppIcon
-        CFBundleShortVersionString: "1.1.5"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.1.6"
+        CFBundleVersion: "6"
         ATSApplicationFontsPath: ""
         # Required by the Mac App Store — a missing or non-UTI value is
         # rejected at upload (the archive's "No App Category" warning).
@@ -384,12 +384,28 @@ targets:
         type: folder
         buildPhase: resources
         optional: true
+    # dist-safari/diagnostics only exists in `node build.mjs --safari --diagnostics`
+    # self-test builds. A script, not a folder resource: Xcode fails the build on a
+    # missing folder reference even when xcodegen marks it optional.
+    postCompileScripts:
+      - name: Copy self-test page (diagnostics builds only)
+        basedOnDependencyAnalysis: false
+        script: |
+          SRC="$SRCROOT/extension/dist-safari/diagnostics"
+          DEST="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/diagnostics"
+          # A self-test build must never ship (scripts/distribute-appstore.sh checks too).
+          if [ "$CONFIGURATION" = "Release" ] && [ -e "$SRC" ]; then
+            echo "error: extension/dist-safari is a --diagnostics self-test build and must not go into a Release build. Run 'node extension/build.mjs --safari', then build again."
+            exit 1
+          fi
+          rm -rf "$DEST"
+          if [ -d "$SRC" ]; then ditto "$SRC" "$DEST"; fi
     info:
       path: TokenomicsSafariExtension/Info.plist
       properties:
         CFBundleDisplayName: Tokenomics for Safari
-        CFBundleShortVersionString: "1.1.5"
-        CFBundleVersion: "5"
+        CFBundleShortVersionString: "1.1.6"
+        CFBundleVersion: "6"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.Safari.web-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler

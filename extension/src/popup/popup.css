@@ -1,5 +1,24 @@
 @import './tokens.css';
 
+/* Text size (Settings › Preferences), the Mac's ladder. Type and the provider
+   icons beside it scale; padding and bar geometry don't, as on the Mac.
+   Compact (no attribute) is 1 and 400px, exactly the popup as it was before
+   the setting existed; Medium and Large widen like the Mac popover (+40, +90). */
+:root {
+  --text-scale: 1;
+  --popup-width: 400px;
+}
+
+:root[data-text-size='medium'] {
+  --text-scale: 1.15;
+  --popup-width: 440px;
+}
+
+:root[data-text-size='large'] {
+  --text-scale: 1.3;
+  --popup-width: 490px;
+}
+
 *,
 *::before,
 *::after {
@@ -10,11 +29,11 @@ html,
 body {
   margin: 0;
   padding: 0;
-  width: 400px;
+  width: var(--popup-width);
   background: var(--widget-bg);
   color: var(--widget-fg);
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   line-height: 1.4;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
@@ -24,6 +43,12 @@ body {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
+}
+
+/* Lifts the 100vh floor while the popup shrinks back after the display-mode
+   menu grew it (DisplayModeMenu), so the window can return to content height. */
+html.display-mode-shrinking .popup {
+  min-height: 0;
 }
 
 /* ── Header ─────────────────────────────────────────── */
@@ -38,7 +63,7 @@ body {
 
 .header__title {
   margin: 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
 }
@@ -50,7 +75,7 @@ body {
 }
 
 .header__estimated {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
   opacity: 0.6;
@@ -60,7 +85,7 @@ body {
 .plan-badge {
   display: inline-block;
   padding: 2px var(--s-2);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
   background: var(--widget-hover);
@@ -74,29 +99,28 @@ body {
   align-items: center;
   gap: var(--s-1);
   padding: 5px var(--s-4);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   line-height: 1.4;
+  /* No bottom rule: the tab bar is the break. This keeps the tab field off the
+     tinted banners and matches the 8px the header leaves when there's no banner. */
+  margin-bottom: var(--s-2);
 }
 
 .bridge-banner--warn {
   background: rgba(194, 106, 31, 0.08);
-  border-bottom: 1px solid rgba(194, 106, 31, 0.18);
   color: var(--warning);
 }
 
 [data-theme='dark'] .bridge-banner--warn {
   background: rgba(226, 167, 101, 0.08);
-  border-bottom-color: rgba(226, 167, 101, 0.18);
 }
 
 .bridge-banner--note {
-  border-bottom: 1px solid var(--widget-divider);
   color: var(--widget-label);
 }
 
 .bridge-banner--caution {
   background: rgba(194, 106, 31, 0.06);
-  border-bottom: 1px solid rgba(194, 106, 31, 0.12);
   color: var(--warning);
 }
 
@@ -179,7 +203,7 @@ body {
   background: transparent;
   color: var(--widget-label);
   font-family: inherit;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
@@ -200,7 +224,9 @@ body {
 .tab--selected {
   /* Fixed so the strip doesn't shift between tabs: fits the longest name
      ("ElevenLabs") with 16px either side, matching the Mac. */
-  flex: 0 0 106px;
+  /* Only the icon and name grow with the text size; the 32px of padding and
+     5px gap stay put (37 + 69 = the original 106px at Compact). */
+  flex: 0 0 calc(37px + 69px * var(--text-scale));
   gap: 5px;
   padding: 6px 16px;
   color: var(--widget-name);
@@ -214,8 +240,8 @@ body {
 }
 
 .tab__icon {
-  width: 12px;
-  height: 12px;
+  width: calc(12px * var(--text-scale));
+  height: calc(12px * var(--text-scale));
   flex-shrink: 0;
   background-size: contain;
   background-repeat: no-repeat;
@@ -229,7 +255,7 @@ body {
 }
 
 .tab__label {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
@@ -254,7 +280,8 @@ body {
 
 .tab__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-d.blue.svg); }
 .tab__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-d.blue.svg); }
-.tab__icon--grok { background-image: url(../icons/providers/grok-d.blue.svg); }
+.tab__icon--grok,
+.tab__icon--grokBot { background-image: url(../icons/providers/grok-d.blue.svg); }
 .tab__icon--perplexity { background-image: url(../icons/providers/perplexity-d.blue.svg); }
 .tab__icon--leonardo { background-image: url(../icons/providers/leonardo-d.blue.svg); }
 .tab__icon--suno { background-image: url(../icons/providers/suno-d.blue.svg); }
@@ -262,7 +289,8 @@ body {
 
 [data-theme='dark'] .tab__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-white.svg); }
 [data-theme='dark'] .tab__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-white.svg); }
-[data-theme='dark'] .tab__icon--grok { background-image: url(../icons/providers/grok-white.svg); }
+[data-theme='dark'] .tab__icon--grok,
+[data-theme='dark'] .tab__icon--grokBot { background-image: url(../icons/providers/grok-white.svg); }
 [data-theme='dark'] .tab__icon--perplexity { background-image: url(../icons/providers/perplexity-white.svg); }
 [data-theme='dark'] .tab__icon--leonardo { background-image: url(../icons/providers/leonardo-white.svg); }
 [data-theme='dark'] .tab__icon--suno { background-image: url(../icons/providers/suno-white.svg); }
@@ -292,7 +320,7 @@ body {
 }
 
 .tab-bar--text .tab__label {
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   overflow: visible;
 }
 
@@ -305,7 +333,7 @@ body {
 }
 
 .pool-group__header {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 600;
   letter-spacing: 0.04em;
   color: var(--widget-label);
@@ -317,7 +345,10 @@ body {
 
 .popup__body {
   flex: 1;
-  min-height: 140px;
+  /* One usage row (~56px) plus 12px of air, inside the 12px top/bottom padding.
+     Single-row services (Midjourney, Suno…) were left with a tall blank gap at
+     140px; taller content (multiple rows, empty states) sets its own height. */
+  min-height: 92px;
   padding: var(--s-3) var(--s-4);
   /* A column, so source notes ("Tracked by Tokenomics on macOS") can sit at the
      bottom of the panel, just above the footer bar, however short the bars are. */
@@ -356,7 +387,7 @@ body {
 .empty-state__copy {
   margin: 0;
   max-width: 260px;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   line-height: 1.5;
   color: var(--widget-label);
 }
@@ -366,7 +397,7 @@ body {
   align-items: center;
   gap: 4px;
   padding: 6px var(--s-3);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-fg);
   text-decoration: none;
@@ -380,6 +411,12 @@ body {
   background: var(--widget-hover);
 }
 
+/* The "Allow in Safari" CTA is a <button>, not a link. */
+button.empty-state__cta {
+  font-family: inherit;
+  cursor: pointer;
+}
+
 /* ── NativeFooter ────────────────────────────────────── */
 
 .native-footer {
@@ -389,7 +426,7 @@ body {
   align-items: center;
   gap: 5px;
   padding-top: 2px;
-  font-size: 9px;
+  font-size: calc(9px * var(--text-scale));
   color: var(--widget-label);
   opacity: 0.7;
 }
@@ -422,13 +459,13 @@ body {
 }
 
 .usage-bar__label {
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   font-weight: 400;
   color: var(--widget-label);
 }
 
 .usage-bar__value {
-  font-size: 17px;
+  font-size: calc(17px * var(--text-scale));
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--widget-fg);
@@ -452,8 +489,8 @@ body {
   height: 6px;
   border-radius: var(--r-pill);
   background: var(--widget-fg);
-  /* Brand Bars curve, matching the Mac app (Tokens.Motion.barFill). */
-  transition: width 500ms var(--ease-bars);
+  /* Build-in motion is played from UsageBar.tsx. A width transition here would
+     override it and slide from the previous value. */
 }
 
 .usage-bar--long .usage-bar__fill {
@@ -467,19 +504,10 @@ body {
   height: 6px;
   border-radius: 50%;
   background: var(--widget-pace);
-  /* Slower than the fill so the dot lands last (Tokens.Motion.paceSlide). */
-  transition: left 800ms var(--ease-bars);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .usage-bar__fill,
-  .usage-bar__pace {
-    transition: none;
-  }
 }
 
 .usage-bar__sublabel {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   color: var(--widget-label);
 }
 
@@ -495,14 +523,15 @@ body {
 }
 
 .sync-footer__text {
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   color: var(--widget-label);
 }
 
 .sync-footer__actions {
   display: flex;
   align-items: center;
-  gap: 2px;
+  /* SwiftUI's default HStack spacing, which the Mac footer uses around its dividers. */
+  gap: var(--s-2);
 }
 
 .sync-footer__icon-button {
@@ -525,9 +554,11 @@ body {
   color: var(--widget-fg);
 }
 
-.sync-footer__icon-button:disabled {
-  opacity: 0.4;
-  cursor: default;
+/* Spun from SyncFooter (Web Animations) for as long as a refresh runs; it skips
+   the spin under prefers-reduced-motion. It turns around the arrow's circle,
+   which sits below the box centre (SyncFooter sets REFRESH_SPIN_ORIGIN inline). */
+.sync-footer__refresh-icon {
+  display: inline-flex;
 }
 
 .sync-footer__divider {
@@ -553,7 +584,9 @@ body {
   border: 0;
   border-radius: var(--r-xs);
   background: transparent;
-  color: var(--widget-label);
+  /* Brighter than the refresh and gear either side, as on the Mac, where
+     the current display mode is the footer's one piece of state. */
+  color: var(--widget-fg);
   cursor: pointer;
   transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
 }
@@ -563,15 +596,15 @@ body {
   color: var(--widget-fg);
 }
 
-.display-mode__chevron {
-  color: var(--widget-label);
-}
-
 .display-mode__panel {
   position: absolute;
   bottom: calc(100% + 4px);
   right: 0;
   min-width: 200px;
+  /* DisplayModeMenu grows the popup to fit the menu and sets max-height to the
+     room it actually got; past that (the browser's height cap) it scrolls. */
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: var(--s-1);
   background: var(--widget-surface);
   border: 1px solid var(--widget-divider);
@@ -582,7 +615,7 @@ body {
 
 .display-mode__heading {
   padding: var(--s-2) var(--s-3) var(--s-1);
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -595,7 +628,7 @@ body {
   gap: var(--s-1);
   text-transform: none;
   letter-spacing: 0;
-  font-size: 10px;
+  font-size: calc(10px * var(--text-scale));
   font-weight: 500;
   color: var(--widget-label);
 }
@@ -611,7 +644,7 @@ body {
   background: transparent;
   color: var(--widget-name);
   font-family: inherit;
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   font-weight: 400;
   text-align: left;
   cursor: pointer;
@@ -647,7 +680,7 @@ body {
 
 .display-mode__empty {
   padding: 6px var(--s-3);
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   color: var(--widget-label);
 }
 
@@ -658,14 +691,14 @@ body {
   flex-direction: column;
   gap: var(--s-3);
   padding: var(--s-4);
-  font-size: 12px;
+  font-size: calc(12px * var(--text-scale));
   line-height: 1.5;
   color: var(--text);
 }
 
 .consent__title {
   margin: 0;
-  font-size: 15px;
+  font-size: calc(15px * var(--text-scale));
   font-weight: 600;
 }
 
@@ -722,6 +755,13 @@ body {
 
 .consent__privacy {
   align-self: center;
-  font-size: 11px;
+  font-size: calc(11px * var(--text-scale));
   color: var(--text-muted);
+}
+
+/* "Needs the Mac app": the phrase leads, then the why-line and its link(s). */
+.requirement__phrase {
+  margin: 0;
+  font-weight: 600;
+  color: var(--text);
 }

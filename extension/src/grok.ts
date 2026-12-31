@@ -26,6 +26,8 @@
 import { isRecord, ShapeError } from './shape-error';
 import { isFresh, type CachedValue, type ProviderUsageSnapshot, type WindowUsage } from './snapshot';
 
+import { directFetch, type SiteFetch } from './site-fetch';
+
 const RATE_LIMITS_URL = 'https://grok.com/rest/rate-limits';
 const DEFAULT_WINDOW_SEC = 86400; // 24h rolling window
 
@@ -99,10 +101,10 @@ export function parseSubscriptions(raw: SubscriptionsResponse): GrokPlanInfo {
 }
 
 /** null = couldn't tell (network/shape); the caller then uses the free path. */
-async function fetchPlanInfo(): Promise<GrokPlanInfo | null> {
+async function fetchPlanInfo(siteFetch: SiteFetch = directFetch): Promise<GrokPlanInfo | null> {
   // Any failure (including 401/403) is "unknown": fetchRateLimits decides auth.
   try {
-    const res = await fetch(SUBSCRIPTIONS_URL, { credentials: 'include' });
+    const res = await siteFetch(SUBSCRIPTIONS_URL, { credentials: 'include' });
     if (!res.ok) return null;
     return parseSubscriptions((await res.json()) as SubscriptionsResponse);
   } catch {
@@ -251,8 +253,8 @@ export function parseCreditsMessage(message: Uint8Array): GrokPool | null {
   };
 }
 
-async function fetchCreditsPool(): Promise<GrokPool | null> {
-  const res = await fetch(CREDITS_URL, {
+async function fetchCreditsPool(siteFetch: SiteFetch): Promise<GrokPool | null> {
+  const res = await siteFetch(CREDITS_URL, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/grpc-web+proto', 'X-Grpc-Web': '1' },
@@ -292,8 +294,8 @@ export function mapPoolToSnapshot(
 
 // ── Fetch layer ───────────────────────────────────────────────
 
-async function fetchRateLimits(): Promise<RateLimitsResponse> {
-  const res = await fetch(RATE_LIMITS_URL, {
+async function fetchRateLimits(siteFetch: SiteFetch): Promise<RateLimitsResponse> {
+  const res = await siteFetch(RATE_LIMITS_URL, {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },
@@ -317,11 +319,12 @@ async function fetchRateLimits(): Promise<RateLimitsResponse> {
  */
 export async function fetchGrokUsage(
   priorPlan: CachedValue<GrokPlanInfo> | null = null,
+  siteFetch: SiteFetch = directFetch,
 ): Promise<{ snapshot: ProviderUsageSnapshot; plan: CachedValue<GrokPlanInfo> | null }> {
-  const cached = await resolvePlanInfo(priorPlan, Date.now());
+  const cached = await resolvePlanInfo(priorPlan, Date.now(), () => fetchPlanInfo(siteFetch));
   const plan = cached?.value ?? null;
   if (plan?.paid) {
-    const pool = await fetchCreditsPool().catch((err: unknown) => {
+    const pool = await fetchCreditsPool(siteFetch).catch((err: unknown) => {
       if (err instanceof AuthError || err instanceof RateLimitError) throw err;
       return null;
     });
@@ -332,7 +335,7 @@ export async function fetchGrokUsage(
     }
     // Credits call failed or didn't decode: fall through to the query counter.
   }
-  const raw = await fetchRateLimits();
+  const raw = await fetchRateLimits(siteFetch);
   // Confirmed no active subscription → say Free; unknown stays "Grok".
   const label = plan && !plan.paid ? 'Free' : plan?.planLabel || 'Grok';
   return { snapshot: mapToSnapshot(raw, Date.now(), label), plan: cached };

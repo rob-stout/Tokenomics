@@ -97,6 +97,15 @@ else
 fi
 
 [[ -f "$DIST_SAFARI/manifest.json" ]] || die "extension/dist-safari/manifest.json still missing after build — check the build.mjs --safari output above."
+# A fresh `--diagnostics` build skips the staleness rebuild above, so check for it explicitly.
+[[ ! -e "$DIST_SAFARI/diagnostics" ]] || die "extension/dist-safari is a --diagnostics self-test build. Run 'node extension/build.mjs --safari' and re-run this script."
+# No Buy Me a Coffee (App Store guideline 3.1.1) and no inline source maps (a
+# leftover --watch build also passes the staleness check above).
+(cd "$EXT_DIR" && node build-safari.mjs check dist-safari) \
+    || die "extension/dist-safari must not ship as built. Run 'node extension/build.mjs --safari' and re-run this script."
+# Nor the read-trace log-line formatter (self-test builds only).
+(cd "$EXT_DIR" && node check-trace-bundles.mjs dist-safari) \
+    || die "extension/dist-safari carries self-test code. Run 'node extension/build.mjs --safari' and re-run this script."
 
 # ---------------------------------------------------------------------------
 # Preflight 2: xcodegen present + project current

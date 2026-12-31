@@ -6,6 +6,17 @@
    popup directory copy. */
 @import 'tokens.css';
 
+/* Settings-page contrast: muted text at 0.72 (not the shared 0.64) clears
+   4.5:1 on the cream page and the white cards. Scoped to this page so the
+   popup, which shares tokens.css, renders exactly as before. */
+:root {
+  --text-muted: rgba(14, 51, 77, 0.72);
+}
+
+[data-theme='dark'] {
+  --text-muted: rgba(230, 238, 246, 0.72);
+}
+
 *,
 *::before,
 *::after {
@@ -65,53 +76,7 @@ body {
   letter-spacing: -0.02em;
 }
 
-/* ── Section ────────────────────────────────────────────── */
-
-.options-section {
-  margin-bottom: var(--s-6);
-}
-
-.options-section__header {
-  display: flex;
-  align-items: center;
-  gap: var(--s-2);
-  margin-bottom: var(--s-3);
-}
-
-.options-section__icon {
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-  background-size: contain;
-  background-repeat: no-repeat;
-  background-position: center;
-  opacity: 0.8;
-}
-
-.options-section__icon--chatgpt {
-  background-image: url(../icons/providers/Codex-d.blue.svg);
-}
-
-[data-theme='dark'] .options-section__icon--chatgpt {
-  background-image: url(../icons/providers/Codex-white.svg);
-}
-
-.options-section__title {
-  margin: 0;
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text);
-  letter-spacing: -0.01em;
-}
-
-.options-section__description {
-  margin: 0 0 var(--s-4) 0;
-  font-size: 13px;
-  color: var(--text-muted);
-  line-height: 1.5;
-}
-
-/* Inline CTA within a section description — e.g. "Get the Mac app →". */
+/* Inline link in a section note — e.g. "see how to remove Tokenomics". */
 .options-section__link {
   color: var(--accent);
   font-weight: 500;
@@ -124,12 +89,6 @@ body {
 }
 
 /* ── Provider icons (options page, 20px) ────────────────── */
-
-.options-section__icon--providers {
-  /* Generic providers icon — uses the Tokenomics icon as a stand-in. */
-  background-image: url(../icons/icon-32.png);
-  background-size: contain;
-}
 
 .toggle-row__icon {
   width: 20px;
@@ -158,7 +117,8 @@ body {
 .toggle-row__icon--chatgpt { background-image: url(../icons/providers/Codex-d.blue.svg); }
 .toggle-row__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-d.blue.svg); }
 .toggle-row__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-d.blue.svg); }
-.toggle-row__icon--grok { background-image: url(../icons/providers/grok-d.blue.svg); }
+.toggle-row__icon--grok,
+.toggle-row__icon--grokBot { background-image: url(../icons/providers/grok-d.blue.svg); }
 .toggle-row__icon--perplexity { background-image: url(../icons/providers/perplexity-d.blue.svg); }
 .toggle-row__icon--leonardo { background-image: url(../icons/providers/leonardo-d.blue.svg); }
 .toggle-row__icon--suno { background-image: url(../icons/providers/suno-d.blue.svg); }
@@ -167,30 +127,19 @@ body {
 [data-theme='dark'] .toggle-row__icon--chatgpt { background-image: url(../icons/providers/Codex-white.svg); }
 [data-theme='dark'] .toggle-row__icon--geminiConsumer { background-image: url(../icons/providers/Gemini-white.svg); }
 [data-theme='dark'] .toggle-row__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-white.svg); }
-[data-theme='dark'] .toggle-row__icon--grok { background-image: url(../icons/providers/grok-white.svg); }
+[data-theme='dark'] .toggle-row__icon--grok,
+[data-theme='dark'] .toggle-row__icon--grokBot { background-image: url(../icons/providers/grok-white.svg); }
 [data-theme='dark'] .toggle-row__icon--perplexity { background-image: url(../icons/providers/perplexity-white.svg); }
 [data-theme='dark'] .toggle-row__icon--leonardo { background-image: url(../icons/providers/leonardo-white.svg); }
 [data-theme='dark'] .toggle-row__icon--suno { background-image: url(../icons/providers/suno-white.svg); }
 [data-theme='dark'] .toggle-row__icon--udio { background-image: url(../icons/providers/udio-white.svg); }
 
 /* Site-name mode hides every vendor logo on the options page too. */
-[data-labels='text'] .toggle-row__icon,
-[data-labels='text'] .options-section__icon--chatgpt {
+[data-labels='text'] .toggle-row__icon {
   display: none;
 }
 
-/* ── Toggle group ────────────────────────────────────────── */
-
-.toggle-group {
-  position: relative; /* rows measure offsetTop from here while dragging */
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--r-sm);
-  overflow: hidden;
-}
+/* ── Provider rows ────────────────────────────────────────── */
 
 .toggle-row {
   display: flex;
@@ -222,11 +171,12 @@ body {
   font-size: 14px;
   font-weight: 500;
   color: var(--text);
+  overflow-wrap: anywhere;
 }
 
 .toggle-row__helper {
   font-size: 12px;
-  color: var(--text-subtle);
+  color: var(--text-muted);
 }
 
 /* ── Toggle switch ───────────────────────────────────────── */
@@ -368,7 +318,7 @@ body {
 
 .radio-option__helper {
   font-size: 12px;
-  color: var(--text-subtle);
+  color: var(--text-muted);
   margin-top: 2px;
 }
 
@@ -468,12 +418,7 @@ body {
   background: var(--surface-2);
 }
 
-/* ── API key rows (ElevenLabs, Leonardo) ─────────────────── */
-
-.options-section__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-d.blue.svg); }
-.options-section__icon--leonardo   { background-image: url(../icons/providers/leonardo-d.blue.svg); }
-[data-theme='dark'] .options-section__icon--elevenlabs { background-image: url(../icons/providers/elevenlabs-white.svg); }
-[data-theme='dark'] .options-section__icon--leonardo   { background-image: url(../icons/providers/leonardo-white.svg); }
+/* ── API key field (ElevenLabs, Leonardo) ─────────────────── */
 
 .key-row {
   display: flex;
@@ -533,7 +478,7 @@ body {
 
 .toggle-row--sortable {
   position: relative;
-  cursor: grab;
+  cursor: pointer;
   touch-action: none;
   user-select: none;
   background: var(--surface);
@@ -549,18 +494,813 @@ body {
 
 .order-handle {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
   padding: 0;
   border: none;
+  border-radius: var(--r-xs);
   background: none;
-  color: var(--text-subtle);
+  color: var(--text-muted);
   font: inherit;
-  cursor: inherit;
+  cursor: grab;
+}
+
+.order-handle:hover {
+  background: var(--bg-2);
+}
+
+.toggle-row--dragging .order-handle {
+  cursor: grabbing;
 }
 
 .order-handle:focus-visible {
   outline: 2px solid var(--accent);
+  outline-offset: 0;
+}
+
+
+
+/* ── Settings sections ───────────────────────────────────────
+   After the Mac settings: a small uppercase label over a card of rows. Labels,
+   descriptions and notes are inset to line up with the rows' content. */
+
+.settings-section {
+  margin-bottom: var(--s-6);
+}
+
+.settings-section__label {
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-4);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.settings-section__description {
+  margin: 0 0 var(--s-3);
+  padding: 0 var(--s-4);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.settings-section__footer {
+  margin-top: var(--s-2);
+  padding: 0 var(--s-4);
+}
+
+.settings-section__note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.settings-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+
+/* A radio list is the card's whole content, so it drops its own frame. */
+.settings-card > .radio-group {
+  border: 0;
+  border-radius: 0;
+}
+
+.radio-option__helper {
+  display: block;
+}
+
+/* ── Rows ─────────────────────────────────────────────────── */
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid var(--border);
+}
+
+.settings-row--action,
+.settings-row--toggle {
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.settings-row--action:hover,
+.settings-row--toggle:hover {
+  background: var(--bg-2);
+}
+
+/* Inset, so the card's rounded clip can't cut it off. */
+.settings-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* The row gap is 12px; 4px more after the icon makes icon → text 16px,
+   matching the row's 16px left padding. */
+.settings-row__icon {
+  flex-shrink: 0;
+  display: inline-flex;
+  width: 24px;
+  margin-right: 4px;
+  justify-content: center;
+  color: var(--text-muted);
+}
+
+/* Row glyphs are drawn on a 16-unit grid; shown at 24px (1.5×) with the
+   stroke thinned so the line weight on screen stays at 1.25px. */
+.settings-row__icon svg {
+  width: 24px;
+  height: 24px;
+  stroke-width: 0.833;
+}
+
+.settings-row__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.settings-row__label {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.settings-row__helper {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+
+.settings-row__value {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.settings-row__trail {
+  flex-shrink: 0;
+  display: inline-flex;
+  width: 16px;
+  color: var(--text-muted);
+}
+
+.settings-row--danger .settings-row__icon,
+.settings-row--danger .settings-row__label {
+  color: var(--danger);
+}
+
+.status-text {
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.status-text--ok { color: var(--success); }
+.status-text--warning { color: var(--warning-text); }
+
+/* ── Provider list (reorder + show/hide + open) ───────────── */
+
+.provider-list {
+  position: relative; /* rows measure offsetTop from here while dragging */
+  display: flex;
+  flex-direction: column;
+}
+
+/* The provider's name opens its settings; the whole row does on click. */
+.provider-row__open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: inherit;
+}
+
+.provider-row__open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--r-xs);
+}
+
+/* Hidden providers read as off, like the Mac's dimmed rows: the logo fades and
+   the name drops to muted; the description stays readable. */
+.toggle-row--hidden .toggle-row__icon {
+  opacity: 0.4;
+}
+
+.toggle-row--hidden .toggle-row__label {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.toggle-switch:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.toggle-switch:focus-visible {
+  outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+/* ── Detail views (drill-in) ─────────────────────────────── */
+
+.back-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 0 var(--s-3) calc(-1 * var(--s-2));
+  padding: 4px var(--s-2) 4px 4px;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.back-button:hover {
+  background: var(--bg-2);
+}
+
+.back-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.detail__title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+}
+
+.detail__icon {
+  width: 28px;
+  height: 28px;
+  opacity: 1;
+}
+
+.detail__title {
+  min-width: 0;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* Focused by script on open, for screen readers; not a control, so no ring. */
+.detail__title:focus {
+  outline: none;
+}
+
+.detail__subtitle {
+  margin: var(--s-1) 0 0;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.detail__status {
+  margin: var(--s-1) 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.detail__lede {
+  margin: 0 0 var(--s-4);
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* The view that opens slides in from the side it came from. */
+.view--forward {
+  animation: view-in-forward var(--dur) var(--ease) both;
+}
+
+.view--back {
+  animation: view-in-back var(--dur) var(--ease) both;
+}
+
+@keyframes view-in-forward {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+
+@keyframes view-in-back {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .view--forward,
+  .view--back {
+    animation: none;
+  }
+}
+
+/* ── API key panel ───────────────────────────────────────── */
+
+.key-panel {
+  padding: var(--s-3) var(--s-4);
+}
+
+/* ── About ───────────────────────────────────────────────── */
+
+.about {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-4);
+}
+
+.about__icon {
+  flex-shrink: 0;
+  border-radius: 10px;
+}
+
+.about__name {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.about__meta {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.about__description {
+  margin: 0 0 var(--s-6);
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.about__legal {
+  margin: 0;
+  padding: 0 var(--s-4);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+/* ── Report a problem ────────────────────────────────────── */
+
+.report__text {
+  display: block;
+  width: 100%;
+  margin: 0 0 var(--s-3);
+  /* No bottom padding: overflowing lines would show through it half-cut.
+     The box ends on a whole line (rows), under the scroll fade. */
+  padding: var(--s-3) var(--s-4) 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  resize: vertical;
+}
+
+.report__text:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.report__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+  margin-bottom: var(--s-3);
+}
+
+.report__copy-status {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--success);
+}
+
+.report__copy-status--error {
+  color: var(--danger);
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 6px var(--s-4);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.button:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ink-700 / ink-800 behind white: 6.5:1 and 12:1 (brand-600 was 4.05:1). */
+.button--primary {
+  color: var(--white);
+  background: var(--ink-700);
+  border-color: transparent;
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--ink-800);
+}
+
+.button--danger {
+  color: var(--bg);
+  background: var(--danger);
+  border-color: transparent;
+}
+
+.button--danger:hover:not(:disabled) {
+  background: var(--danger);
+  filter: brightness(0.92);
+}
+
+.button--danger-outline {
+  gap: var(--s-2);
+  color: var(--danger);
+  border-color: var(--border-strong);
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* ── Utilities ───────────────────────────────────────────── */
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Small sheets (Safari can show settings narrow): less side padding. */
+@media (max-width: 480px) {
+  .options-page {
+    padding: var(--s-5) var(--s-3);
+  }
+}
+
+/* ── Text size sample ────────────────────────────────────── */
+
+.text-size-sample {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  color: var(--widget-label);
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── AI Connections rows ─────────────────────────────────────
+   Only rows with a page of their own (a chevron) show a pointer; the rest
+   are moved by their handle and changed by their switch. */
+
+.toggle-row--sortable:not(.toggle-row--page) {
+  cursor: default;
+}
+
+.toggle-row--sortable:not(.toggle-row--page):hover {
+  background: var(--surface);
+}
+
+/* Safari: the row's own "Allow" for a site that isn't allowed yet. */
+.row-action {
+  flex-shrink: 0;
+  padding: 4px var(--s-3);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+  cursor: pointer;
+}
+
+a.row-action {
+  text-decoration: none;
+}
+
+.row-action:hover {
+  background: var(--surface-2);
+}
+
+.row-action:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* ── Your data ───────────────────────────────────────────── */
+
+.data-action {
+  padding: 0 var(--s-4);
+}
+
+.confirm {
+  padding: var(--s-4);
+  background: var(--surface);
+  border: 1px solid var(--danger);
   border-radius: var(--r-sm);
 }
 
+.confirm__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.confirm__body {
+  margin: var(--s-1) 0 var(--s-3);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.confirm__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+}
+
+/* ── Report scroll cue ───────────────────────────────────── */
+
+.report__box {
+  position: relative;
+  margin: 0 0 var(--s-3);
+}
+
+.report__box .report__text {
+  margin: 0;
+}
+
+/* A fade at the bottom edge while more of the report is below. */
+.report__box--more::after {
+  content: '';
+  position: absolute;
+  left: 1px;
+  right: 1px;
+  bottom: 1px;
+  height: 40px;
+  border-radius: 0 0 var(--r-sm) var(--r-sm);
+  background: linear-gradient(to bottom, transparent, var(--surface));
+  pointer-events: none;
+}
+
+.button svg {
+  margin-left: var(--s-1);
+}
+
+.button--danger-outline svg {
+  margin-left: 0;
+}
+
+/* Live regions stay in the page; empty ones take no room. */
+.key-row__status:empty {
+  margin: 0;
+}
+
+/* ── Checkbox (report options) ───────────────────────────── */
+
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0 0 var(--s-3);
+  font-size: 13px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.checkbox input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+}
+
+.checkbox input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A settings switch ends where the chevrons' stroke ends (not their 16px box):
+   the chevron is drawn 5px in from its box's right edge. */
+.settings-row--toggle > .toggle-switch {
+  margin-right: 5px;
+}
+
+/* ── AI Connections: sections, source icons, requirements ─────
+   "In your popup" (shown, in tab order) over "More services" (off, by kind).
+   Section headings are sentence case, a step up from the uppercase kind
+   labels under them. */
+
+.connections-heading {
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-1);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.connections-heading--more {
+  margin-top: calc(var(--s-5) + 20px);
+}
+
+.connections-kind {
+  margin-top: var(--s-4);
+}
+
+.connections-kind__label {
+  margin: 0 0 var(--s-2);
+  padding: 0 var(--s-4);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.connections-empty {
+  margin: 0;
+  padding: var(--s-3) var(--s-4);
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* Off services: a mild dim on the logo, the words stay readable. */
+.toggle-row--off .toggle-row__icon {
+  opacity: 0.55;
+}
+
+/* Second line: where it's read, then the status. */
+.source-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.source-status--attention {
+  color: var(--text);
+}
+
+.source-status__icons {
+  display: inline-flex;
+  flex-shrink: 0;
+  gap: 3px;
+}
+
+.source-status__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The key under AI Connections' subtitle: what the two icons mean. */
+.source-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2) var(--s-5);
+  margin: var(--s-3) 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.source-key__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* What a service needs (the Mac app, Cursor) and the links to get it. */
+.settings-card--padded {
+  padding: var(--s-4);
+}
+
+.requirement-block__phrase {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.requirement-block__why {
+  margin: var(--s-1) 0 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-muted);
+}
+
+.requirement-block__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-3);
+}
+
+.requirement-block--compact {
+  /* Lines up with the pool's name: row padding + 20px logo + gap. */
+  padding: 0 var(--s-4) var(--s-3) calc(var(--s-4) + 20px + var(--s-3));
+}
+
+.settings-section__note a {
+  color: var(--accent);
+}
+
+.requirement-block--compact .requirement-block__links {
+  margin-top: 0;
+}
+
+.requirement-block__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 var(--s-3);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  text-decoration: none;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-xs);
+}
+
+.requirement-block__link:hover {
+  background: var(--bg-2);
+}
+
+.requirement-block__link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 

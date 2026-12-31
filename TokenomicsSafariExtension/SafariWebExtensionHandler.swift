@@ -23,6 +23,11 @@ import os
 final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
 
     private static let log = Logger(subsystem: "com.robstout.tokenomics.safari.extension", category: "bridge")
+    #if DEBUG
+    /// Self-test lines (`.notice`, so they persist): read with
+    /// `log show --predicate 'subsystem == "com.robstout.tokenomics.safari.extension" AND category == "selftest"'`.
+    private static let selfTestLog = Logger(subsystem: "com.robstout.tokenomics.safari.extension", category: "selftest")
+    #endif
 
     func beginRequest(with context: NSExtensionContext) {
         guard let requestData = Self.extractMessageData(from: context) else {
@@ -30,6 +35,17 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
             Self.complete(context: context, response: Self.errorResponse("no message payload"))
             return
         }
+
+        #if DEBUG
+        // Self-test lines from a `--diagnostics` extension build go to the
+        // unified log, never to the bridge. Release builds don't compile this:
+        // the message falls through to the decoder below and is rejected.
+        if let selfTest = SelfTestLogMessage.parse(requestData) {
+            Self.selfTestLog.notice("\(selfTest.logText, privacy: .public)")
+            Self.completeSelfTest(context: context)
+            return
+        }
+        #endif
 
         // Same decoder as the Chromium host: a newer schemaVersion is accepted when the
         // message still decodes, and one bad snapshot is dropped rather than the message.
@@ -120,6 +136,14 @@ final class SafariWebExtensionHandler: NSObject, NSExtensionRequestHandling {
         }
         context.completeRequest(returningItems: [responseItem], completionHandler: nil)
     }
+
+    #if DEBUG
+    private static func completeSelfTest(context: NSExtensionContext) {
+        let responseItem = NSExtensionItem()
+        responseItem.userInfo = [SFExtensionMessageKey: ["ok": true]]
+        context.completeRequest(returningItems: [responseItem], completionHandler: nil)
+    }
+    #endif
 
     // MARK: - Helpers (mirror TokenomicsBridge/main.swift)
 

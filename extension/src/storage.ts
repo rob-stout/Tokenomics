@@ -6,6 +6,8 @@ import type { AuthState, BackoffState, CachedValue, ProviderUsageSnapshot } from
 import type { RenewalState } from './renewal';
 import type { ExtensionMessage } from './messages';
 import { CONSENT_VERSION, isConsentGranted } from './consent-state';
+import { withTimeout } from './timeout';
+import { parseTextSize, type TextSize } from './text-size';
 import {
   decryptSecret,
   encryptSecret,
@@ -13,11 +15,15 @@ import {
   isEncryptedSecret,
   memoryArea,
   migrateStoredSecrets,
+  refuseCryptoKeysWhen,
+  removeKeyStore,
+  SECRET_STEP_TIMEOUT_MS,
   removedFlagKey,
   type KeyStore,
   type KeyStoreFailure,
   type StorageAreaLike,
 } from './secrets';
+import { cryptoKeysDeadlockHere } from './background-context';
 
 const KEYS = {
   selectedTab: 'selectedTab',
@@ -152,7 +158,16 @@ function sessionArea(): StorageAreaLike {
   return fallbackSession;
 }
 
-let keyStore: KeyStore = indexedDbKeyStore();
+// The Safari build must never store or read a CryptoKey from a service worker
+// (it deadlocks the extension; see refuseCryptoKeysWhen). Its background is a
+// page, so this is a guard against the manifest regressing. Checked per call,
+// so pages (popup, options) that import this module are never affected.
+// Chrome and Edge workers store CryptoKeys fine; esbuild drops the guard there.
+declare const __SAFARI_BUILD__: boolean | undefined;
+let keyStore: KeyStore =
+  typeof __SAFARI_BUILD__ !== 'undefined' && __SAFARI_BUILD__ === true
+    ? refuseCryptoKeysWhen(() => cryptoKeysDeadlockHere(true), indexedDbKeyStore())
+    : indexedDbKeyStore();
 
 /** Tests swap in an in-memory store (node has no IndexedDB). */
 export function setKeyStoreForTests(store: KeyStore): void {
@@ -173,7 +188,7 @@ async function setSessionSecret(items: Record<string, unknown>): Promise<void> {
  */
 export async function clearSecrets(): Promise<void> {
   await sessionArea().clear().catch(() => undefined);
-  await keyStore.remove().catch((err) => console.warn('[tokenomics] could not delete the key store', err));
+  await removeKeyStore(keyStore).catch((err) => console.warn('[tokenomics] could not delete the key store', err));
 }
 
 /**
@@ -589,15 +604,7 @@ const READER_STATE_STORAGE: Record<ApiKeyProvider, string[]> = {
  * deletes an old plaintext key instead of keeping it.
  */
 export async function getApiKey(provider: ApiKeyProvider): Promise<string | null> {
-  const storageKey = API_KEY_STORAGE[provider];
-  const result = await browser.storage.local.get(storageKey);
-  const raw = result[storageKey];
-  // A pre-1.1.5 plaintext key not yet migrated: still the user's key, so use it.
-  if (typeof raw === 'string') return raw.length > 0 ? raw : null;
-  if (!isEncryptedSecret(raw)) return null;
-  const key = await decryptSecret(raw, keyStore);
-  if (key === null) console.warn(`[tokenomics] ${provider} API key could not be decrypted; treating it as not set`);
-  return key;
+  return (await lookupApiKey(provider)).key;
 }
 
 /** Throws (storing nothing) if the key can't be encrypted. */
@@ -608,7 +615,7 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
   if (!(await hasConsent())) {
     // Revoked while encrypting: the revoke may have deleted the key store
     // before encryptSecret created it, which would leave an orphan key.
-    await keyStore.remove().catch(() => undefined);
+    await removeKeyStore(keyStore).catch(() => undefined);
     return;
   }
   await setProviderData({ [API_KEY_STORAGE[provider]]: encrypted });
@@ -623,7 +630,8 @@ export async function setApiKey(provider: ApiKeyProvider, key: string): Promise<
  */
 export async function canStoreApiKeyNow(): Promise<boolean> {
   if (!(await hasConsent())) return false;
-  return keyStore.probe().catch(() => false);
+  // probe() limits its own steps; this also bounds a store that doesn't.
+  return withTimeout('probe key store', 2 * SECRET_STEP_TIMEOUT_MS, () => keyStore.probe()).catch(() => false);
 }
 
 /** Why the migration deleted this provider's old key, or null if it didn't. */
@@ -872,3 +880,67 @@ export async function getUdioBackoff(): Promise<BackoffState | null> {
 export async function setUdioBackoff(state: BackoffState | null): Promise<void> {
   return setBackoffForKey(KEYS.udioBackoff, state);
 }
+
+// ── API key lookup with its state (read traces) ─────────────
+
+export type ApiKeyLookup = { key: string; state: 'ok' } | { key: null; state: 'none' | 'undecryptable' };
+
+/**
+ * getApiKey, also saying whether a stored key failed to decrypt, so a read
+ * trace can tell "no key" from "key store error". The same single storage
+ * read; the key itself never leaves the background.
+ */
+export async function lookupApiKey(provider: ApiKeyProvider): Promise<ApiKeyLookup> {
+  const storageKey = API_KEY_STORAGE[provider];
+  const raw = (await browser.storage.local.get(storageKey))[storageKey];
+  // A pre-1.1.5 plaintext key not yet migrated: still the user's key, so use it.
+  if (typeof raw === 'string') return raw.length > 0 ? { key: raw, state: 'ok' } : { key: null, state: 'none' };
+  if (!isEncryptedSecret(raw)) return { key: null, state: 'none' };
+  const key = await decryptSecret(raw, keyStore);
+  if (key === null) {
+    console.warn(`[tokenomics] ${provider} API key could not be decrypted; treating it as not set`);
+    return { key: null, state: 'undecryptable' };
+  }
+  return { key, state: 'ok' };
+}
+
+// ── Popup text size ─────────────────────────────────────────
+//
+// Local to this browser profile (the Mac sync schema has no text-size field).
+// Cleared with everything else by "Stop reading and delete my data".
+
+export const TEXT_SIZE_KEY = 'textSize';
+
+export async function getTextSize(): Promise<TextSize> {
+  const result = await browser.storage.local.get(TEXT_SIZE_KEY);
+  return parseTextSize(result[TEXT_SIZE_KEY]);
+}
+
+export async function setTextSize(size: TextSize): Promise<void> {
+  await browser.storage.local.set({ [TEXT_SIZE_KEY]: size });
+}
+
+// ── Per-provider status keys (settings "Last read", problem report) ──
+//
+// Read-only view of where each web reader keeps its reading, sign-in state and
+// rate-limit backoff, so the settings page can describe a provider's state
+// without knowing storage layout. Providers the Mac app reads have none.
+
+export interface ProviderStatusKeys {
+  snapshot: string;
+  auth?: string;
+  backoff?: string;
+}
+
+export const PROVIDER_STATUS_KEYS: Partial<Record<ProviderId, ProviderStatusKeys>> = {
+  claude: { snapshot: KEYS.claudeSnapshot, auth: KEYS.claudeAuth, backoff: KEYS.claudeBackoff },
+  chatgpt: { snapshot: KEYS.chatgptSnapshot, auth: KEYS.chatgptAuth },
+  midjourney: { snapshot: KEYS.midjourneySnapshot, auth: KEYS.midjourneyAuth, backoff: KEYS.midjourneyBackoff },
+  geminiConsumer: { snapshot: KEYS.geminiConsumerSnapshot },
+  elevenlabs: { snapshot: KEYS.elevenLabsSnapshot, auth: KEYS.elevenLabsAuth, backoff: KEYS.elevenLabsBackoff },
+  grok: { snapshot: KEYS.grokSnapshot, auth: KEYS.grokAuth, backoff: KEYS.grokBackoff },
+  perplexity: { snapshot: KEYS.perplexitySnapshot, auth: KEYS.perplexityAuth, backoff: KEYS.perplexityBackoff },
+  leonardo: { snapshot: KEYS.leonardoSnapshot, auth: KEYS.leonardoAuth, backoff: KEYS.leonardoBackoff },
+  suno: { snapshot: KEYS.sunoSnapshot },
+  udio: { snapshot: KEYS.udioSnapshot, auth: KEYS.udioAuth, backoff: KEYS.udioBackoff },
+};
