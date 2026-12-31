@@ -29,7 +29,10 @@ public static class RingIcon
             var fill = double.IsNaN(ring.Fill) ? 0 : Math.Clamp(ring.Fill, 0, 1);
             // Below 24 px the pace dot is a smudge. At the very start or end it says nothing.
             var showDot = size >= 24 && ring.Pace is > 0.01 and < 0.99;
+            // Moved half a pixel at most, so its edges land on whole pixels and its outline stays clear.
             var (dotX, dotY) = Point(ring.Pace, radius);
+            var offset = Math.Round(stroke) % 2 / 2;
+            (dotX, dotY) = (Math.Round(dotX - offset) + offset, Math.Round(dotY - offset) + offset);
             var (startX, startY) = Point(0, radius);
             var (endX, endY) = Point(fill, radius);
             for (var i = 0; i < pixels.Length; i++)
@@ -44,7 +47,12 @@ public static class RingIcon
                     var distance = turn <= fill ? fromLine : Math.Min(Distance(x, y, startX, startY), Distance(x, y, endX, endY));
                     Blend(i, distance, stroke / 2, fillOpacity);
                 }
-                if (showDot) Blend(i, Distance(x, y, dotX, dotY), 0.9 * unit, 1);
+                if (!showDot) continue;
+                // As wide as its ring, with a clear one-pixel outline: the taskbar shows through it, so
+                // the dot stands out from the fill on light and dark alike.
+                var fromDot = Distance(x, y, dotX, dotY);
+                pixels[i] *= 1 - Math.Clamp(stroke / 2 + 1 - fromDot + 0.5, 0, 1);
+                Blend(i, fromDot, stroke / 2, 1);
             }
         }
 

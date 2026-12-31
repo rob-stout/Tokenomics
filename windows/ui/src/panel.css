@@ -61,7 +61,7 @@ section + section { position: relative; margin-top: 8px; }
 .bar-top strong { font: 600 calc(20px + var(--more)) / 1.2 'Segoe UI Variable Display', 'Segoe UI', system-ui, sans-serif; font-variant-numeric: tabular-nums; color: var(--win-text-muted); }
 .track { position: relative; height: 6px; margin: 5px 0 6px; border-radius: 3px; background: var(--win-bar-track); }
 .fill { height: 6px; border-radius: 3px; background: var(--win-bar-fill); animation: fill 0.5s cubic-bezier(0.25, 0.46, 0.45, 0.94); }
-.pace { position: absolute; top: 0; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--win-pace-dot); animation: slide 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94); }
+.pace { position: absolute; top: 0; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; background: var(--win-pace-dot); box-shadow: 0 0 0 1px var(--win-surface); animation: slide 0.8s cubic-bezier(0.25, 0.46, 0.45, 0.94); }
 @keyframes fill { from { width: 0; } }
 @keyframes slide { from { left: 0; } }
 .note { font-size: var(--caption); color: var(--win-text-muted); }
