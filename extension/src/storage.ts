@@ -7,6 +7,7 @@ import type { RenewalState } from './renewal';
 import type { ExtensionMessage } from './messages';
 import { CONSENT_VERSION, isConsentGranted } from './consent-state';
 import { withTimeout } from './timeout';
+import { parsePopupColor, type PopupColor } from './popup-color';
 import { parseTextSize, type TextSize } from './text-size';
 import {
   decryptSecret,
@@ -918,6 +919,20 @@ export async function getTextSize(): Promise<TextSize> {
 
 export async function setTextSize(size: TextSize): Promise<void> {
   await browser.storage.local.set({ [TEXT_SIZE_KEY]: size });
+}
+
+// ── Popup color ─────────────────────────────────────────────
+// Local to this browser profile, like the text size.
+
+export const POPUP_COLOR_KEY = 'popupColor';
+
+export async function getPopupColor(): Promise<PopupColor> {
+  const result = await browser.storage.local.get(POPUP_COLOR_KEY);
+  return parsePopupColor(result[POPUP_COLOR_KEY]);
+}
+
+export async function setPopupColor(color: PopupColor): Promise<void> {
+  await browser.storage.local.set({ [POPUP_COLOR_KEY]: color });
 }
 
 // ── Per-provider status keys (settings "Last read", problem report) ──

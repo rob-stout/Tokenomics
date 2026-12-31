@@ -55,7 +55,8 @@ import { applySiteTabStateChanges, parseSiteTabStates, SITE_TAB_STATE_KEYS, type
 import { ProviderTabBar } from './components/ProviderTabBar';
 import { SyncFooter } from './components/SyncFooter';
 import { UsageBar } from './components/UsageBar';
-import { getGroupByCompany, getTextSize, TEXT_SIZE_KEY } from '../storage';
+import { getGroupByCompany, getPopupColor, getTextSize, POPUP_COLOR_KEY, TEXT_SIZE_KEY } from '../storage';
+import { applyPopupColor, parsePopupColor } from '../popup-color';
 import { applyTextSize, parseTextSize } from '../text-size';
 import {
   bridgeBannerKind,
@@ -680,9 +681,13 @@ window
 // Asked for before the consent check below, so it lands before the first
 // paint; also follows a change made in settings while the popup is open.
 void getTextSize().then((size) => applyTextSize(document.documentElement, size));
+void getPopupColor().then((color) => applyPopupColor(document.documentElement, color));
 browser.storage.onChanged.addListener((changes, area) => {
   if (area === 'local' && TEXT_SIZE_KEY in changes) {
     applyTextSize(document.documentElement, parseTextSize(changes[TEXT_SIZE_KEY]?.newValue));
+  }
+  if (area === 'local' && POPUP_COLOR_KEY in changes) {
+    applyPopupColor(document.documentElement, parsePopupColor(changes[POPUP_COLOR_KEY]?.newValue));
   }
 });
 

@@ -218,6 +218,7 @@ test('routes: every page round-trips through its hash; unknown hashes are the to
     { kind: 'provider', id: 'elevenlabs' },
     { kind: 'provider', id: 'leonardo' },
     { kind: 'textSize' },
+    { kind: 'color' },
     { kind: 'about' },
     { kind: 'report' },
   ];
@@ -225,6 +226,7 @@ test('routes: every page round-trips through its hash; unknown hashes are the to
   assert.equal(hashForRoute({ kind: 'connections' }), '#connections');
   assert.equal(hashForRoute({ kind: 'provider', id: 'chatgpt' }), '#provider/chatgpt');
   assert.equal(hashForRoute({ kind: 'textSize' }), '#text-size');
+  assert.equal(hashForRoute({ kind: 'color' }), '#color');
   for (const junk of ['', '#', '#nope', '#provider/', '#provider/notreal', '#provider/claude/x']) {
     assert.deepEqual(routeFromHash(junk), { kind: 'home' }, junk);
   }

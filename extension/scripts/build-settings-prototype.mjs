@@ -82,7 +82,7 @@ function inlineIcons(text, icons) {
 const stripImports = (css) => css.replace(/@import\s+['"][^'"]+['"];?/g, '');
 
 const icons = await iconMap();
-const tokens = await readFile('src/popup/tokens.css', 'utf8');
+const tokens = (await readFile('src/popup/colors.generated.css', 'utf8')) + stripImports(await readFile('src/popup/tokens.css', 'utf8'));
 const optionsCss = inlineIcons(tokens + stripImports(await readFile('src/options/options.css', 'utf8')), icons);
 // The popup window sizes itself to its content; in a frame, the 100vh floor
 // would make the content the frame's size instead, so it's lifted here.

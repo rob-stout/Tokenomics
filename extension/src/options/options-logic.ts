@@ -249,6 +249,7 @@ export type SettingsRoute =
   | { kind: 'provider'; id: ProviderId; from?: CompanyKey }
   | { kind: 'company'; key: CompanyKey }
   | { kind: 'textSize' }
+  | { kind: 'color' }
   | { kind: 'about' }
   | { kind: 'report' };
 
@@ -296,6 +297,8 @@ export function hashForRoute(route: SettingsRoute): string {
       return `#company/${route.key}`;
     case 'textSize':
       return '#text-size';
+    case 'color':
+      return '#color';
     case 'about':
       return '#about';
     case 'report':
@@ -325,6 +328,7 @@ export function routeFromHash(hash: string): SettingsRoute {
   if (company) return isCompanyKey(company[1]) ? { kind: 'company', key: company[1] } : { kind: 'connections' };
   if (value === 'connections') return { kind: 'connections' };
   if (value === 'text-size') return { kind: 'textSize' };
+  if (value === 'color') return { kind: 'color' };
   if (value === 'about') return { kind: 'about' };
   if (value === 'report') return { kind: 'report' };
   return { kind: 'home' };

@@ -62,6 +62,13 @@ export const IconTextSize = () => (
   </Glyph>
 );
 
+export const IconColor = () => (
+  <Glyph>
+    <circle cx="8" cy="8" r="6" />
+    <path d="M8 2V14M8 5H13.2M8 8H14M8 11H13.2" />
+  </Glyph>
+);
+
 export const IconGroup = () => (
   <Glyph>
     <rect x="1.5" y="3" width="13" height="10" rx="2" />

@@ -5,22 +5,25 @@ import type { ExtensionMessage } from '../messages';
 import {
   getGroupByCompany,
   getShowSiteNames,
+  getPopupColor,
   getTextSize,
   grantConsent,
   hasConsent,
   revokeConsentAndClear,
   setGroupByCompany,
   setShowSiteNames,
+  setPopupColor,
   setTextSize,
 } from '../storage';
 import { useTextLabels } from '../label-mode';
 import { TEXT_LABELS_ONLY } from '../labels';
 import { ConsentScreen } from '../popup/components/ConsentScreen';
+import { DEFAULT_POPUP_COLOR, POPUP_COLOR_LABELS, type PopupColor } from '../popup-color';
 import { DEFAULT_TEXT_SIZE, TEXT_SIZE_LABELS, type TextSize } from '../text-size';
 import { HELP_URL, TRYTOKENOMICS_URL, UNINSTALL_HELP_URL } from '../urls';
 import { AboutDetail } from './components/AboutDetail';
 import { CoffeeRow } from './components/CoffeeRow';
-import { IconBug, IconConnections, IconGroup, IconInfo, IconLabels, IconLaptop, IconStar, IconTextSize, IconTrash } from './components/icons';
+import { IconBug, IconColor, IconConnections, IconGroup, IconInfo, IconLabels, IconLaptop, IconStar, IconTextSize, IconTrash } from './components/icons';
 import { ProviderDetail } from './components/ProviderDetail';
 import { ProviderList } from './components/ProviderList';
 import { CompanyDetail } from './components/CompanyDetail';
@@ -29,6 +32,7 @@ import { companyByKey } from './connections-layout';
 import { ReportProblemDetail } from './components/ReportProblemDetail';
 import { DetailView, LinkRow, NavRow, SettingsSection, ToggleRow } from './components/rows';
 import { useDiagnostics, type DiagnosticsById } from './use-diagnostics';
+import { ColorDetail } from './components/ColorDetail';
 import { TextSizeDetail } from './components/TextSizeDetail';
 import {
   connectedCount,
@@ -114,6 +118,18 @@ function useTextSizeSetting(): [TextSize, (size: TextSize) => void] {
     void setTextSize(next);
   };
   return [size, change];
+}
+
+function usePopupColorSetting(): [PopupColor, (color: PopupColor) => void] {
+  const [color, setColor] = useState<PopupColor>(DEFAULT_POPUP_COLOR);
+  useEffect(() => {
+    void getPopupColor().then(setColor);
+  }, []);
+  const change = (next: PopupColor) => {
+    setColor(next);
+    void setPopupColor(next);
+  };
+  return [color, change];
 }
 
 // ── Your data ────────────────────────────────────────
@@ -239,13 +255,14 @@ function ConnectionsPage({ diagnostics, onOpen, onBack }: ConnectionsProps) {
 
 interface HomeProps {
   textSize: TextSize;
+  color: PopupColor;
   version: string;
   diagnostics: DiagnosticsById | null;
   onOpen: (route: SettingsRoute) => void;
   onStop: () => void;
 }
 
-function Home({ textSize, version, diagnostics, onOpen, onStop }: HomeProps) {
+function Home({ textSize, color, version, diagnostics, onOpen, onStop }: HomeProps) {
   const connected = diagnostics ? connectedCount(Object.values(diagnostics)) : null;
   return (
     <>
@@ -275,6 +292,14 @@ function Home({ textSize, version, diagnostics, onOpen, onStop }: HomeProps) {
           helper="How big the popup’s text is"
           value={TEXT_SIZE_LABELS[textSize]}
           onOpen={() => onOpen({ kind: 'textSize' })}
+        />
+        <NavRow
+          navKey="color"
+          icon={<IconColor />}
+          label="Color"
+          helper="Tokenomics blues or neutral greys"
+          value={POPUP_COLOR_LABELS[color]}
+          onOpen={() => onOpen({ kind: 'color' })}
         />
         <GroupByCompanyRow />
         <LabelModeRow />
@@ -337,6 +362,7 @@ function depth(route: SettingsRoute): number {
 function Options({ onStop }: { onStop: () => void }) {
   useTextLabels(); // applies <html data-labels> so CSS hides logos in text mode
   const [textSize, setTextSizeValue] = useTextSizeSetting();
+  const [color, setColorValue] = usePopupColorSetting();
   const diagnostics = useDiagnostics();
   // The address is the source of truth: #connections, #provider/chatgpt, #text-size, #about, #report.
   const [route, setRoute] = useState<SettingsRoute>(() => routeFromHash(location.hash));
@@ -454,6 +480,8 @@ function Options({ onStop }: { onStop: () => void }) {
       }
       case 'textSize':
         return <TextSizeDetail value={textSize} onChange={setTextSizeValue} onBack={back} />;
+      case 'color':
+        return <ColorDetail value={color} onChange={setColorValue} onBack={back} />;
       case 'about':
         return <AboutDetail onBack={back} />;
       case 'report':
@@ -473,7 +501,7 @@ function Options({ onStop }: { onStop: () => void }) {
   return (
     <div class="options-page">
       <div class={`view home${direction === 'back' ? ' view--back' : ''}`} hidden={route.kind !== 'home'}>
-        <Home textSize={textSize} version={version} diagnostics={diagnostics} onOpen={open} onStop={onStop} />
+        <Home textSize={textSize} color={color} version={version} diagnostics={diagnostics} onOpen={open} onStop={onStop} />
       </div>
       {inConnections ? (
         <div class={`view${enter(route.kind === 'connections')}`} hidden={route.kind !== 'connections'}>
