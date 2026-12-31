@@ -1,0 +1,125 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Ultra",
+        "shortWindow" : {
+          "label" : "Weekly Usage",
+          "resetsAt" : 1798934400.1229999,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "12.2% of weekly allowance used",
+          "utilization" : 12.25,
+          "windowDuration" : 604800
+        },
+        "usageCredits" : null
+      },
+      "name" : "weekly reset as text",
+      "plan" : "{\"isMerged\":true,\"planInfo\":{\"includedUsageResetsAt\":\"1798934400123\"}}",
+      "summary" : "{\"membershipType\":\"unified_ultra\"}",
+      "usage" : "{\"billingCycleEnd\":\"1799020800000\",\"planUsage\":{\"totalPercentUsed\":12.25}}"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "Weekly Usage",
+          "resetsAt" : 1798934400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "64.3% of weekly allowance used",
+          "utilization" : 64.349999999999994,
+          "windowDuration" : 604800
+        },
+        "usageCredits" : null
+      },
+      "name" : "weekly reset as number",
+      "plan" : "{\"isMerged\":true,\"planInfo\":{\"includedUsageResetsAt\":1798934400000}}",
+      "summary" : "{\"membershipType\":\"unified_pro\"}",
+      "usage" : "{\"billingCycleEnd\":\"1799020800000\",\"planUsage\":{\"totalPercentUsed\":64.35}}"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Team_x",
+        "shortWindow" : {
+          "label" : "Weekly Usage",
+          "resetsAt" : 1799020800,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1200.0% of weekly allowance used",
+          "utilization" : 999,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "name" : "no plan answer",
+      "plan" : null,
+      "summary" : "{\"membershipType\":\"unified_team_x\"}",
+      "usage" : "{\"billingCycleEnd\":\"1799020800000\",\"planUsage\":{\"totalPercentUsed\":1200}}"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Weekly Usage",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "0.0% of weekly allowance used",
+          "utilization" : 0,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "name" : "no usage",
+      "plan" : "{}",
+      "summary" : "{\"membershipType\":\"unified_free\"}",
+      "usage" : "{}"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "Weekly Usage",
+          "resetsAt" : 1799020800,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "0.0% of weekly allowance used",
+          "utilization" : 0,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "name" : "below zero",
+      "plan" : "{\"planInfo\":{}}",
+      "summary" : "{\"membershipType\":\"UNIFIED_pro\"}",
+      "usage" : "{\"billingCycleEnd\":\"1799020800000\",\"planUsage\":{\"totalPercentUsed\":-3}}"
+    }
+  ],
+  "locale" : "en-US"
+}

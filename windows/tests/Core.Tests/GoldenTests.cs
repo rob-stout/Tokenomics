@@ -78,6 +78,19 @@ public class GoldenTests
     [Fact] public void Cursor() => CheckResponses("cursor", (json, _) => CursorUsage.Map(json));
     [Fact] public void GrokBot() => CheckResponses("grok-bot", (json, _) => CursorUsage.MapGrokBot(json));
 
+    [Fact] public void ElevenLabs() => CheckResponses("elevenlabs", (json, _) => ElevenLabsUsage.Map(json, English));
+
+    [Fact]
+    public void CursorUnified() => Check("cursor-unified", (c, at, wrong) =>
+    {
+        Assert.True(CursorUsage.IsUnified(Str(c, "summary")));
+        Same(c["expected"], Dump(CursorUsage.MapUnified(Str(c, "summary"), Str(c, "usage"), c["plan"]?.GetValue<string>())), at, wrong);
+    });
+
+    [Fact]
+    public void GeminiCli() => Check("gemini-cli", (c, at, wrong) => Same(c["expected"], Dump(GeminiCliUsage.Map(
+        c["files"]!.AsArray().Select(f => f!.GetValue<string>()), Enum.Parse<GeminiPlan>(Str(c, "plan"), ignoreCase: true), Date(c["now"]), English)), at, wrong));
+
     [Fact]
     public void Names() => Check("providers", (c, at, wrong) =>
     {

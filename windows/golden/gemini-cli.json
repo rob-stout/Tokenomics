@@ -1,0 +1,239 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Requests Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "0 of 1,000 requests today",
+          "utilization" : 0,
+          "windowDuration" : 86400
+        },
+        "planLabel" : "Free (ended)",
+        "shortWindow" : {
+          "label" : "Tokens Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "0 of 2.0M tokens today",
+          "utilization" : 0,
+          "windowDuration" : 86400
+        },
+        "usageCredits" : null
+      },
+      "files" : [
+
+      ],
+      "name" : "nothing yet",
+      "now" : 1798707600,
+      "plan" : "free"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Requests Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2 of 1,500 requests today",
+          "utilization" : 0.13333333333333333,
+          "windowDuration" : 86400
+        },
+        "planLabel" : "Standard",
+        "shortWindow" : {
+          "label" : "Tokens Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "41.0K of 3.0M tokens today",
+          "utilization" : 1.3653999999999999,
+          "windowDuration" : 86400
+        },
+        "usageCredits" : null
+      },
+      "files" : [
+        "{\"messages\":[{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T07:59:59.999Z\",\"tokens\":{\"total\":20481}},{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:00:00Z\",\"tokens\":{\"total\":20481}},{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":{\"total\":20481}}]}"
+      ],
+      "name" : "either side of Pacific midnight",
+      "now" : 1798707600,
+      "plan" : "standard"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Requests Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2 of 2,000 requests today",
+          "utilization" : 0.10000000000000001,
+          "windowDuration" : 86400
+        },
+        "planLabel" : "Enterprise",
+        "shortWindow" : {
+          "label" : "Tokens Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1.5M of 4.0M tokens today",
+          "utilization" : 38.012025000000001,
+          "windowDuration" : 86400
+        },
+        "usageCredits" : null
+      },
+      "files" : [
+        "{\"messages\":[{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":{\"total\":20481}},{\"type\":\"user\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":{\"total\":20481}}]}",
+        "{\"messages\":[{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":{\"total\":1500000}}]}"
+      ],
+      "name" : "two files, only Gemini's replies",
+      "now" : 1798707600,
+      "plan" : "enterprise"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Requests Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2 of 1,500 requests today",
+          "utilization" : 0.13333333333333333,
+          "windowDuration" : 86400
+        },
+        "planLabel" : "Standard",
+        "shortWindow" : {
+          "label" : "Tokens Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "999 of 3.0M tokens today",
+          "utilization" : 0.033300000000000003,
+          "windowDuration" : 86400
+        },
+        "usageCredits" : null
+      },
+      "files" : [
+        "{\"messages\":[{\"type\":\"gemini\"},7,{\"type\":\"gemini\",\"timestamp\":\"yesterday\",\"tokens\":{\"total\":20481}},{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":{\"total\":\"x\"}},{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":null},{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":{\"total\":999}}]}",
+        "not json",
+        "{}"
+      ],
+      "name" : "bad messages drop only themselves",
+      "now" : 1798707600,
+      "plan" : "standard"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Requests Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1 of 1,000 requests today",
+          "utilization" : 0.10000000000000001,
+          "windowDuration" : 86400
+        },
+        "planLabel" : "Free (ended)",
+        "shortWindow" : {
+          "label" : "Tokens Today",
+          "resetsAt" : 1798790400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2.5M of 2.0M tokens today",
+          "utilization" : 100,
+          "windowDuration" : 86400
+        },
+        "usageCredits" : null
+      },
+      "files" : [
+        "{\"messages\":[{\"type\":\"gemini\",\"timestamp\":\"2026-12-31T08:30:00.528Z\",\"tokens\":{\"total\":2500000}}]}"
+      ],
+      "name" : "over the budget",
+      "now" : 1798707600,
+      "plan" : "free"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Requests Today",
+          "resetsAt" : 1793606400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1 of 1,500 requests today",
+          "utilization" : 0.066666666666666666,
+          "windowDuration" : 86400
+        },
+        "planLabel" : "Standard",
+        "shortWindow" : {
+          "label" : "Tokens Today",
+          "resetsAt" : 1793606400,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "20.5K of 3.0M tokens today",
+          "utilization" : 0.68269999999999997,
+          "windowDuration" : 86400
+        },
+        "usageCredits" : null
+      },
+      "files" : [
+        "{\"messages\":[{\"type\":\"gemini\",\"timestamp\":\"2026-11-01T07:30:00Z\",\"tokens\":{\"total\":20481}}]}"
+      ],
+      "name" : "clocks go back",
+      "now" : 1793550000,
+      "plan" : "standard"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Requests Today",
+          "resetsAt" : 1805094000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1 of 1,500 requests today",
+          "utilization" : 0.066666666666666666,
+          "windowDuration" : 86400
+        },
+        "planLabel" : "Standard",
+        "shortWindow" : {
+          "label" : "Tokens Today",
+          "resetsAt" : 1805094000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "20.5K of 3.0M tokens today",
+          "utilization" : 0.68269999999999997,
+          "windowDuration" : 86400
+        },
+        "usageCredits" : null
+      },
+      "files" : [
+        "{\"messages\":[{\"type\":\"gemini\",\"timestamp\":\"2027-03-14T08:30:00Z\",\"tokens\":{\"total\":20481}}]}"
+      ],
+      "name" : "clocks go forward",
+      "now" : 1805054400,
+      "plan" : "standard"
+    }
+  ],
+  "locale" : "en-US"
+}

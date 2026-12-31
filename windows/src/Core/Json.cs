@@ -35,8 +35,9 @@ static class Json
     public static double? Number(this JsonElement? parent, string name) =>
         Read<double>(parent, name, v => v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null);
 
+    /// Like Swift, accepts 100.0 as 100 but not 100.5.
     public static int? Integer(this JsonElement? parent, string name) =>
-        Read<int>(parent, name, v => v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var i) ? i : null);
+        Read<int>(parent, name, v => v.ValueKind == JsonValueKind.Number && v.GetDouble() is var d && d == Math.Truncate(d) && Math.Abs(d) <= int.MaxValue ? (int)d : null);
 
     public static bool? Flag(this JsonElement? parent, string name) =>
         Read<bool>(parent, name, v => v.ValueKind is JsonValueKind.True or JsonValueKind.False ? v.GetBoolean() : null);

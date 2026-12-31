@@ -1,0 +1,93 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Creator",
+        "shortWindow" : {
+          "label" : "Characters",
+          "resetsAt" : 1799712000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "95,123 / 100,000 used",
+          "utilization" : 95.123000000000005,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"tier\":\"creator\",\"character_count\":95123,\"character_limit\":100000,\"next_character_count_reset_unix\":1799712000}",
+      "name" : "typical"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Characters",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "0 / 10,000 used",
+          "utilization" : 0,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"tier\":null,\"character_count\":0,\"character_limit\":10000}",
+      "name" : "no reset or tier"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Characters",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "12 / 0 used",
+          "utilization" : 0,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"tier\":\"free\",\"character_count\":12,\"character_limit\":0}",
+      "name" : "no limit"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Growing_business",
+        "shortWindow" : {
+          "label" : "Characters",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1,234,567 / 100 used",
+          "utilization" : 999,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"tier\":\"growing_business\",\"character_count\":1234567.0,\"character_limit\":100}",
+      "name" : "far over, whole numbers with a decimal point"
+    }
+  ],
+  "locale" : "en-US"
+}
