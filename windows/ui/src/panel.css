@@ -66,9 +66,8 @@ section + section { position: relative; margin-top: 8px; }
 @keyframes slide { from { left: 0; } }
 .note { font-size: var(--caption); color: var(--win-text-muted); }
 .amount b { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--win-text-muted); }
-.extra { flex-wrap: wrap; --win-bar-fill: var(--alert); }
+.extra { flex-wrap: wrap; }
 .extra .track { flex: 0 0 100%; }
-.extra.over { --win-bar-fill: var(--over); }
 .extra small { font-size: var(--caption); font-variant-numeric: tabular-nums; color: var(--win-text-muted); }
 .extra.over small { color: var(--over); }
 

@@ -23,8 +23,8 @@ Everything is traced from source; nothing was built or run. Rows marked (rare) a
 | S14 | Popover home | Normal, one bar | No long window | V/PopoverView.swift:515-521 |
 | S15 | Popover home | Extra per-model bars ("<Model> Weekly") | Claude `weekly_scoped` limits, or extra windows from the extension | V/PopoverView.swift:536-545; Svc/ClaudeProvider.swift:237-250 |
 | S16 | Popover home | Usage credits row, capped ("$2.15 of $40.00" form) or uncapped ("$2.15" form) | Web reading includes credits | V/PopoverView.swift:547-559, 603-608 |
-| S17 | Popover home | "Extra Usage" bar, orange | Extra usage enabled, below 100% | V/PopoverView.swift:577-581, 631-659 |
-| S18 | Popover home | "Extra Usage" bar, red | Extra usage >= 100% | V/PopoverView.swift:631-659 |
+| S17 | Popover home | "Extra Usage" bar, same colour as the others | Extra usage enabled, below 100% | V/PopoverView.swift:577-581, 631-659 |
+| S18 | Popover home | "Extra Usage" bar, amount in red | Extra usage >= 100% | V/PopoverView.swift:631-659 |
 | S19 | Popover home | "Credits Balance" row | Reading has a credits balance (code comment and usage tie this to Codex) | V/PopoverView.swift:583-596 |
 | S20 | Popover home | Pace dot on bar, shown / hidden | Pace strictly between 0.01 and 0.99 / otherwise | V/UsageBarView.swift:94-100 |
 | S21 | Popover home | Bar full at 100% or over (same fill color) | Utilization >= 100 | V/UsageBarView.swift:35 |
