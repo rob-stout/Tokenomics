@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [desktop, package]
+        mode: [desktop, package, browser, soak]
         arch: [x64, arm64]
         include:
           - { arch: x64, os: windows-2025 }
@@ -34,7 +34,7 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: dotnet publish App -c Release -r win-${{ matrix.arch }} -o out/App
-      - if: matrix.mode == 'package'
+      - if: matrix.mode != 'desktop'
         run: dotnet publish Bridge -c Release -r win-${{ matrix.arch }} -o out/Bridge
       - shell: pwsh
         run: ./probe.ps1 -Mode ${{ matrix.mode }} -Arch ${{ matrix.arch }}

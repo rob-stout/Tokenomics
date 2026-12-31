@@ -1,6 +1,6 @@
 # Phase 0: what can a GitHub Windows machine do? Never fails the job for a "no" answer;
 # results land in out/ as JSON + screenshots.
-param([ValidateSet('desktop','package')][string]$Mode, [ValidateSet('x64','arm64')][string]$Arch)
+param([ValidateSet('desktop','package','browser','soak')][string]$Mode, [ValidateSet('x64','arm64')][string]$Arch)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $out = "$PSScriptRoot\out\results"; New-Item -ItemType Directory -Force $out | Out-Null
@@ -43,7 +43,7 @@ Try-Step 'windowsOnScreen' { @(Get-Process | Where-Object MainWindowTitle | ForE
 
 if ($Mode -eq 'desktop') {
   $env:PROBE_OUT = "$out\app"
-  $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
+  $env:PROBE_BROWSER_ARGS = '--remote-debugging-port=9333'
   Try-Step 'launch' { $script:p = Start-Process "$PSScriptRoot\out\App\MachineProbe.exe" -PassThru; "pid $($p.Id)" }
   Try-Step 'probe' { Wait-Json "$out\app\probe.json" 45 }
   Try-Step 'cdp' { (Invoke-RestMethod 'http://127.0.0.1:9333/json/version' -TimeoutSec 5).Browser }
@@ -72,6 +72,51 @@ if ($Mode -eq 'desktop') {
   Try-Step 'screenshot' { Shot 'package' }
   foreach ($h in 'com.tokenomics.probe','com.tokenomics.control') {
     Try-Step "seenFromOutside:$h" { [bool](Test-Path "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$h") }
+  }
+  if ($Mode -eq 'browser') {
+    # A fresh public key per run gives the unpacked extension a known ID without committing a key.
+    $der = [Security.Cryptography.RSA]::Create(2048).ExportSubjectPublicKeyInfo()
+    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($der)).Substring(0, 32)
+    $eid = -join ($hash.ToCharArray() | ForEach-Object { [char](97 + [Convert]::ToInt32("$_", 16)) })
+    $mf = "$PSScriptRoot\extension\manifest.json"; $m = Get-Content $mf -Raw | ConvertFrom-Json
+    $m | Add-Member key ([Convert]::ToBase64String($der)) -Force; $m | ConvertTo-Json -Depth 5 | Set-Content $mf
+    # The packaged app writes this file itself in the real product; the probe only needs it to exist there.
+    @{ name = 'com.tokenomics.probe'; description = 'probe'; type = 'stdio'
+       path = "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe"
+       allowed_origins = @("chrome-extension://$eid/") } | ConvertTo-Json | Set-Content "$state\host.json"
+    Try-Step 'getTestChrome' { $script:cft = ((npx --yes '@puppeteer/browsers' install chrome@stable --path "$PSScriptRoot\out\cft") -join ' ' -replace '^.*?([A-Z]:\\.*chrome\.exe).*$','$1'); $cft }
+    $http = [Net.HttpListener]::new(); $http.Prefixes.Add('http://127.0.0.1:8123/'); $http.Start()
+    foreach ($b in @(@('chromeForTesting', $cft), @('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'))) {
+      Try-Step "roundTrip:$($b[0])" {
+        $ask = $http.GetContextAsync()
+        $proc = Start-Process $b[1] -PassThru -ArgumentList "--user-data-dir=$env:TEMP\probe-$($b[0])", "--load-extension=$PSScriptRoot\extension", '--no-first-run', '--no-default-browser-check', 'about:blank'
+        try {
+          if (-not $ask.Wait(25000)) { throw 'the extension never reported (did it load?)' }
+          $text = [IO.StreamReader]::new($ask.Result.Request.InputStream).ReadToEnd(); $ask.Result.Response.Close()
+          $j = $text | ConvertFrom-Json; if ($j.error) { throw $j.error }
+          $t = $j.times | Sort-Object; "reply=$($j.reply | ConvertTo-Json -Compress) first=$($j.times[0])ms median=$($t[10])ms max=$($t[-1])ms"
+        } finally { Shot $b[0] | Out-Null; taskkill /T /F /PID $proc.Id 2>&1 | Out-Null }
+      }
+      if ($facts["roundTrip:$($b[0])"] -like 'FAILED*') { $http.Stop(); $http = [Net.HttpListener]::new(); $http.Prefixes.Add('http://127.0.0.1:8123/'); $http.Start() }
+    }
+  }
+  if ($Mode -eq 'soak') {
+    # 1,500 launches is about a day of one-minute heartbeats. The direct run is the control.
+    function Snapshot { Start-Sleep 3; $c = (Get-Counter '\Objects\*','\Memory\Pool Nonpaged Bytes','\Memory\Pool Paged Bytes','\Process(_Total)\Handle Count').CounterSamples; $h = [ordered]@{}; $c | ForEach-Object { $h[($_.Path -split '\\')[-1]] = $_.CookedValue }; $h }
+    $body = [Text.Encoding]::UTF8.GetBytes('{"hello":1}'); $len = [BitConverter]::GetBytes($body.Length)
+    foreach ($run in @(@('direct', "$PSScriptRoot\out\Bridge\ProbeBridge.exe"), @('alias', "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe"))) {
+      Try-Step "soak:$($run[0])" {
+        $si = [Diagnostics.ProcessStartInfo]::new($run[1]); $si.RedirectStandardInput = $si.RedirectStandardOutput = $true; $si.UseShellExecute = $false
+        $before = Snapshot; $sw = [Diagnostics.Stopwatch]::StartNew(); $bad = 0
+        foreach ($i in 1..1500) {
+          $q = [Diagnostics.Process]::Start($si); $s = $q.StandardInput.BaseStream; $s.Write($len); $s.Write($body); $s.Flush()
+          $q.StandardOutput.ReadToEnd() | Out-Null; $q.WaitForExit(); if ($q.ExitCode) { $bad++ }; $q.Dispose()
+        }
+        $secs = [int]$sw.Elapsed.TotalSeconds; [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+        $after = Snapshot; $d = [ordered]@{ seconds = $secs; failures = $bad; leftover = @(Get-Process ProbeBridge -ErrorAction Ignore).Count }
+        foreach ($k in $before.Keys) { $d["change: $k"] = $after[$k] - $before[$k] }; $d
+      }
+    }
   }
   Try-Step 'alias' {
     $exe = "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe"

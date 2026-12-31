@@ -82,16 +82,18 @@ static class Program
             try
             {
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
-                    null, Path.Combine(Path.GetTempPath(), "tokenomics-probe-webview"));
+                    null, Path.Combine(Path.GetTempPath(), "tokenomics-probe-webview"),
+                    new(Environment.GetEnvironmentVariable("PROBE_BROWSER_ARGS")));
                 await web.EnsureCoreWebView2Async(env);
                 Record("webviewVersion", env.BrowserVersionString);
                 web.NavigationCompleted += async (_, e) =>
                 {
                     Record("webviewNavigation", e.IsSuccess);
                     Record("webviewFont", await web.ExecuteScriptAsync(
-                        "document.fonts.check('14px \"Segoe UI Variable\"')"));
+                        "(() => { const c = document.createElement('canvas').getContext('2d'); const w = f => { c.font = `40px ${f}`; return c.measureText('Usage 42% resets').width; };" +
+                        "return Object.fromEntries(['Segoe UI Variable','Segoe UI Variable Text','Segoe UI Variable Display','Segoe UI'].map(f => [f, w(`'${f}',monospace`) !== w('monospace')])); })()"));
                 };
-                web.NavigateToString("<title>probe</title><body style='font:20px Segoe UI Variable;background:#0b1a29;color:#fff'>WebView2 works <b>42%</b>");
+                web.NavigateToString("<title>probe</title><body style='font:20px Segoe UI Variable Text;background:#0b1a29;color:#fff'>WebView2 works <b>42%</b>");
             }
             catch (Exception ex) { Record("webview", $"FAILED {ex.GetType().Name}: {ex.Message}"); }
             await Task.Delay(TimeSpan.FromSeconds(5));
