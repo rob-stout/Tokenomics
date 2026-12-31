@@ -74,7 +74,7 @@ actor StableDiffusionProvider: UsageProvider {
         history.lastKnownBalance = currentBalance
         history.save()
 
-        return mapToSnapshot(currentBalance: currentBalance, history: history)
+        return Self.mapToSnapshot(currentBalance: currentBalance, history: history)
     }
 
     // MARK: - API
@@ -121,12 +121,16 @@ actor StableDiffusionProvider: UsageProvider {
 
     // MARK: - Mapping
 
-    private func mapToSnapshot(currentBalance: Double, history: BalanceHistory) -> ProviderUsageSnapshot {
+    nonisolated static func mapToSnapshot(
+        currentBalance: Double,
+        history: BalanceHistory,
+        now: Date = Date()
+    ) -> ProviderUsageSnapshot {
         let cycleStart = history.cycleStartBalance ?? currentBalance
         let used = max(cycleStart - currentBalance, 0)
         let utilization = cycleStart > 0 ? (used / cycleStart) * 100 : 0
 
-        let dailyRate = history.averageDailyUsage(days: 7)
+        let dailyRate = history.averageDailyUsage(days: 7, now: now)
         let sublabel: String
         if dailyRate > 0.01 {
             let daysRemaining = Int(currentBalance / dailyRate)
@@ -138,12 +142,12 @@ actor StableDiffusionProvider: UsageProvider {
         // Estimated depletion date based on 7-day run rate
         let estimatedDepletion: Date
         if dailyRate > 0.01 {
-            estimatedDepletion = Date().addingTimeInterval(currentBalance / dailyRate * 86400)
+            estimatedDepletion = now.addingTimeInterval(currentBalance / dailyRate * 86400)
         } else {
             estimatedDepletion = Date.distantFuture
         }
 
-        let cycleStartDate = history.cycleStartDate ?? Date()
+        let cycleStartDate = history.cycleStartDate ?? now
         let cycleDuration = max(estimatedDepletion.timeIntervalSince(cycleStartDate), 86400)
 
         return ProviderUsageSnapshot(
@@ -203,9 +207,9 @@ struct BalanceHistory: Codable {
         let balance: Double
     }
 
-    mutating func recordSnapshot(balance: Double) {
+    mutating func recordSnapshot(balance: Double, now: Date = Date()) {
         let calendar = Calendar.current
-        let today = calendar.startOfDay(for: Date())
+        let today = calendar.startOfDay(for: now)
 
         if let last = dailySnapshots.last,
            calendar.isDate(last.date, inSameDayAs: today) {
@@ -222,11 +226,11 @@ struct BalanceHistory: Codable {
 
     /// Average daily credit consumption over the last N days.
     /// Returns 0 if insufficient history exists.
-    func averageDailyUsage(days: Int) -> Double {
+    func averageDailyUsage(days: Int, now: Date = Date()) -> Double {
         guard dailySnapshots.count >= 2 else { return 0 }
 
         let calendar = Calendar.current
-        let cutoff = calendar.date(byAdding: .day, value: -days, to: Date()) ?? Date()
+        let cutoff = calendar.date(byAdding: .day, value: -days, to: now) ?? now
         let relevant = dailySnapshots.filter { $0.date >= cutoff }
 
         guard let oldest = relevant.first,

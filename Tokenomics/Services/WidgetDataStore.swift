@@ -136,23 +136,27 @@ enum WidgetDataStore {
             /// Abbreviated reset time for widget display (e.g. "2h 30m", "Tomorrow").
             /// Returns `sublabelOverride` verbatim when set — callers must not wrap
             /// it in their own "Resets in ..." phrasing (see SmallWidgetView).
-            var shortTimeUntilReset: String {
+            var shortTimeUntilReset: String { shortTimeUntilReset(now: Date()) }
+
+            func shortTimeUntilReset(now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
                 if let sublabelOverride { return sublabelOverride }
 
-                let interval = resetsAt.timeIntervalSinceNow
+                let interval = resetsAt.timeIntervalSince(now)
                 guard interval > 0 else { return "Now" }
 
                 let hours = Int(interval) / 3600
                 let minutes = (Int(interval) % 3600) / 60
 
                 if hours >= 24 {
-                    let calendar = Calendar.current
-                    if calendar.isDateInToday(resetsAt) {
+                    if calendar.isDate(resetsAt, inSameDayAs: now) {
                         return "Today"
-                    } else if calendar.isDateInTomorrow(resetsAt) {
+                    } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+                              calendar.isDate(resetsAt, inSameDayAs: tomorrow) {
                         return "Tomorrow"
                     } else {
                         let formatter = DateFormatter()
+                        formatter.locale = locale
+                        formatter.timeZone = calendar.timeZone
                         formatter.dateFormat = "EEE"
                         return formatter.string(from: resetsAt)
                     }
@@ -164,9 +168,11 @@ enum WidgetDataStore {
             }
 
             /// Pace: how far through the window we are (0–1)
-            var pace: Double {
+            var pace: Double { pace(now: Date()) }
+
+            func pace(now: Date) -> Double {
                 guard windowDuration > 0 else { return 0 }
-                let remaining = max(resetsAt.timeIntervalSinceNow, 0)
+                let remaining = max(resetsAt.timeIntervalSince(now), 0)
                 let elapsed = windowDuration - min(remaining, windowDuration)
                 return min(max(elapsed / windowDuration, 0), 1)
             }

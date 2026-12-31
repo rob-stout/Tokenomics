@@ -122,7 +122,7 @@ actor RunwayProvider: UsageProvider {
             history.cycleStartBalance = balance
             history.cycleStartDate = now
         }
-        history.recordSnapshot(balance: balance)
+        history.recordSnapshot(balance: balance, now: now)
         history.lastKnownBalance = balance
     }
 
@@ -137,7 +137,7 @@ actor RunwayProvider: UsageProvider {
         let used = max(cycleStart - currentBalance, 0)
         let utilization = cycleStart > 0 ? (used / cycleStart) * 100 : 0
 
-        let dailyRate = history.averageDailyUsage(days: 7)
+        let dailyRate = history.averageDailyUsage(days: 7, now: now)
         let balanceText = Int(currentBalance.rounded()).formatted()
         let sublabel: String
         let estimatedDepletion: Date

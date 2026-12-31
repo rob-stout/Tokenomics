@@ -61,7 +61,7 @@ actor CodexProvider: UsageProvider {
         if let reading = found.windowed {
             lastReading = Self.newer(reading, than: lastReading)
         }
-        return mapToSnapshot(lastReading?.rateLimits ?? found.windowless)
+        return Self.mapToSnapshot(lastReading?.rateLimits ?? found.windowless)
     }
 
     // MARK: - JSONL Parsing
@@ -258,14 +258,14 @@ actor CodexProvider: UsageProvider {
         )
     }
 
-    private func mapToSnapshot(_ rateLimits: CodexRateLimits?) -> ProviderUsageSnapshot {
+    nonisolated static func mapToSnapshot(_ rateLimits: CodexRateLimits?, now: Date = Date()) -> ProviderUsageSnapshot {
         let windows = Self.orderedWindows(rateLimits)
 
         // Primary bar (drives menu bar % and inner ring): the session window when
         // there is one, otherwise whatever single window the plan reports.
         let shortWindow: WindowUsage
         if let primary = windows.first {
-            shortWindow = Self.window(primary, now: Date())
+            shortWindow = Self.window(primary, now: now)
         } else {
             // No session data yet — .distantFuture is only a pace sentinel; without
             // an override timeUntilReset would format it as a real calendar date.
@@ -283,7 +283,7 @@ actor CodexProvider: UsageProvider {
         let longWindow: WindowUsage?
         if windows.count > 1 {
             let secondary = windows[1]
-            longWindow = Self.window(secondary, now: Date())
+            longWindow = Self.window(secondary, now: now)
         } else {
             longWindow = nil
         }
@@ -299,7 +299,7 @@ actor CodexProvider: UsageProvider {
         )
     }
 
-    private func inferPlan(from limits: CodexRateLimits?) -> String {
+    private nonisolated static func inferPlan(from limits: CodexRateLimits?) -> String {
         guard let limits else { return "Free" }
         // Prefer explicit plan_type (newer Codex versions)
         if let planType = limits.planType, !planType.isEmpty {

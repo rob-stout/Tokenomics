@@ -637,9 +637,11 @@ struct WindowUsage: Codable, Sendable {
 
     /// Pace: how far through the window we are (0–1).
     /// Returns 0 for non-time-based windows (e.g. context window) where pace is meaningless.
-    var pace: Double {
+    var pace: Double { pace(now: Date()) }
+
+    func pace(now: Date) -> Double {
         guard windowDuration > 0 else { return 0 }
-        let remaining = max(resetsAt.timeIntervalSinceNow, 0)
+        let remaining = max(resetsAt.timeIntervalSince(now), 0)
         let elapsed = windowDuration - min(remaining, windowDuration)
         return min(max(elapsed / windowDuration, 0), 1)
     }
@@ -654,30 +656,37 @@ struct WindowUsage: Codable, Sendable {
     }
 
     /// Formatted time remaining until reset
-    var timeUntilReset: String {
+    var timeUntilReset: String { timeUntilReset(now: Date()) }
+
+    /// The clock, calendar (with its time zone) and locale are parameters so the same
+    /// inputs always give the same text; the Windows app is checked against it.
+    func timeUntilReset(now: Date, calendar: Calendar = .current, locale: Locale = .current) -> String {
         if let override = sublabelOverride {
             guard showsResetWithOverride == true, resetsAt != .distantFuture else { return override }
             let reset = WindowUsage(label: label, utilization: utilization, resetsAt: resetsAt,
-                                    windowDuration: windowDuration).timeUntilReset
+                                    windowDuration: windowDuration)
+                .timeUntilReset(now: now, calendar: calendar, locale: locale)
             return "\(override) · \(reset.prefix(1).lowercased())\(reset.dropFirst())"
         }
 
-        let interval = resetsAt.timeIntervalSinceNow
+        let interval = resetsAt.timeIntervalSince(now)
         guard interval > 0 else { return "Resetting now" }
 
         let hours = Int(interval) / 3600
         let minutes = (Int(interval) % 3600) / 60
 
         if hours >= 24 {
-            let calendar = Calendar.current
-            if calendar.isDateInToday(resetsAt) {
+            if calendar.isDate(resetsAt, inSameDayAs: now) {
                 return "Resets today"
-            } else if calendar.isDateInTomorrow(resetsAt) {
+            } else if let tomorrow = calendar.date(byAdding: .day, value: 1, to: now),
+                      calendar.isDate(resetsAt, inSameDayAs: tomorrow) {
                 return "Resets tomorrow"
             } else {
                 // A weekday only names a day within the coming week; a monthly window
                 // 20 days out would otherwise read "Resets Sunday".
                 let formatter = DateFormatter()
+                formatter.locale = locale
+                formatter.timeZone = calendar.timeZone
                 formatter.setLocalizedDateFormatFromTemplate(hours < 6 * 24 ? "EEEE" : "MMM d")
                 return "Resets \(formatter.string(from: resetsAt))"
             }
