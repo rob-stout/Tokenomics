@@ -50,6 +50,9 @@ static class Program
 
         if (args is ["flyout", var theme]) { Flyout.Run(theme == "dark", Record); return; }
 
+        var modeFile = Path.Combine(outDir, "mode.txt");
+        if (File.Exists(modeFile) && File.ReadAllText(modeFile).Trim() == "cli") { CliInstall.Run(Record); return; }
+
         if (family is not null)
         {
             // First key is excluded from virtualization in the manifest; the second is the control.

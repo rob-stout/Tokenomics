@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [desktop, package, browser, soak-direct, soak-alias, flyout]
+        mode: [desktop, package, browser, soak-direct, soak-alias, flyout, cli, widget]
         arch: [x64, arm64]
         include:
           - { arch: x64, os: windows-2025 }
@@ -35,7 +35,9 @@ jobs:
           dotnet-version: 10.0.x
       - run: dotnet publish App -c Release -r win-${{ matrix.arch }} -o out/App
       - if: matrix.mode != 'desktop' && matrix.mode != 'flyout'
-        run: dotnet publish Bridge -c Release -r win-${{ matrix.arch }} -o out/Bridge
+        run: |
+          dotnet publish Bridge -c Release -r win-${{ matrix.arch }} -o out/Bridge
+          dotnet publish Widget -c Release -r win-${{ matrix.arch }} -o out/Widget
       - shell: pwsh
         run: ./probe.ps1 -Mode ${{ matrix.mode }} -Arch ${{ matrix.arch }}
       - if: always()

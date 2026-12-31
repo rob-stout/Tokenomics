@@ -2,6 +2,7 @@
 <Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:virtualization="http://schemas.microsoft.com/appx/manifest/virtualization/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
@@ -28,9 +29,45 @@
         <uap3:Extension Category="windows.appExecutionAlias" Executable="Bridge\ProbeBridge.exe" EntryPoint="Windows.FullTrustApplication">
           <uap3:AppExecutionAlias><desktop:ExecutionAlias Alias="tokenomics-probe-bridge.exe" /></uap3:AppExecutionAlias>
         </uap3:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer><com:ExeServer Executable="Widget\ProbeWidget.exe" DisplayName="Probe widget">
+            <com:Class Id="7B0C5E0A-3C0F-4B53-9E0B-52C1D2F0A6E1" DisplayName="Probe widget" />
+          </com:ExeServer></com:ComServer>
+        </com:Extension>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" DisplayName="Tokenomics Probe" Id="ProbeWidgets" PublicFolder="Public">
+            <uap3:Properties>
+              <WidgetProvider>
+                <ProviderIcons><Icon Path="logo.png" /></ProviderIcons>
+                <Activation><CreateInstance ClassId="7B0C5E0A-3C0F-4B53-9E0B-52C1D2F0A6E1" /></Activation>
+                <Definitions>
+                  <Definition Id="Usage" DisplayName="AI usage" Description="Probe widget with a drawn ring" AllowMultiple="false">
+                    <Capabilities>
+                      <Capability><Size Name="small" /></Capability>
+                      <Capability><Size Name="medium" /></Capability>
+                    </Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="logo.png" /></Icons>
+                      <Screenshots><Screenshot Path="logo.png" DisplayAltText="A usage ring" /></Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                </Definitions>
+              </WidgetProvider>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
       </Extensions>
     </Application>
   </Applications>
+  <Extensions>
+    <Extension Category="windows.activatableClass.inProcessServer">
+      <InProcessServer>
+        <Path>Widget\Microsoft.Windows.Widgets.dll</Path>
+        <ActivatableClass ActivatableClassId="Microsoft.Windows.Widgets.Providers.WidgetUpdateRequestOptions" ThreadingModel="both" />
+        <ActivatableClass ActivatableClassId="Microsoft.Windows.Widgets.Providers.WidgetManager" ThreadingModel="both" />
+      </InProcessServer>
+    </Extension>
+  </Extensions>
   <Capabilities>
     <Capability Name="internetClient" />
     <rescap:Capability Name="runFullTrust" />

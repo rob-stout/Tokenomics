@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.22621.0</TargetFramework>
+    <RootNamespace>ProbeWidget</RootNamespace>
+    <AssemblyName>ProbeWidget</AssemblyName>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <SelfContained>true</SelfContained>
+  </PropertyGroup>
+  <!-- Only the projection and one native DLL are needed; the manifest registers the DLL itself. -->
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" Version="2.7.2" ExcludeAssets="all" GeneratePathProperty="true" />
+    <Reference Include="$(PkgMicrosoft_WindowsAppSDK_Widgets)/lib/net6.0-windows10.0.17763.0/Microsoft.Windows.Widgets.Projection.dll" />
+    <None Include="$(PkgMicrosoft_WindowsAppSDK_Widgets)/runtimes-framework/$(RuntimeIdentifier)/native/Microsoft.Windows.Widgets.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Link="Microsoft.Windows.Widgets.dll" />
+  </ItemGroup>
+</Project>

@@ -1,6 +1,6 @@
 # Phase 0: what can a GitHub Windows machine do? Never fails the job for a "no" answer;
 # results land in out/ as JSON + screenshots.
-param([ValidateSet('desktop','package','browser','soak-direct','soak-alias','flyout')][string]$Mode, [ValidateSet('x64','arm64')][string]$Arch)
+param([ValidateSet('desktop','package','browser','soak-direct','soak-alias','flyout','cli','widget')][string]$Mode, [ValidateSet('x64','arm64')][string]$Arch)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $out = "$PSScriptRoot\out\results"; New-Item -ItemType Directory -Force $out | Out-Null
@@ -37,6 +37,8 @@ Try-Step 'firstRunScreen' {
   $names = 'WWAHost','UserOOBEBroker','CloudExperienceHostBroker','WebExperienceHostApp'
   $found = Get-Process $names -ErrorAction Ignore
   $found | Stop-Process -Force -ErrorAction Ignore; Start-Sleep 2
+  # Closing it opens the Start menu, which would cover the screenshots.
+  if ($found.Name -contains 'WWAHost') { (New-Object -ComObject WScript.Shell).SendKeys('{ESC}'); Start-Sleep 1 }
   "closed: $($found.Name -join ', ')"
 }
 Try-Step 'windowsOnScreen' { @(Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" }) }
@@ -51,6 +53,7 @@ if ($Mode -eq 'desktop') {
   Stop-Process -Id $p.Id -Force -ErrorAction Ignore
 } elseif ($Mode -eq 'flyout') {
   $env:PROBE_OUT = "$out\app"
+  Try-Step 'graphics' { @(Get-CimInstance Win32_VideoController | ForEach-Object Name) }
   Try-Step 'transparencyEffects' { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize').EnableTransparency }
   foreach ($theme in 'light','dark') {
     Try-Step "flyout:$theme" {
@@ -67,10 +70,14 @@ if ($Mode -eq 'desktop') {
   }
 } else {
   $layout = "$PSScriptRoot\out\layout"; New-Item -ItemType Directory -Force $layout | Out-Null
-  Copy-Item "$PSScriptRoot\out\App" "$layout\App" -Recurse; Copy-Item "$PSScriptRoot\out\Bridge" "$layout\Bridge" -Recurse
+  Copy-Item "$PSScriptRoot\out\App" "$layout\App" -Recurse; Copy-Item "$PSScriptRoot\out\Bridge" "$layout\Bridge" -Recurse; Copy-Item "$PSScriptRoot\out\Widget" "$layout\Widget" -Recurse
   (Get-Content "$PSScriptRoot\package\AppxManifest.xml" -Raw).Replace('@ARCH@', $Arch) | Set-Content "$layout\AppxManifest.xml"
   Add-Type -AssemblyName System.Drawing
   $logo = [System.Drawing.Bitmap]::new(150,150); $logo.Save("$layout\logo.png"); $logo.Dispose()
+  $ring = [System.Drawing.Bitmap]::new(128,128); $g = [System.Drawing.Graphics]::FromImage($ring); $g.SmoothingMode = 'AntiAlias'
+  $g.DrawArc([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(60,128,128,128), 14), 10, 10, 108, 108, 0, 360)
+  $g.DrawArc([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(255,217,119,87), 14), 10, 10, 108, 108, -90, 151); $g.Dispose()
+  $ring.Save("$layout\Widget\ring.png"); $ring.Dispose(); New-Item -ItemType Directory -Force "$layout\Public" | Out-Null; Copy-Item "$layout\logo.png" "$layout\Public"
   $sdk = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin\10.*\$Arch" -Directory | Sort-Object { [version]$_.Parent.Name } | Select-Object -Last 1
   $msix = "$PSScriptRoot\out\probe.msix"
   Try-Step 'makeappx' { $r = & "$sdk\makeappx.exe" pack /o /d $layout /p $msix 2>&1; if ($LASTEXITCODE) { throw ($r -join "`n") }; "$([math]::Round((Get-Item $msix).Length/1MB,1)) MB" }
@@ -83,6 +90,7 @@ if ($Mode -eq 'desktop') {
   Try-Step 'install' { Add-AppxPackage $msix; $script:pkg = Get-AppxPackage Tokenomics.MachineProbe; $pkg.PackageFamilyName }
   if (-not $pkg) { throw 'install failed; the remaining steps would prove nothing' }
   $state = "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalState"
+  if ($Mode -eq 'cli') { New-Item -ItemType Directory -Force $state | Out-Null; Set-Content "$state\mode.txt" cli }
   Try-Step 'launch' { Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!App"; 'started' }
   Try-Step 'probe' { Wait-Json "$state\probe.json" 45 }
   Try-Step 'screenshot' { Shot 'package' }
@@ -101,7 +109,8 @@ if ($Mode -eq 'desktop') {
        path = "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe"
        allowed_origins = @("chrome-extension://$eid/") } | ConvertTo-Json | Set-Content "$state\host.json"
     Try-Step 'getTestChrome' {
-      npx --yes '@puppeteer/browsers' install chrome@stable --path "$PSScriptRoot\out\cft" | Out-Null
+      # npx.cmd, not npx: the PowerShell wrapper re-evaluates its arguments and loses $PSScriptRoot.
+      $log = & npx.cmd --yes '@puppeteer/browsers' install chrome@stable --path "$PSScriptRoot\out\cft" 2>&1; if ($LASTEXITCODE) { throw ($log -join ' ') }
       $script:cft = (Get-ChildItem "$PSScriptRoot\out\cft" -Recurse -Filter chrome.exe | Select-Object -First 1).FullName; $cft
     }
     $http = [Net.HttpListener]::new(); $http.Prefixes.Add('http://127.0.0.1:8123/'); $http.Start()
@@ -142,6 +151,36 @@ if ($Mode -eq 'desktop') {
       $rows['failures'] = $bad; $rows['leftover'] = @(Get-Process ProbeBridge -ErrorAction Ignore).Count; $rows
     }
   }
+  if ($Mode -eq 'cli') {
+    $d = "$env:APPDATA\tokenomics-probe"
+    Try-Step 'installsFinished' {
+      $end = (Get-Date).AddSeconds(150); while ((Get-Date) -lt $end -and -not (Test-Path "$d\codex-done.txt")) { Start-Sleep 2 }
+      Shot 'cli' | Out-Null
+      "claude exit=$(Get-Content "$d\claude-done.txt" -ErrorAction Ignore) codex exit=$(Get-Content "$d\codex-done.txt" -ErrorAction Ignore)"
+    }
+    foreach ($way in 'direct','viaCmdStart','breakaway') { Try-Step "realPC:$way" { "file=$(Test-Path "$d\$way.txt") registry=$(Test-Path "HKCU:\Software\tokenomics-probe-$way")" } }
+    # A new terminal reads PATH from the registry, so that is what decides whether the tool is found.
+    Try-Step 'newTerminal' {
+      $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+      $r = [ordered]@{}; foreach ($t in 'claude','codex') { $c = Get-Command $t -ErrorAction Ignore | Select-Object -First 1; $r[$t] = if ($c) { "$($c.Source) -> $(& $c.Source --version 2>&1)" } else { 'not on PATH' } }
+      $r['claude at its install path'] = if (Test-Path "$HOME\.local\bin\claude.exe") { "$(& "$HOME\.local\bin\claude.exe" --version 2>&1)" } else { 'missing' }; $r
+    }
+  }
+  if ($Mode -eq 'widget') {
+    Try-Step 'widgetPackages' { @(Get-AppxPackage | Where-Object Name -match 'Widget|WebExperience' | ForEach-Object PackageFullName) }
+    Try-Step 'activate' { $o = [Activator]::CreateInstance([Type]::GetTypeFromCLSID('7B0C5E0A-3C0F-4B53-9E0B-52C1D2F0A6E1')); "$($o.GetType().Name)" }
+    Start-Sleep 5; Try-Step 'providerLog' { @(Get-Content "$state\widget.log") }
+    Get-Process MachineProbe -ErrorAction Ignore | Stop-Process -Force
+    Try-Step 'openPanel' {
+      Add-Type -Namespace Probe -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, nint extra);'
+      foreach ($k in @(0x5B,0),@(0x57,0),@(0x57,2),@(0x5B,2)) { [Probe.Keys]::keybd_event($k[0], 0, $k[1], 0) }
+      Start-Sleep 12; Shot 'panel' | Out-Null
+      Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+      $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)
+      @($all | ForEach-Object { "$($_.Current.ClassName): $($_.Current.Name)" })
+    }
+    Try-Step 'providerLogAfterPanel' { @(Get-Content "$state\widget.log") }
+  }
   Try-Step 'alias' {
     $exe = "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe"
     $body = [Text.Encoding]::UTF8.GetBytes('{"hello":1}'); $times = @()
@@ -156,7 +195,7 @@ if ($Mode -eq 'desktop') {
     $times = $times | Sort-Object; "$reply median=$($times[10])ms max=$($times[-1])ms"
   }
   Try-Step 'uninstall' {
-    Get-Process MachineProbe -ErrorAction Ignore | Stop-Process -Force
+    Get-Process MachineProbe, ProbeWidget -ErrorAction Ignore | Stop-Process -Force
     Remove-AppxPackage $pkg.PackageFullName
     "excluded key left behind: $(Test-Path 'HKCU:\Software\Google\Chrome\NativeMessagingHosts\com.tokenomics.probe'); LocalState left: $(Test-Path $state)"
   }
