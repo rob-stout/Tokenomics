@@ -1,0 +1,77 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1799079015.372,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 100,
+          "windowDuration" : 604800
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"currentPeriodStart\":\"2026-12-28T16:10:15.372Z\",\"nextResetTimestampUtc\":\"2027-01-04T16:10:15.372Z\",\"grokPlanLabel\":\"Grok Bot Plan\",\"cursorPlanName\":\"Free\",\"includedLimitZero\":true}",
+      "name" : "used up",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "SuperGrok",
+        "shortWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1799079015,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42,
+          "windowDuration" : 604800
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"usagePercent\":42,\"hasAvailableUsage\":true,\"currentPeriodStart\":\"2026-12-28T16:10:15Z\",\"nextResetTimestampUtc\":\"2027-01-04T16:10:15Z\",\"grokPlanLabel\":\"SuperGrok\"}",
+      "name" : "some left",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "",
+        "shortWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 0,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"hasAvailableUsage\":true}",
+      "name" : "no period",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    }
+  ],
+  "locale" : "en-US"
+}

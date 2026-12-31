@@ -1,0 +1,204 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Completions",
+          "resetsAt" : 1799971200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "500 / 2000 used",
+          "utilization" : 25,
+          "windowDuration" : 2678400
+        },
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Chat",
+          "resetsAt" : 1799971200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "20 / 50 used",
+          "utilization" : 40,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"access_type_sku\":\"free_limited_copilot\",\"copilot_plan\":\"free\",\"limited_user_quotas\":{\"chat\":30,\"completions\":1500},\"monthly_quotas\":{\"chat\":50,\"completions\":2000},\"limited_user_reset_date\":\"2027-01-15\"}",
+      "name" : "free",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "Premium Requests",
+          "resetsAt" : 1801353600,
+          "showsResetWithOverride" : true,
+          "sublabelOverride" : "75 / 300 used",
+          "utilization" : 25,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"copilot_plan\":\"individual\",\"quota_reset_date\":\"2027-01-31\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":225,\"percent_remaining\":75.0,\"unlimited\":false}}}",
+      "name" : "pro",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Business",
+        "shortWindow" : {
+          "label" : "Premium Requests",
+          "resetsAt" : 1801353600,
+          "showsResetWithOverride" : true,
+          "sublabelOverride" : "300 / 300 used",
+          "utilization" : 100,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"copilot_plan\":\"business\",\"quota_reset_date\":\"2027-01-31\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":300,\"remaining\":-30,\"percent_remaining\":0.0,\"unlimited\":false}}}",
+      "name" : "over the limit",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Business",
+        "shortWindow" : {
+          "label" : "AI Credits",
+          "resetsAt" : 1801353600,
+          "showsResetWithOverride" : true,
+          "sublabelOverride" : "3 / 1,500 credits used",
+          "utilization" : 0.20000000000000284,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"copilot_plan\":\"business\",\"quota_reset_date\":\"2027-01-31\",\"token_based_billing\":true,\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":\"1500\",\"remaining\":\"1497\",\"percent_remaining\":99.8,\"unlimited\":false}}}",
+      "name" : "credits, text numbers",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Enterprise",
+        "shortWindow" : {
+          "label" : "Premium Requests",
+          "resetsAt" : 1801353600,
+          "showsResetWithOverride" : true,
+          "sublabelOverride" : "Unlimited",
+          "utilization" : 0,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"copilot_plan\":\"enterprise\",\"quota_reset_date\":\"2027-01-31\",\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":0,\"remaining\":0,\"percent_remaining\":100.0,\"unlimited\":true}}}",
+      "name" : "unlimited",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Enterprise",
+        "shortWindow" : {
+          "label" : "AI Credits",
+          "resetsAt" : 1801353600,
+          "showsResetWithOverride" : true,
+          "sublabelOverride" : "12,345 credits used",
+          "utilization" : 0,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"copilot_plan\":\"enterprise\",\"quota_reset_date\":\"2027-01-31\",\"token_based_billing\":true,\"quota_snapshots\":{\"premium_interactions\":{\"entitlement\":0,\"remaining\":0,\"percent_remaining\":100.0,\"unlimited\":true,\"credits_used\":12345}}}",
+      "name" : "unlimited credits",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Business",
+        "shortWindow" : {
+          "label" : "Copilot Usage",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "Usage isn't available for this seat",
+          "utilization" : 0,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"copilot_plan\":\"business\"}",
+      "name" : "no quota for this seat",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Copilot Usage",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "Usage isn't available for this seat",
+          "utilization" : 0,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "input" : "{}",
+      "name" : "empty",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    }
+  ],
+  "locale" : "en-US"
+}

@@ -1,0 +1,110 @@
+{
+  "cases" : [
+    {
+      "cleared" : null,
+      "name" : "future",
+      "now" : 1798707600,
+      "readAt" : null,
+      "window" : {
+        "label" : "Weekly",
+        "resetsAt" : 1798707660,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : null,
+        "utilization" : 80,
+        "windowDuration" : 604800
+      }
+    },
+    {
+      "cleared" : {
+        "label" : "Weekly",
+        "resetsAt" : null,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : "Reset — refreshing…",
+        "utilization" : 0,
+        "windowDuration" : 604800
+      },
+      "name" : "passed",
+      "now" : 1798707600,
+      "readAt" : null,
+      "window" : {
+        "label" : "Weekly",
+        "resetsAt" : 1798707540,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : null,
+        "utilization" : 80,
+        "windowDuration" : 604800
+      }
+    },
+    {
+      "cleared" : {
+        "label" : "Weekly",
+        "resetsAt" : null,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : "Reset — refreshing…",
+        "utilization" : 0,
+        "windowDuration" : 604800
+      },
+      "name" : "exactly now",
+      "now" : 1798707600,
+      "readAt" : null,
+      "window" : {
+        "label" : "Weekly",
+        "resetsAt" : 1798707600,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : null,
+        "utilization" : 80,
+        "windowDuration" : 604800
+      }
+    },
+    {
+      "cleared" : {
+        "label" : "Weekly",
+        "resetsAt" : null,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : "Reset — refreshing…",
+        "utilization" : 0,
+        "windowDuration" : 604800
+      },
+      "name" : "passed, read before",
+      "now" : 1798707600,
+      "readAt" : 1798707480,
+      "window" : {
+        "label" : "Weekly",
+        "resetsAt" : 1798707540,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : null,
+        "utilization" : 80,
+        "windowDuration" : 604800
+      }
+    },
+    {
+      "cleared" : null,
+      "name" : "passed, read after",
+      "now" : 1798707600,
+      "readAt" : 1798707570,
+      "window" : {
+        "label" : "Weekly",
+        "resetsAt" : 1798707540,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : null,
+        "utilization" : 80,
+        "windowDuration" : 604800
+      }
+    },
+    {
+      "cleared" : null,
+      "name" : "read at the reset",
+      "now" : 1798707600,
+      "readAt" : 1798707540,
+      "window" : {
+        "label" : "Weekly",
+        "resetsAt" : 1798707540,
+        "showsResetWithOverride" : null,
+        "sublabelOverride" : null,
+        "utilization" : 80,
+        "windowDuration" : 604800
+      }
+    }
+  ],
+  "locale" : "en-US"
+}

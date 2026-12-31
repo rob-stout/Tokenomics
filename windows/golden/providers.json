@@ -1,0 +1,232 @@
+{
+  "cases" : [
+    {
+      "brand" : "anthropic",
+      "brandName" : "Claude",
+      "brandPools" : [
+        "claude"
+      ],
+      "companyTitle" : "Claude",
+      "displayName" : "Anthropic",
+      "id" : "claude",
+      "poolLabel" : "Claude",
+      "shortLabel" : "C",
+      "tabLabel" : "Claude"
+    },
+    {
+      "brand" : "openai",
+      "brandName" : "ChatGPT",
+      "brandPools" : [
+        "chatgpt",
+        "codex"
+      ],
+      "companyTitle" : "ChatGPT & Codex",
+      "displayName" : "OpenAI",
+      "id" : "codex",
+      "poolLabel" : "Codex CLI",
+      "shortLabel" : "X",
+      "tabLabel" : "OpenAI"
+    },
+    {
+      "brand" : "google",
+      "brandName" : "Gemini",
+      "brandPools" : [
+        "geminiConsumer",
+        "gemini"
+      ],
+      "companyTitle" : "Gemini",
+      "displayName" : "Google AI",
+      "id" : "gemini",
+      "poolLabel" : "Gemini CLI",
+      "shortLabel" : "G",
+      "tabLabel" : "Google AI"
+    },
+    {
+      "brand" : "openai",
+      "brandName" : "ChatGPT",
+      "brandPools" : [
+        "chatgpt",
+        "codex"
+      ],
+      "companyTitle" : "ChatGPT & Codex",
+      "displayName" : "ChatGPT",
+      "id" : "chatgpt",
+      "poolLabel" : "ChatGPT",
+      "shortLabel" : "ChatGPT",
+      "tabLabel" : "ChatGPT"
+    },
+    {
+      "brand" : "google",
+      "brandName" : "Gemini",
+      "brandPools" : [
+        "geminiConsumer",
+        "gemini"
+      ],
+      "companyTitle" : "Gemini",
+      "displayName" : "Gemini",
+      "id" : "geminiConsumer",
+      "poolLabel" : "Gemini (app)",
+      "shortLabel" : "Gw",
+      "tabLabel" : "Gemini"
+    },
+    {
+      "brand" : "copilot",
+      "brandName" : "GitHub Copilot",
+      "brandPools" : [
+        "copilot"
+      ],
+      "companyTitle" : "GitHub Copilot",
+      "displayName" : "GitHub Copilot",
+      "id" : "copilot",
+      "poolLabel" : "GitHub Copilot",
+      "shortLabel" : "P",
+      "tabLabel" : "Copilot"
+    },
+    {
+      "brand" : "cursor",
+      "brandName" : "Cursor",
+      "brandPools" : [
+        "cursor"
+      ],
+      "companyTitle" : "Cursor",
+      "displayName" : "Cursor",
+      "id" : "cursor",
+      "poolLabel" : "Cursor",
+      "shortLabel" : "U",
+      "tabLabel" : "Cursor"
+    },
+    {
+      "brand" : "stability",
+      "brandName" : "Stability AI",
+      "brandPools" : [
+        "stableDiffusion"
+      ],
+      "companyTitle" : "Stability AI",
+      "displayName" : "Stability AI",
+      "id" : "stableDiffusion",
+      "poolLabel" : "Stability AI",
+      "shortLabel" : "S",
+      "tabLabel" : "Stability"
+    },
+    {
+      "brand" : "midjourney",
+      "brandName" : "Midjourney",
+      "brandPools" : [
+        "midjourney"
+      ],
+      "companyTitle" : "Midjourney",
+      "displayName" : "Midjourney",
+      "id" : "midjourney",
+      "poolLabel" : "Midjourney",
+      "shortLabel" : "M",
+      "tabLabel" : "Midjourney"
+    },
+    {
+      "brand" : "leonardo",
+      "brandName" : "Leonardo",
+      "brandPools" : [
+        "leonardo"
+      ],
+      "companyTitle" : "Leonardo",
+      "displayName" : "Leonardo",
+      "id" : "leonardo",
+      "poolLabel" : "Leonardo",
+      "shortLabel" : "L",
+      "tabLabel" : "Leonardo"
+    },
+    {
+      "brand" : "runway",
+      "brandName" : "Runway",
+      "brandPools" : [
+        "runway"
+      ],
+      "companyTitle" : "Runway",
+      "displayName" : "Runway",
+      "id" : "runway",
+      "poolLabel" : "Runway",
+      "shortLabel" : "R",
+      "tabLabel" : "Runway"
+    },
+    {
+      "brand" : "elevenlabs",
+      "brandName" : "ElevenLabs",
+      "brandPools" : [
+        "elevenlabs"
+      ],
+      "companyTitle" : "ElevenLabs",
+      "displayName" : "ElevenLabs",
+      "id" : "elevenlabs",
+      "poolLabel" : "ElevenLabs",
+      "shortLabel" : "E",
+      "tabLabel" : "ElevenLabs"
+    },
+    {
+      "brand" : "suno",
+      "brandName" : "Suno",
+      "brandPools" : [
+        "suno"
+      ],
+      "companyTitle" : "Suno",
+      "displayName" : "Suno",
+      "id" : "suno",
+      "poolLabel" : "Suno",
+      "shortLabel" : "N",
+      "tabLabel" : "Suno"
+    },
+    {
+      "brand" : "udio",
+      "brandName" : "Udio",
+      "brandPools" : [
+        "udio"
+      ],
+      "companyTitle" : "Udio",
+      "displayName" : "Udio",
+      "id" : "udio",
+      "poolLabel" : "Udio",
+      "shortLabel" : "D",
+      "tabLabel" : "Udio"
+    },
+    {
+      "brand" : "grok",
+      "brandName" : "Grok",
+      "brandPools" : [
+        "grok",
+        "grokBot"
+      ],
+      "companyTitle" : "Grok",
+      "displayName" : "Grok",
+      "id" : "grok",
+      "poolLabel" : "Grok",
+      "shortLabel" : "K",
+      "tabLabel" : "Grok"
+    },
+    {
+      "brand" : "grok",
+      "brandName" : "Grok",
+      "brandPools" : [
+        "grok",
+        "grokBot"
+      ],
+      "companyTitle" : "Grok",
+      "displayName" : "Grok Bot",
+      "id" : "grokBot",
+      "poolLabel" : "Grok Bot",
+      "shortLabel" : "B",
+      "tabLabel" : "Grok Bot"
+    },
+    {
+      "brand" : "perplexity",
+      "brandName" : "Perplexity",
+      "brandPools" : [
+        "perplexity"
+      ],
+      "companyTitle" : "Perplexity",
+      "displayName" : "Perplexity",
+      "id" : "perplexity",
+      "poolLabel" : "Perplexity",
+      "shortLabel" : "Q",
+      "tabLabel" : "Perplexity"
+    }
+  ],
+  "locale" : "en-US"
+}

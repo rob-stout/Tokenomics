@@ -1,0 +1,218 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1799200000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 12,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : 1798715000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"primary\":{\"used_percent\":42.0,\"window_minutes\":300,\"resets_at\":1798715000},\"secondary\":{\"used_percent\":12.0,\"window_minutes\":10080,\"resets_at\":1799200000},\"plan_type\":\"plus\"}",
+      "name" : "plus",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1799200000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 8,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : 1798715000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 60,
+          "windowDuration" : 17940
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"primary\":{\"used_percent\":8.0,\"window_minutes\":10080,\"resets_at\":1799200000},\"secondary\":{\"used_percent\":60.0,\"window_minutes\":299,\"resets_at\":1798715000},\"plan_type\":\"pro\"}",
+      "name" : "weekly in the first slot",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1799200000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 8,
+          "windowDuration" : 604740
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"primary\":{\"used_percent\":8.0,\"window_minutes\":10079,\"resets_at\":1799200000},\"secondary\":null,\"plan_type\":\"pro\"}",
+      "name" : "weekly only",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Monthly",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "No recent Codex session",
+          "utilization" : 0,
+          "windowDuration" : 2592000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"primary\":{\"used_percent\":86.0,\"window_minutes\":43200,\"resets_at\":1789956079},\"plan_type\":\"free\"}",
+      "name" : "weeks old",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "3-Day Window",
+          "resetsAt" : 1798900000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 6,
+          "windowDuration" : 259200
+        },
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "2-Hour Window",
+          "resetsAt" : 1798715000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 5,
+          "windowDuration" : 7200
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"primary\":{\"used_percent\":5.0,\"window_minutes\":120,\"resets_at\":1798715000},\"secondary\":{\"used_percent\":6.0,\"window_minutes\":4320,\"resets_at\":1798900000}}",
+      "name" : "odd windows",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : "12.50",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "No active session",
+          "utilization" : 0,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"credits\":{\"has_credits\":true,\"unlimited\":false,\"balance\":\"12.50\"}}",
+      "name" : "credits",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "No active session",
+          "utilization" : 0,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"credits\":{\"has_credits\":true,\"unlimited\":true,\"balance\":null}}",
+      "name" : "unlimited",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "No active session",
+          "utilization" : 0,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{}",
+      "name" : "empty",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    }
+  ],
+  "locale" : "en-US"
+}

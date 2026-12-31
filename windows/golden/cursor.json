@@ -1,0 +1,101 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "Premium Requests",
+          "resetsAt" : 1800403200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "100 / 500 used",
+          "utilization" : 20,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"billingCycleEnd\":\"2027-01-20T00:00:00.000Z\",\"billingCycleStart\":\"2026-12-20T00:00:00.000Z\",\"membershipType\":\"pro\",\"individualUsage\":{\"plan\":{\"enabled\":true,\"used\":100,\"limit\":500,\"totalPercentUsed\":20}}}",
+      "name" : "requests",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "Premium Requests",
+          "resetsAt" : 1800403200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "125 / 500 used",
+          "utilization" : 25,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"billingCycleEnd\":\"2027-01-20T00:00:00.000Z\",\"billingCycleStart\":\"2026-12-20T00:00:00.000Z\",\"membershipType\":\"pro\",\"individualUsage\":{\"plan\":{\"enabled\":true,\"used\":125,\"limit\":500}}}",
+      "name" : "no server percent",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "Included Usage",
+          "resetsAt" : 1800403200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "3 requests used",
+          "utilization" : 0,
+          "windowDuration" : 2678400
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"billingCycleEnd\":\"2027-01-20T00:00:00.000Z\",\"billingCycleStart\":\"2026-12-20T00:00:00.000Z\",\"membershipType\":\"free\",\"individualUsage\":{\"plan\":{\"enabled\":true,\"used\":3,\"limit\":0}}}",
+      "name" : "no limit",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Free_trial",
+        "shortWindow" : {
+          "label" : "Premium Requests",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1 / 50 used",
+          "utilization" : 2,
+          "windowDuration" : 0
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"membershipType\":\"free_trial\",\"individualUsage\":{\"plan\":{\"enabled\":true,\"used\":1,\"limit\":50}}}",
+      "name" : "no dates",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    }
+  ],
+  "locale" : "en-US"
+}

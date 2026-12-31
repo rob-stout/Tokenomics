@@ -1,0 +1,1365 @@
+{
+  "cases" : [
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707540,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "UTC",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707600,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "UTC",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1798707601,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "UTC",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1798707659,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "UTC",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1798707660,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "UTC",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1798711199,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "UTC",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1798711200,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "UTC",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1798719120,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "UTC",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1798793999,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "UTC",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1798794000,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "UTC",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1798807600,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "UTC",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1798880400,
+      "text" : "Resets Saturday",
+      "textWithOverride" : "3 / 1,500 used · resets Saturday",
+      "timeZone" : "UTC",
+      "widgetText" : "Sat",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1798966800,
+      "text" : "Resets Sunday",
+      "textWithOverride" : "3 / 1,500 used · resets Sunday",
+      "timeZone" : "UTC",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1799225999,
+      "text" : "Resets Wednesday",
+      "textWithOverride" : "3 / 1,500 used · resets Wednesday",
+      "timeZone" : "UTC",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1799226000,
+      "text" : "Resets Jan 6",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 6",
+      "timeZone" : "UTC",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1800435600,
+      "text" : "Resets Jan 20",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 20",
+      "timeZone" : "UTC",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1806707600,
+      "text" : "Resets Apr 2",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 2",
+      "timeZone" : "UTC",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906740,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "UTC",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906800,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "UTC",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1804906801,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "UTC",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1804906859,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "UTC",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1804906860,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "UTC",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1804910399,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "UTC",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1804910400,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "UTC",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1804918320,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "UTC",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1804993199,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "UTC",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1804993200,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "UTC",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1805006800,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "UTC",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1805079600,
+      "text" : "Resets Monday",
+      "textWithOverride" : "3 / 1,500 used · resets Monday",
+      "timeZone" : "UTC",
+      "widgetText" : "Mon",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1805166000,
+      "text" : "Resets Tuesday",
+      "textWithOverride" : "3 / 1,500 used · resets Tuesday",
+      "timeZone" : "UTC",
+      "widgetText" : "Tue",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1805425199,
+      "text" : "Resets Friday",
+      "textWithOverride" : "3 / 1,500 used · resets Friday",
+      "timeZone" : "UTC",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1805425200,
+      "text" : "Resets Mar 19",
+      "textWithOverride" : "3 / 1,500 used · resets Mar 19",
+      "timeZone" : "UTC",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1806634800,
+      "text" : "Resets Apr 2",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 2",
+      "timeZone" : "UTC",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1812906800,
+      "text" : "Resets Jun 13",
+      "textWithOverride" : "3 / 1,500 used · resets Jun 13",
+      "timeZone" : "UTC",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707540,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707600,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1798707601,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1798707659,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1798707660,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1798711199,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1798711200,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1798719120,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1798793999,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1798794000,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1798807600,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1798880400,
+      "text" : "Resets Saturday",
+      "textWithOverride" : "3 / 1,500 used · resets Saturday",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Sat",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1798966800,
+      "text" : "Resets Sunday",
+      "textWithOverride" : "3 / 1,500 used · resets Sunday",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1799225999,
+      "text" : "Resets Wednesday",
+      "textWithOverride" : "3 / 1,500 used · resets Wednesday",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1799226000,
+      "text" : "Resets Jan 6",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 6",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1800435600,
+      "text" : "Resets Jan 20",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 20",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1806707600,
+      "text" : "Resets Apr 2",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 2",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906740,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906800,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1804906801,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1804906859,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1804906860,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1804910399,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1804910400,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1804918320,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1804993199,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "America/Denver",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1804993200,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1805006800,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1805079600,
+      "text" : "Resets Sunday",
+      "textWithOverride" : "3 / 1,500 used · resets Sunday",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1805166000,
+      "text" : "Resets Monday",
+      "textWithOverride" : "3 / 1,500 used · resets Monday",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Mon",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1805425199,
+      "text" : "Resets Thursday",
+      "textWithOverride" : "3 / 1,500 used · resets Thursday",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Thu",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1805425200,
+      "text" : "Resets Mar 18",
+      "textWithOverride" : "3 / 1,500 used · resets Mar 18",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Thu",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1806634800,
+      "text" : "Resets Apr 1",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 1",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Thu",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1812906800,
+      "text" : "Resets Jun 13",
+      "textWithOverride" : "3 / 1,500 used · resets Jun 13",
+      "timeZone" : "America/Denver",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707540,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707600,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1798707601,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1798707659,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1798707660,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1798711199,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1798711200,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1798719120,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1798793999,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1798794000,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1798807600,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1798880400,
+      "text" : "Resets Saturday",
+      "textWithOverride" : "3 / 1,500 used · resets Saturday",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Sat",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1798966800,
+      "text" : "Resets Sunday",
+      "textWithOverride" : "3 / 1,500 used · resets Sunday",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1799225999,
+      "text" : "Resets Wednesday",
+      "textWithOverride" : "3 / 1,500 used · resets Wednesday",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1799226000,
+      "text" : "Resets Jan 6",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 6",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1800435600,
+      "text" : "Resets Jan 20",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 20",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1806707600,
+      "text" : "Resets Apr 3",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 3",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Sat",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906740,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906800,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1804906801,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1804906859,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1804906860,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1804910399,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1804910400,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1804918320,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1804993199,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1804993200,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1805006800,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1805079600,
+      "text" : "Resets Monday",
+      "textWithOverride" : "3 / 1,500 used · resets Monday",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Mon",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1805166000,
+      "text" : "Resets Tuesday",
+      "textWithOverride" : "3 / 1,500 used · resets Tuesday",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Tue",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1805425199,
+      "text" : "Resets Friday",
+      "textWithOverride" : "3 / 1,500 used · resets Friday",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1805425200,
+      "text" : "Resets Mar 19",
+      "textWithOverride" : "3 / 1,500 used · resets Mar 19",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1806634800,
+      "text" : "Resets Apr 2",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 2",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1812906800,
+      "text" : "Resets Jun 13",
+      "textWithOverride" : "3 / 1,500 used · resets Jun 13",
+      "timeZone" : "Asia/Kolkata",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707540,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 1,
+      "resetsAt" : 1798707600,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1798707601,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1798707659,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1798707660,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1798711199,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1798711200,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1798719120,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1798793999,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1798794000,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1798807600,
+      "text" : "Resets Saturday",
+      "textWithOverride" : "3 / 1,500 used · resets Saturday",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Sat",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1798880400,
+      "text" : "Resets Saturday",
+      "textWithOverride" : "3 / 1,500 used · resets Saturday",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Sat",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1798966800,
+      "text" : "Resets Sunday",
+      "textWithOverride" : "3 / 1,500 used · resets Sunday",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Sun",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1799225999,
+      "text" : "Resets Wednesday",
+      "textWithOverride" : "3 / 1,500 used · resets Wednesday",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1799226000,
+      "text" : "Resets Jan 6",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 6",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1800435600,
+      "text" : "Resets Jan 20",
+      "textWithOverride" : "3 / 1,500 used · resets Jan 20",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Wed",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1798707600,
+      "pace" : 0,
+      "resetsAt" : 1806707600,
+      "text" : "Resets Apr 3",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 3",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Sat",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906740,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 1,
+      "resetsAt" : 1804906800,
+      "text" : "Resetting now",
+      "textWithOverride" : "3 / 1,500 used · resetting now",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Now",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99999834656084652,
+      "resetsAt" : 1804906801,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990244708994713,
+      "resetsAt" : 1804906859,
+      "text" : "Resets in 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 0m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99990079365079365,
+      "resetsAt" : 1804906860,
+      "text" : "Resets in 1m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "1m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404927248677244,
+      "resetsAt" : 1804910399,
+      "text" : "Resets in 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 59m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.99404761904761907,
+      "resetsAt" : 1804910400,
+      "text" : "Resets in 1h 0m",
+      "textWithOverride" : "3 / 1,500 used · resets in 1h 0m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "1h 0m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.98095238095238091,
+      "resetsAt" : 1804918320,
+      "text" : "Resets in 3h 12m",
+      "textWithOverride" : "3 / 1,500 used · resets in 3h 12m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "3h 12m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.85714451058201058,
+      "resetsAt" : 1804993199,
+      "text" : "Resets in 23h 59m",
+      "textWithOverride" : "3 / 1,500 used · resets in 23h 59m",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "23h 59m",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.8571428571428571,
+      "resetsAt" : 1804993200,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.83465608465608465,
+      "resetsAt" : 1805006800,
+      "text" : "Resets tomorrow",
+      "textWithOverride" : "3 / 1,500 used · resets tomorrow",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Tomorrow",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.7142857142857143,
+      "resetsAt" : 1805079600,
+      "text" : "Resets Monday",
+      "textWithOverride" : "3 / 1,500 used · resets Monday",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Mon",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.5714285714285714,
+      "resetsAt" : 1805166000,
+      "text" : "Resets Tuesday",
+      "textWithOverride" : "3 / 1,500 used · resets Tuesday",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Tue",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.1428587962962963,
+      "resetsAt" : 1805425199,
+      "text" : "Resets Friday",
+      "textWithOverride" : "3 / 1,500 used · resets Friday",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0.14285714285714285,
+      "resetsAt" : 1805425200,
+      "text" : "Resets Mar 19",
+      "textWithOverride" : "3 / 1,500 used · resets Mar 19",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1806634800,
+      "text" : "Resets Apr 2",
+      "textWithOverride" : "3 / 1,500 used · resets Apr 2",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Fri",
+      "windowDuration" : 604800
+    },
+    {
+      "now" : 1804906800,
+      "pace" : 0,
+      "resetsAt" : 1812906800,
+      "text" : "Resets Jun 14",
+      "textWithOverride" : "3 / 1,500 used · resets Jun 14",
+      "timeZone" : "Pacific/Auckland",
+      "widgetText" : "Mon",
+      "windowDuration" : 604800
+    }
+  ],
+  "locale" : "en-US"
+}

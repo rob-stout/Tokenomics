@@ -1,0 +1,5465 @@
+{
+  "cases" : [
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : true,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "chatgpt",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "geminiConsumer",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "midjourney",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "leonardo",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Browser",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Browser",
+      "provider" : "suno",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "udio",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "grok",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "perplexity",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798707600,
+      "expected" : {
+        "capturedAt" : 1798707600,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706760,
+      "expected" : {
+        "capturedAt" : 1798706760,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706640,
+      "expected" : {
+        "capturedAt" : 1798706640,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706160,
+      "expected" : {
+        "capturedAt" : 1798706160,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "Weekly",
+          "resetsAt" : 1798707570,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "x",
+          "utilization" : 999,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : true,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798706040,
+      "expected" : {
+        "capturedAt" : 1798706040,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705860,
+      "expected" : {
+        "capturedAt" : 1798705860,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798705740,
+      "expected" : {
+        "capturedAt" : 1798705740,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798696800,
+      "expected" : {
+        "capturedAt" : 1798696800,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : true
+    },
+    {
+      "capturedAt" : 1798538400,
+      "expected" : {
+        "capturedAt" : 1798538400,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798711200,
+      "usable" : false
+    },
+    {
+      "capturedAt" : 1798531200,
+      "expected" : {
+        "capturedAt" : 1798531200,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Plus",
+        "shortWindow" : {
+          "label" : "Session",
+          "resetsAt" : 1798707540,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 42.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "live" : false,
+      "longResetsAt" : 1798707570,
+      "now" : 1798707600,
+      "planLabel" : "Plus",
+      "provider" : "elevenlabs",
+      "shortResetsAt" : 1798707540,
+      "usable" : false
+    }
+  ],
+  "locale" : "en-US"
+}

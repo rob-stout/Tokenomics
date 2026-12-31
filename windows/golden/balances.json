@@ -1,0 +1,337 @@
+{
+  "cases" : [
+    {
+      "averageDaily" : 0,
+      "name" : "first reading",
+      "now" : 1798707600,
+      "readings" : [
+        {
+          "at" : 1798707600,
+          "balance" : 1000
+        }
+      ],
+      "runway" : {
+        "capturedAt" : null,
+        "creditsBalance" : "1,000",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "API",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1,000 credits remaining",
+          "utilization" : 0,
+          "windowDuration" : 62293503600
+        },
+        "usageCredits" : null
+      },
+      "stability" : {
+        "capturedAt" : null,
+        "creditsBalance" : "1000.0",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "1000 credits",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "1000.0 credits remaining",
+          "utilization" : 0,
+          "windowDuration" : 62293503600
+        },
+        "usageCredits" : null
+      },
+      "timeZone" : "UTC"
+    },
+    {
+      "averageDaily" : 50,
+      "name" : "steady use",
+      "now" : 1798707600,
+      "readings" : [
+        {
+          "at" : 1798189200,
+          "balance" : 1000
+        },
+        {
+          "at" : 1798362000,
+          "balance" : 900
+        },
+        {
+          "at" : 1798534800,
+          "balance" : 780.5
+        },
+        {
+          "at" : 1798707600,
+          "balance" : 700
+        }
+      ],
+      "runway" : {
+        "capturedAt" : null,
+        "creditsBalance" : "700",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "API",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : 1799917200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "700 remaining · ~14d at current pace",
+          "utilization" : 30,
+          "windowDuration" : 1728000
+        },
+        "usageCredits" : null
+      },
+      "stability" : {
+        "capturedAt" : null,
+        "creditsBalance" : "700.0",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "1000 credits",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : 1799917200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "700.0 remaining · ~14d at current pace",
+          "utilization" : 30,
+          "windowDuration" : 1728000
+        },
+        "usageCredits" : null
+      },
+      "timeZone" : "UTC"
+    },
+    {
+      "averageDaily" : 0,
+      "name" : "topped up",
+      "now" : 1798707600,
+      "readings" : [
+        {
+          "at" : 1798275600,
+          "balance" : 300
+        },
+        {
+          "at" : 1798448400,
+          "balance" : 100
+        },
+        {
+          "at" : 1798621200,
+          "balance" : 2100
+        },
+        {
+          "at" : 1798707600,
+          "balance" : 2000
+        }
+      ],
+      "runway" : {
+        "capturedAt" : null,
+        "creditsBalance" : "2,000",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "API",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2,000 credits remaining",
+          "utilization" : 4.7619047619047619,
+          "windowDuration" : 62293590000
+        },
+        "usageCredits" : null
+      },
+      "stability" : {
+        "capturedAt" : null,
+        "creditsBalance" : "2000.0",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "2100 credits",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2000.0 credits remaining",
+          "utilization" : 4.7619047619047619,
+          "windowDuration" : 62293590000
+        },
+        "usageCredits" : null
+      },
+      "timeZone" : "UTC"
+    },
+    {
+      "averageDaily" : 0,
+      "name" : "unused",
+      "now" : 1798707600,
+      "readings" : [
+        {
+          "at" : 1798448400,
+          "balance" : 50
+        },
+        {
+          "at" : 1798707600,
+          "balance" : 50
+        }
+      ],
+      "runway" : {
+        "capturedAt" : null,
+        "creditsBalance" : "50",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "API",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "50 credits remaining",
+          "utilization" : 0,
+          "windowDuration" : 62293762800
+        },
+        "usageCredits" : null
+      },
+      "stability" : {
+        "capturedAt" : null,
+        "creditsBalance" : "50.0",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "50 credits",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "50.0 credits remaining",
+          "utilization" : 0,
+          "windowDuration" : 62293762800
+        },
+        "usageCredits" : null
+      },
+      "timeZone" : "UTC"
+    },
+    {
+      "averageDaily" : 10,
+      "name" : "old history",
+      "now" : 1798707600,
+      "readings" : [
+        {
+          "at" : 1795251600,
+          "balance" : 5000
+        },
+        {
+          "at" : 1796979600,
+          "balance" : 4000
+        },
+        {
+          "at" : 1798621200,
+          "balance" : 3000
+        },
+        {
+          "at" : 1798707600,
+          "balance" : 2990
+        }
+      ],
+      "runway" : {
+        "capturedAt" : null,
+        "creditsBalance" : "2,990",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "API",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : 1824541200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2,990 remaining · ~299d at current pace",
+          "utilization" : 40.200000000000003,
+          "windowDuration" : 29289600
+        },
+        "usageCredits" : null
+      },
+      "stability" : {
+        "capturedAt" : null,
+        "creditsBalance" : "2990.0",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "5000 credits",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : 1824541200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "2990.0 remaining · ~299d at current pace",
+          "utilization" : 40.200000000000003,
+          "windowDuration" : 29289600
+        },
+        "usageCredits" : null
+      },
+      "timeZone" : "UTC"
+    },
+    {
+      "averageDaily" : 5,
+      "name" : "empty",
+      "now" : 1798707600,
+      "readings" : [
+        {
+          "at" : 1798534800,
+          "balance" : 10
+        },
+        {
+          "at" : 1798707600,
+          "balance" : 0
+        }
+      ],
+      "runway" : {
+        "capturedAt" : null,
+        "creditsBalance" : "0",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "API",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : 1798707600,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "0 remaining · ~0d at current pace",
+          "utilization" : 100,
+          "windowDuration" : 172800
+        },
+        "usageCredits" : null
+      },
+      "stability" : {
+        "capturedAt" : null,
+        "creditsBalance" : "0.0",
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "10 credits",
+        "shortWindow" : {
+          "label" : "Credits",
+          "resetsAt" : 1798707600,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "0.0 remaining · ~0d at current pace",
+          "utilization" : 100,
+          "windowDuration" : 172800
+        },
+        "usageCredits" : null
+      },
+      "timeZone" : "UTC"
+    }
+  ],
+  "locale" : "en-US"
+}

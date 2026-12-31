@@ -1,0 +1,257 @@
+{
+  "cases" : [
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "7-Day Window",
+          "resetsAt" : 1799128800,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 4,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : 1798717799.631,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 12.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"five_hour\":{\"utilization\":12.5,\"resets_at\":\"2026-12-31T11:49:59.631262+00:00\"},\"seven_day\":{\"utilization\":4,\"resets_at\":\"2027-01-05T06:00:00+00:00\"}}",
+      "name" : "free",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "7-Day Window",
+          "resetsAt" : 1799128800,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 4,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Pro",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : 1798717799.631,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 12.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"five_hour\":{\"utilization\":12.5,\"resets_at\":\"2026-12-31T11:49:59.631262+00:00\"},\"seven_day\":{\"utilization\":4,\"resets_at\":\"2027-01-05T06:00:00+00:00\"},\"seven_day_opus\":{\"utilization\":1,\"resets_at\":null}}",
+      "name" : "pro",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : {
+          "isEnabled" : true,
+          "monthlyLimitText" : "$40.00",
+          "usedText" : "$2.15",
+          "utilization" : 5.4000000000000004
+        },
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "7-Day Window",
+          "resetsAt" : 1799128800,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 4,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Max",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : 1798717799.631,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 12.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"five_hour\":{\"utilization\":12.5,\"resets_at\":\"2026-12-31T11:49:59.631262+00:00\"},\"seven_day\":{\"utilization\":4,\"resets_at\":\"2027-01-05T06:00:00+00:00\"},\"extra_usage\":{\"is_enabled\":true,\"monthly_limit\":4000,\"used_credits\":215.4,\"utilization\":5.4}}",
+      "name" : "max with extra usage",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "7-Day Window",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "No usage yet",
+          "utilization" : 0,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : null,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : "No active session",
+          "utilization" : 0,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"five_hour\":{\"utilization\":0,\"resets_at\":null},\"seven_day\":{\"utilization\":null,\"resets_at\":null}}",
+      "name" : "idle",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : {
+          "isEnabled" : false,
+          "monthlyLimitText" : "$0.00",
+          "usedText" : "$0.00",
+          "utilization" : null
+        },
+        "extraWindows" : null,
+        "longWindow" : null,
+        "planLabel" : "Max",
+        "shortWindow" : {
+          "label" : "7-Day Window",
+          "resetsAt" : 1799128800,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 4,
+          "windowDuration" : 604800
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"five_hour\":null,\"seven_day\":{\"utilization\":4,\"resets_at\":\"2027-01-05T06:00:00+00:00\"},\"extra_usage\":{\"is_enabled\":false}}",
+      "name" : "no session limit",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : null,
+        "longWindow" : {
+          "label" : "7-Day Window",
+          "resetsAt" : 1798848000,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 33,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : 1798711200,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 9,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"limits\":[{\"kind\":\"session\",\"percent\":9,\"resets_at\":\"2026-12-31T10:00:00Z\"},{\"kind\":\"weekly_all\",\"percent\":33,\"resets_at\":\"2027-01-02T00:00:00Z\"}]}",
+      "name" : "limits only",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "expected" : {
+        "capturedAt" : null,
+        "creditsBalance" : null,
+        "estimated" : null,
+        "extraUsage" : null,
+        "extraWindows" : [
+          {
+            "label" : "Fable Weekly",
+            "resetsAt" : 1799128800,
+            "showsResetWithOverride" : null,
+            "sublabelOverride" : null,
+            "utilization" : 7,
+            "windowDuration" : 604800
+          },
+          {
+            "label" : "Opus Weekly",
+            "resetsAt" : null,
+            "showsResetWithOverride" : null,
+            "sublabelOverride" : "No usage yet",
+            "utilization" : 0,
+            "windowDuration" : 604800
+          },
+          {
+            "label" : "Model Weekly",
+            "resetsAt" : null,
+            "showsResetWithOverride" : null,
+            "sublabelOverride" : "No usage yet",
+            "utilization" : 3,
+            "windowDuration" : 604800
+          }
+        ],
+        "longWindow" : {
+          "label" : "7-Day Window",
+          "resetsAt" : 1799128800,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 4,
+          "windowDuration" : 604800
+        },
+        "planLabel" : "Free",
+        "shortWindow" : {
+          "label" : "5-Hour Window",
+          "resetsAt" : 1798717799.631,
+          "showsResetWithOverride" : null,
+          "sublabelOverride" : null,
+          "utilization" : 12.5,
+          "windowDuration" : 18000
+        },
+        "usageCredits" : null
+      },
+      "input" : "{\"five_hour\":{\"utilization\":12.5,\"resets_at\":\"2026-12-31T11:49:59.631262+00:00\"},\"seven_day\":{\"utilization\":4,\"resets_at\":\"2027-01-05T06:00:00+00:00\"},\"limits\":[{\"kind\":\"weekly_scoped\",\"percent\":7,\"resets_at\":\"2027-01-05T06:00:00+00:00\",\"scope\":{\"model\":{\"id\":null,\"display_name\":\"Fable\"},\"surface\":null}},{\"kind\":\"weekly_scoped\",\"percent\":null,\"resets_at\":null,\"scope\":{\"model\":{\"display_name\":\"Opus\"}}},{\"kind\":\"weekly_scoped\",\"percent\":3,\"scope\":null}]}",
+      "name" : "model limits",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    },
+    {
+      "fails" : true,
+      "input" : "{}",
+      "name" : "nothing",
+      "now" : 1798707600,
+      "timeZone" : "UTC"
+    }
+  ],
+  "locale" : "en-US"
+}
