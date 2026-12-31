@@ -44,6 +44,9 @@ export interface ConnectionRow {
 
 export interface AppState {
   textSize: 'compact' | 'medium' | 'large';
+  /** Settings › Color. Also decides the taskbar rings, which the app draws. */
+  color: 'transparent' | 'full';
+  settings: { connected: string; notifications: string; groupByCompany: boolean; startWithWindows: boolean };
   brands: Brand[];
   selected: string;
   synced: string;
@@ -54,9 +57,12 @@ export interface AppState {
 }
 
 export type Command =
-  | { type: 'refresh' } | { type: 'share' } | { type: 'chooseRings' } | { type: 'openSettings' } | { type: 'openSetup'; service?: string }
+  | { type: 'refresh' } | { type: 'share' } | { type: 'chooseRings' } | { type: 'openNotifications' } | { type: 'openHowItWorks' } | { type: 'openAbout' }
+  | { type: 'openFeedback' } | { type: 'openReset' } | { type: 'exit' } | { type: 'openSetup'; service?: string }
   | { type: 'getExtension' } | { type: 'openGuide'; service: string }
-  | { type: 'selectBrand'; brand: string } | { type: 'setVisible'; id: string; visible: boolean };
+  | { type: 'selectBrand'; brand: string } | { type: 'setVisible'; id: string; visible: boolean }
+  | { type: 'setTextSize'; size: AppState['textSize'] } | { type: 'setColor'; color: AppState['color'] }
+  | { type: 'setGroupByCompany'; on: boolean } | { type: 'setStartWithWindows'; on: boolean };
 
 export interface Host {
   state: AppState;

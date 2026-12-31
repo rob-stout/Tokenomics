@@ -70,7 +70,7 @@ Behaviour IDs are in `BEHAVIOURS.md`, screen IDs in `SCREENS.md`, test IDs in `T
 | New-tool nudge | F88 | S67, S68 | Same, only after consent | 5 | T45 | Not started |
 | Links | F89 | - | Same | 5 | T37 | Not started |
 | Launch at login | F110 | S92, S93 | "Start with Windows", off by default | 5 | T26 | Not started |
-| Text size, How It Works, About, grouping | F114, F116 | S90, S91, S102-S105 | Same, plus the problem report | 5 | T06 | Not started |
+| Text size, Color, How It Works, About, grouping | F114, F116 | S90, S91, S102-S105, S225 | Same, plus the problem report | 5 | T06 | Not started |
 | Updates | F115 | S78, S89, S95, S96 | Store updates; the Mac update rows dropped | 5 | T21 | Not started |
 | Onboarding and setup plan | F92-F94, F102 | S125-S192 | Same flow; Homebrew steps (S146, S170, S185-S187) dropped | 6 | T39, T48, T49 | Not started |
 | Guided installs and sign-in | F95-F101, F104-F106 | S142-S190 | Official Windows commands in a visible terminal | 6 | T39 | Not started |

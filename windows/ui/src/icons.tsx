@@ -13,6 +13,19 @@ import settings from './icons/settings_16_regular.svg'; //                gearsh
 import share from './icons/share_16_regular.svg'; //                      square.and.arrow.up
 import rings from './icons/target_16_regular.svg'; //                     circle.circle
 import warning from './icons/warning_20_regular.svg'; //                  exclamationmark.triangle
+import services from './icons/grid_dots_16_regular.svg'; //                            circle.grid.2x2
+import add from './icons/add_circle_16_regular.svg'; //                                plus.circle
+import bell from './icons/alert_16_regular.svg'; //                                    bell
+import textSize from './icons/text_font_size_16_regular.svg'; //                       textformat.size
+import color from './icons/color_16_regular.svg'; //                                   (Windows only)
+import company from './icons/organization_16_regular.svg'; //                          rectangle.3.group
+import startup from './icons/checkbox_checked_16_regular.svg'; //                      checkmark.square
+import info from './icons/info_16_regular.svg'; //                                     info.circle
+import star from './icons/star_16_regular.svg'; //                                     star
+import bug from './icons/bug_16_regular.svg'; //                                       ladybug
+import reset from './icons/arrow_reset_20_regular.svg'; //                             trash
+import exit from './icons/power_20_regular.svg'; //                                    power
+import tick from './icons/checkmark_16_regular.svg'; //                                checkmark
 
 import claude from './services/claude.svg';
 import codex from './services/codex.svg';
@@ -31,6 +44,7 @@ import udio from './services/udio.svg';
 
 const icons = {
   refresh, down, back, forward, chart, pc, link, pin, extension, reorder, settings, share, rings, warning,
+  services, add, bell, textSize, color, company, startup, info, star, bug, reset, exit, tick,
   claude, codex, copilot, cursor, elevenlabs, gemini, grok, leonardo, midjourney, perplexity, runway, stability, suno, udio,
 };
 

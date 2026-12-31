@@ -1,24 +1,37 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { Connections } from './connections';
 import type { AppState, Bar, Brand, Host, Notice, Pool } from './host';
 import { Icon } from './icons';
+import { Choice, colors, Settings, textSizes } from './settings';
+
+export type Page = 'home' | 'settings' | 'connections' | 'text-size' | 'color';
 
 /** The panel that opens from the taskbar icon. */
-export function Panel({ host, page = 'home' }: { host: Host; page?: 'home' | 'connections' }) {
+export function Panel({ host, page = 'home' }: { host: Host; page?: Page }) {
   const [, redraw] = useState(0);
-  const [current, setCurrent] = useState(page);
+  const [current, setCurrent] = useState<Page>(page);
+  const toSettings = () => setCurrent('settings');
   useEffect(() => host.onChange(() => redraw(n => n + 1)), [host]);
   const { state } = host;
+  useLayoutEffect(() => { document.documentElement.dataset.color = state.color; }, [state.color]);
   return (
     <main class={`panel ${state.textSize} ${state.brands.length >= 4 ? 'wide' : ''}`}>
-      {current === 'connections'
-        ? <Connections host={host} onBack={() => setCurrent('home')} />
-        : <Home host={host} state={state} />}
+      {current === 'home' && <Home host={host} state={state} onSettings={toSettings} />}
+      {current === 'settings' && <Settings host={host} open={setCurrent} />}
+      {current === 'connections' && <Connections host={host} onBack={toSettings} />}
+      {current === 'text-size' && (
+        <Choice title="Text Size" note="The panel resizes to fit." value={state.textSize} options={textSizes} onBack={toSettings}
+          onChoose={size => host.send({ type: 'setTextSize', size })} />
+      )}
+      {current === 'color' && (
+        <Choice title="Color" note="Full Color uses the Tokenomics palette for the panel and the taskbar rings." value={state.color} options={colors}
+          onBack={toSettings} onChoose={color => host.send({ type: 'setColor', color })} />
+      )}
     </main>
   );
 }
 
-function Home({ host, state }: { host: Host; state: AppState }) {
+function Home({ host, state, onSettings }: { host: Host; state: AppState; onSettings(): void }) {
   const brand = state.brands.find(b => b.id === state.selected) ?? state.brands[0];
   const several = (brand?.pools.length ?? 0) > 1;
   return (
@@ -51,7 +64,7 @@ function Home({ host, state }: { host: Host; state: AppState }) {
           <Icon name={state.smartRings ? 'rings' : 'pin'} size={16} /><Icon name="down" size={10} />
         </button>
         <i class="rule" />
-        <button class="quiet" aria-label="Settings" onClick={() => host.send({ type: 'openSettings' })}><Icon name="settings" size={16} /></button>
+        <button class="quiet" aria-label="Settings" onClick={onSettings}><Icon name="settings" size={16} /></button>
       </footer>
     </>
   );

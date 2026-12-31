@@ -9,7 +9,7 @@ L = logic tests, U = rendered screens, C = GitHub Windows machine, P = tester on
 | T03 | Explorer restarts | C, P | One icon returns within 5 s |
 | T04 | Click, Esc, click outside | C, P | Opens and closes correctly, no reopen |
 | T05 | Hidden-icon area, auto-hide taskbar | P | Flyout stays on screen |
-| T06 | All screens and states | U | No clipping; text ≥4.5:1, bars ≥3:1 |
+| T06 | All screens and states | U | No clipping; text ≥4.5:1, bars ≥3:1. Accepted by Rob on 2026-12-31: in Transparent light mode the used bar (2.4:1) and outer ring (2.8:1) are lighter; the percentage is always written beside the bar and on hover |
 | T07 | Reorder by mouse and keyboard | U, C | Survives restart |
 | T08 | Each provider, normal reading | L, C | Equals fixture |
 | T09 | 401 | L, C | Fix shown; credential file byte-identical |

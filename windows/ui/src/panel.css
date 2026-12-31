@@ -1,11 +1,13 @@
 @import './tokens.css';
 
 /* Text sizes sit one or two points above the Mac's: Windows text at 10-11 px is too small. */
-:root { --more: 0px; --icon-scale: 1; --width: 360px; --win-accent: #005FB8; --win-on-accent: #fff; --alert: var(--warning); --over: var(--danger); }
-[data-theme='dark'] { --win-accent: #60CDFF; --win-on-accent: #000; color-scheme: dark; }
+:root { --more: 0px; --icon-scale: 1; --width: 360px; --alert: var(--warning); --over: var(--danger); }
+[data-theme='dark'] { color-scheme: dark; }
 
 * { box-sizing: border-box; margin: 0; }
-body { background: var(--win-surface); font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; user-select: none; cursor: default; }
+/* The app draws the blurred desktop behind the page. Windows' "Transparency effects" switch makes it solid. */
+@media (prefers-reduced-transparency: reduce) { :root { --win-surface-acrylic: var(--win-surface) !important; } }
+body { background: var(--win-surface-acrylic); font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif; user-select: none; cursor: default; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; }
 :focus-visible { outline: 2px solid var(--win-text); outline-offset: 1px; border-radius: 4px; }
 
@@ -120,8 +122,21 @@ footer .quiet > span { display: inline-flex; }
 [role='switch']:checked { background: var(--win-accent); border-color: var(--win-accent); }
 [role='switch']:checked::before { transform: translateX(20px); background: var(--win-on-accent); }
 .help { margin-top: 20px; padding-left: 4px; }
-.help button { font-weight: 500; color: var(--win-accent); }
+.help button { font-weight: 500; color: var(--win-link); }
 .help button:hover { text-decoration: underline; }
+
+/* Settings */
+.settings h2 { padding: 0; margin: 16px 0 2px; font-size: var(--caption); color: var(--win-text-muted); }
+.settings ul { list-style: none; padding: 0; }
+.settings li + li { border-top: 1px solid var(--win-separator); }
+.setting { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 36px; padding: 6px 0; text-align: left; }
+button.setting:hover { background: var(--win-card); }
+.setting > .icon { color: var(--win-text-muted); }
+.setting > span:not(.icon) { flex: 1; }
+.setting small { font-size: var(--caption); color: var(--win-text-muted); }
+.options { margin-top: 10px; }
+.setting .tick { color: var(--win-accent); }
+.options + .note { margin-top: 10px; }
 
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
 @media (forced-colors: active) {

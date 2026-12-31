@@ -27,7 +27,8 @@ const needsExtension = (id: string, name: string, icon: ServiceIcon): Connection
   ({ ...off(row(id, name, icon, 'Needs the browser extension', 'extension')), fix: { label: 'Get the extension →', command: { type: 'getExtension' } } });
 
 const base = (): AppState => ({
-  textSize: 'compact', brands: brands(), selected: 'anthropic', synced: 'Updated just now', refreshes: 0, smartRings: true,
+  textSize: 'compact', color: 'transparent', brands: brands(), selected: 'anthropic', synced: 'Updated just now', refreshes: 0, smartRings: true,
+  settings: { connected: '8 connected', notifications: '80% — All providers', groupByCompany: true, startWithWindows: false },
   connections: {
     inTaskbar: [
       row('anthropic', 'Claude', 'claude', 'Connected · Pro', 'pc'),
@@ -89,6 +90,9 @@ export const screens: Record<string, () => AppState> = {
     icon: 'extension', title: 'Needs the browser extension', text: "ChatGPT usage is read in your browser, where you're signed in.",
     action: { label: 'Get the extension →', command: { type: 'getExtension' } },
   }),
+  settings: base,
+  'text-size': base,
+  color: base,
   connections: base,
   'connections-mixed': () => {
     const state = base();

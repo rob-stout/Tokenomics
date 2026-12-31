@@ -109,6 +109,7 @@ Everything is traced from source; nothing was built or run. Rows marked (rare) a
 | S100 | Notifications | "No providers connected." | Nothing connected | V/NotificationsView.swift:37-41 |
 | S101 | Notifications | Alert window: Short / Long / Both | Segmented picker | V/NotificationsView.swift:64-73; Svc/SettingsService.swift:292-302 |
 | S102 | Text size | Compact / Medium / Large selected | Tap a row | V/TextSizeView.swift:18-23, 75-95 |
+| S225 | Color | Transparent / Full Color selected | Tap a row | V/ColorModeView.swift |
 | S103 | Popover (all screens) | Width 360/400/450 (1-3 providers) or 400/440/490 (4+), larger text and icons | Text size + provider count | Svc/SettingsService.swift:24-41; V/PopoverView.swift:90 |
 | S104 | How It Works | Static page | Settings row | V/HowItWorksView.swift:10-164 |
 | S105 | About | Static page | Settings row | V/AboutView.swift:14-144 |

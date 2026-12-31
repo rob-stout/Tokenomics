@@ -1,4 +1,4 @@
-// Opens every screen in light and dark at all three text sizes: checks for clipped or
+// Opens every screen in light and dark at all three text sizes, in Full Color, and over a near-black desktop: checks for clipped or
 // overflowing content, script errors and accessibility problems, and saves a picture of each.
 //   node tests/screens.mjs [output folder]
 import { chromium } from 'playwright-core';
@@ -27,13 +27,17 @@ const open = (page, query) => page.goto(`${pathToFileURL(join(ui, 'dist/demo.htm
 await open(probe, {});
 const names = await probe.evaluate(() => import('./screens.js').then(m => Object.keys(m.screens)));
 
-const jobs = names.flatMap(screen => ['light', 'dark'].flatMap(theme => ['compact', 'medium', 'large'].map(size => ({ screen, theme, size }))));
+const jobs = names.flatMap(screen => ['light', 'dark'].flatMap(theme => [
+  ...['compact', 'medium', 'large'].map(size => ({ screen, theme, size })),
+  { screen, theme, size: 'compact', color: 'full' },
+  ...(theme === 'light' ? [{ screen, theme, size: 'compact', behind: '#161618' }] : []), // the dark panel is solid
+]));
 async function worker() {
   const page = await context.newPage();
   let name = '';
   page.on('pageerror', e => problems.push(`${name}: script error: ${e.message}`));
   for (let job; (job = jobs.shift());) {
-    name = `${job.screen}-${job.theme}-${job.size}`;
+    name = `${job.screen}-${job.theme}-${job.size}${job.color ? '-full-color' : ''}${job.behind ? '-dark-desktop' : ''}`;
     await open(page, job);
     await page.evaluate(() => document.fonts.ready);
     const clipped = await page.evaluate(() => {
@@ -52,7 +56,14 @@ async function worker() {
     await page.locator('.panel').screenshot({ path: join(out, `${name}.png`) });
   }
 }
-const total = jobs.length;
+const total = jobs.length + 1;
+// Settings › Color: choosing Full Color repaints the panel and is still set after going back.
+await open(probe, { theme: 'light' });
+const fill = () => probe.evaluate(() => getComputedStyle(document.querySelector('.fill')).backgroundColor);
+const before = await fill();
+for (const name of ['Settings', /^Color/, 'Full Color', 'Settings', 'Back']) await probe.getByRole('button', { name, exact: true }).click();
+if (before !== 'rgba(0, 0, 0, 0.25)' || await fill() !== 'rgb(47, 132, 191)') problems.push(`Color setting: bar went from ${before} to ${await fill()}`);
+
 await Promise.all(Array.from({ length: 4 }, worker));
 await browser.close();
 console.log(`${total} screens checked, ${problems.length} problems`);
