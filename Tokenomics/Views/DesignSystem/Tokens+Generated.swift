@@ -118,7 +118,7 @@ extension Tokens {
         static let warning = dynamic(light: Color.amber600, dark: Color.amber300)
         static let danger = dynamic(light: Color.red600, dark: Color.red300)
 
-        private static func dynamic(light: SwiftUI.Color, dark: SwiftUI.Color) -> SwiftUI.Color {
+        fileprivate static func dynamic(light: SwiftUI.Color, dark: SwiftUI.Color) -> SwiftUI.Color {
             #if canImport(AppKit)
             return SwiftUI.Color(nsColor: NSColor(name: nil) { appearance in
                 let isDark = appearance.bestMatch(from: [.darkAqua, .vibrantDark]) != nil
@@ -132,7 +132,7 @@ extension Tokens {
 
     // MARK: - Popover
     //
-    // The menu-bar popover sits on macOS's translucent material, so its text uses the system's own label colors (they adapt to the material's vibrancy). The light/dark values here are approximations for the web guide and Figma; in Swift these resolve to the real system styles.
+    // The menu-bar popover sits on macOS's translucent material, so its text uses the system's own label colors (they adapt to the material's vibrancy). The light/dark values here are approximations for the web guide and Figma; in Swift the ones marked `system` resolve to the real system styles.
 
     enum Popover {
         static let text = HierarchicalShapeStyle.primary
@@ -141,6 +141,10 @@ extension Tokens {
         /// Neutral pill buttons on the material.
         static let controlFill = SwiftUI.Color.primary.opacity(0.12)
         static let controlFillPressed = SwiftUI.Color.primary.opacity(0.18)
+        /// Usage bars. Dark on light: white disappears against the light material.
+        static let barFill = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 0.45), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.5))
+        static let paceDot = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 0/255, green: 0/255, blue: 0/255, opacity: 1), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 1))
+        static let tabSelected = DynamicColor.dynamic(light: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 1), dark: SwiftUI.Color(.sRGB, red: 255/255, green: 255/255, blue: 255/255, opacity: 0.1))
     }
 
     // MARK: - Widget

@@ -88,13 +88,13 @@ struct UsageBarView: View {
 
                     // Fill
                     Capsule()
-                        .fill(Color.white.opacity(0.5))
+                        .fill(Tokens.Popover.barFill)
                         .frame(width: barWidth * animatedValue, height: Self.barHeight)
 
                     // Pace marker — runway indicator (time elapsed through the window)
                     if clampedPace > 0.01 && clampedPace < 0.99 {
                         Circle()
-                            .fill(Color.white)
+                            .fill(Tokens.Popover.paceDot)
                             .frame(width: Self.barHeight, height: Self.barHeight)
                             .offset(x: barWidth * animatedPace - Self.barHeight / 2)
                     }

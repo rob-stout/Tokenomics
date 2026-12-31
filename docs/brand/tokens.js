@@ -517,7 +517,7 @@ window.TOKENS = {
       ]
     },
     "popover": {
-      "description": "The menu-bar popover sits on macOS's translucent material, so its text uses the system's own label colors (they adapt to the material's vibrancy). The light/dark values here are approximations for the web guide and Figma; in Swift these resolve to the real system styles.",
+      "description": "The menu-bar popover sits on macOS's translucent material, so its text uses the system's own label colors (they adapt to the material's vibrancy). The light/dark values here are approximations for the web guide and Figma; in Swift the ones marked `system` resolve to the real system styles.",
       "tokens": [
         {
           "name": "text",
@@ -588,6 +588,48 @@ window.TOKENS = {
           },
           "swift": "Tokens.Popover.controlFillPressed",
           "system": "primary"
+        },
+        {
+          "name": "bar-fill",
+          "description": "Usage bars. Dark on light: white disappears against the light material.",
+          "light": {
+            "ref": null,
+            "css": "rgba(0,0,0,0.45)"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.5)"
+          },
+          "swift": "Tokens.Popover.barFill",
+          "system": null
+        },
+        {
+          "name": "pace-dot",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "#000000"
+          },
+          "dark": {
+            "ref": null,
+            "css": "#FFFFFF"
+          },
+          "swift": "Tokens.Popover.paceDot",
+          "system": null
+        },
+        {
+          "name": "tab-selected",
+          "description": "",
+          "light": {
+            "ref": null,
+            "css": "#FFFFFF"
+          },
+          "dark": {
+            "ref": null,
+            "css": "rgba(255,255,255,0.1)"
+          },
+          "swift": "Tokens.Popover.tabSelected",
+          "system": null
         }
       ]
     },

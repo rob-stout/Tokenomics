@@ -529,7 +529,7 @@ struct AIConnectionsView: View {
                             .padding(.horizontal, 8)
                             .frame(maxWidth: .infinity)
                             .contentShape(Rectangle())
-                            .background(isActive ? Color.white.opacity(0.1) : .clear)
+                            .background(isActive ? Tokens.Popover.tabSelected : .clear)
                             .clipShape(RoundedRectangle(cornerRadius: 5))
                             .foregroundStyle(isActive ? .primary : .secondary)
                     }
