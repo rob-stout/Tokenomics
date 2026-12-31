@@ -124,7 +124,7 @@ if ($Mode -eq 'desktop') {
           $text = [IO.StreamReader]::new($ask.Result.Request.InputStream).ReadToEnd(); $ask.Result.Response.Close()
           $j = $text | ConvertFrom-Json; if ($j.error) { throw $j.error }
           $t = $j.times | Sort-Object; "reply=$($j.reply | ConvertTo-Json -Compress) first=$($j.times[0])ms median=$($t[10])ms max=$($t[-1])ms"
-        } finally { Shot $b[0] | Out-Null; taskkill /T /F /PID $proc.Id 2>&1 | Out-Null }
+        } finally { Shot $b[0] | Out-Null; taskkill /T /F /PID $proc.Id 2>&1 | Out-Null; $global:LASTEXITCODE = 0 } # it complains if a helper process closed first
       }
       if ($facts["roundTrip:$($b[0])"] -like 'FAILED*') { $http.Stop(); $http = [Net.HttpListener]::new(); $http.Prefixes.Add('http://127.0.0.1:8123/'); $http.Start() }
     }
