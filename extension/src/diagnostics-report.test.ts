@@ -326,6 +326,7 @@ test('build: traces stored by the background reach the report (and a cleared sto
 test('report: no usage values, plans, emails, ids, tokens, cookies, URLs or keys reach the text or the link', () => {
   const FAKE_EMAIL = 'pat.example@example.com';
   const FAKE_TOKEN = 'eyFAKEFAKEFAKEtoken.payloadFAKEFAKE.signatureFAKE';
+  // Built in two parts so GitHub's secret scanner doesn't read this fake as a real Stripe key.
   const FAKE_KEY = 'sk_' + 'test_FAKEFAKEFAKEFAKEFAKE0000';
   const FAKE_ORG = 'org-fake-0f0f0f0f-1111-2222-3333-444444444444';
   const FAKE_COOKIE = 'sessionKey=sk-ant-sid01-FAKEFAKEFAKEFAKE';
