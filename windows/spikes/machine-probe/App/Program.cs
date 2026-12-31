@@ -36,7 +36,7 @@ static class Program
     }
 
     [STAThread]
-    static void Main()
+    static void Main(string[] args)
     {
         var family = PackageFamily();
         // The real LocalState path, not redirected AppData: other programs must be able to read it.
@@ -47,6 +47,8 @@ static class Program
         Record("packageFamily", family);
         Record("os", Environment.OSVersion.VersionString);
         Record("arch", RuntimeInformation.ProcessArchitecture.ToString());
+
+        if (args is ["flyout", var theme]) { Flyout.Run(theme == "dark", Record); return; }
 
         if (family is not null)
         {

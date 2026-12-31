@@ -1,6 +1,6 @@
 # Phase 0: what can a GitHub Windows machine do? Never fails the job for a "no" answer;
 # results land in out/ as JSON + screenshots.
-param([ValidateSet('desktop','package','browser','soak')][string]$Mode, [ValidateSet('x64','arm64')][string]$Arch)
+param([ValidateSet('desktop','package','browser','soak-direct','soak-alias','flyout')][string]$Mode, [ValidateSet('x64','arm64')][string]$Arch)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $out = "$PSScriptRoot\out\results"; New-Item -ItemType Directory -Force $out | Out-Null
@@ -49,6 +49,22 @@ if ($Mode -eq 'desktop') {
   Try-Step 'cdp' { (Invoke-RestMethod 'http://127.0.0.1:9333/json/version' -TimeoutSec 5).Browser }
   Try-Step 'screenshot' { Shot 'desktop' }
   Stop-Process -Id $p.Id -Force -ErrorAction Ignore
+} elseif ($Mode -eq 'flyout') {
+  $env:PROBE_OUT = "$out\app"
+  Try-Step 'transparencyEffects' { (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize').EnableTransparency }
+  foreach ($theme in 'light','dark') {
+    Try-Step "flyout:$theme" {
+      Remove-Item "$out\app\probe.json" -ErrorAction Ignore
+      $p = Start-Process "$PSScriptRoot\out\App\MachineProbe.exe" -ArgumentList 'flyout', $theme -PassThru
+      $r = Wait-Json "$out\app\probe.json" 40; Shot "flyout-$theme" | Out-Null
+      # Whole tree: our process plus the WebView2 processes it started.
+      $all = Get-CimInstance Win32_Process; $ids = @($p.Id)
+      do { $n = $ids.Count; $ids = @($ids + ($all | Where-Object { $_.ParentProcessId -in $ids }).ProcessId | Select-Object -Unique) } while ($ids.Count -gt $n)
+      $mb = [int]((Get-Process -Id $ids -ErrorAction Ignore | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB)
+      Stop-Process -Id $p.Id -Force; Start-Sleep 1
+      [ordered]@{ privateMB = $mb; processes = $ids.Count; result = $r }
+    }
+  }
 } else {
   $layout = "$PSScriptRoot\out\layout"; New-Item -ItemType Directory -Force $layout | Out-Null
   Copy-Item "$PSScriptRoot\out\App" "$layout\App" -Recurse; Copy-Item "$PSScriptRoot\out\Bridge" "$layout\Bridge" -Recurse
@@ -84,7 +100,10 @@ if ($Mode -eq 'desktop') {
     @{ name = 'com.tokenomics.probe'; description = 'probe'; type = 'stdio'
        path = "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe"
        allowed_origins = @("chrome-extension://$eid/") } | ConvertTo-Json | Set-Content "$state\host.json"
-    Try-Step 'getTestChrome' { $script:cft = ((npx --yes '@puppeteer/browsers' install chrome@stable --path "$PSScriptRoot\out\cft") -join ' ' -replace '^.*?([A-Z]:\\.*chrome\.exe).*$','$1'); $cft }
+    Try-Step 'getTestChrome' {
+      npx --yes '@puppeteer/browsers' install chrome@stable --path "$PSScriptRoot\out\cft" | Out-Null
+      $script:cft = (Get-ChildItem "$PSScriptRoot\out\cft" -Recurse -Filter chrome.exe | Select-Object -First 1).FullName; $cft
+    }
     $http = [Net.HttpListener]::new(); $http.Prefixes.Add('http://127.0.0.1:8123/'); $http.Start()
     foreach ($b in @(@('chromeForTesting', $cft), @('edge', 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'))) {
       Try-Step "roundTrip:$($b[0])" {
@@ -100,22 +119,27 @@ if ($Mode -eq 'desktop') {
       if ($facts["roundTrip:$($b[0])"] -like 'FAILED*') { $http.Stop(); $http = [Net.HttpListener]::new(); $http.Prefixes.Add('http://127.0.0.1:8123/'); $http.Start() }
     }
   }
-  if ($Mode -eq 'soak') {
-    # 1,500 launches is about a day of one-minute heartbeats. The direct run is the control.
-    function Snapshot { Start-Sleep 3; $c = (Get-Counter '\Objects\*','\Memory\Pool Nonpaged Bytes','\Memory\Pool Paged Bytes','\Process(_Total)\Handle Count').CounterSamples; $h = [ordered]@{}; $c | ForEach-Object { $h[($_.Path -split '\\')[-1]] = $_.CookedValue }; $h }
-    $body = [Text.Encoding]::UTF8.GetBytes('{"hello":1}'); $len = [BitConverter]::GetBytes($body.Length)
-    foreach ($run in @(@('direct', "$PSScriptRoot\out\Bridge\ProbeBridge.exe"), @('alias', "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe"))) {
-      Try-Step "soak:$($run[0])" {
-        $si = [Diagnostics.ProcessStartInfo]::new($run[1]); $si.RedirectStandardInput = $si.RedirectStandardOutput = $true; $si.UseShellExecute = $false
-        $before = Snapshot; $sw = [Diagnostics.Stopwatch]::StartNew(); $bad = 0
-        foreach ($i in 1..1500) {
-          $q = [Diagnostics.Process]::Start($si); $s = $q.StandardInput.BaseStream; $s.Write($len); $s.Write($body); $s.Flush()
+  if ($Mode -like 'soak-*') {
+    # Checkpoints show the shape: a leak climbs by the same amount each time, noise doesn't.
+    $names = 'sections','events','semaphores','pool nonpaged bytes','pool paged bytes','handle count'
+    function Snapshot { Start-Sleep 2; $c = (Get-Counter '\Objects\*','\Memory\Pool Nonpaged Bytes','\Memory\Pool Paged Bytes','\Process(_Total)\Handle Count').CounterSamples; $h = @{}; $c | ForEach-Object { $h[($_.Path -split '\\')[-1]] = $_.CookedValue }; $h }
+    $exe = if ($Mode -eq 'soak-direct') { "$PSScriptRoot\out\Bridge\ProbeBridge.exe" } else { "$env:LOCALAPPDATA\Microsoft\WindowsApps\tokenomics-probe-bridge.exe" }
+    Get-Process MachineProbe -ErrorAction Ignore | Stop-Process -Force; Start-Sleep 5
+    Try-Step 'soak' {
+      $body = [Text.Encoding]::UTF8.GetBytes('{"hello":1}'); $len = [BitConverter]::GetBytes($body.Length)
+      $si = [Diagnostics.ProcessStartInfo]::new($exe); $si.RedirectStandardInput = $si.RedirectStandardOutput = $true; $si.UseShellExecute = $false
+      $first = Snapshot; $rows = [ordered]@{}; $bad = 0
+      foreach ($point in 250,500,750,1000) {
+        foreach ($i in 1..250) {
+          $q = [Diagnostics.Process]::Start($si); $w = $q.StandardInput.BaseStream; $w.Write($len); $w.Write($body); $w.Flush()
           $q.StandardOutput.ReadToEnd() | Out-Null; $q.WaitForExit(); if ($q.ExitCode) { $bad++ }; $q.Dispose()
         }
-        $secs = [int]$sw.Elapsed.TotalSeconds; [GC]::Collect(); [GC]::WaitForPendingFinalizers()
-        $after = Snapshot; $d = [ordered]@{ seconds = $secs; failures = $bad; leftover = @(Get-Process ProbeBridge -ErrorAction Ignore).Count }
-        foreach ($k in $before.Keys) { $d["change: $k"] = $after[$k] - $before[$k] }; $d
+        [GC]::Collect(); [GC]::WaitForPendingFinalizers(); $now = Snapshot
+        $rows["after $point"] = ($names | ForEach-Object { "$_ $($now[$_] - $first[$_])" }) -join '; '
       }
+      Start-Sleep 5; $now = Snapshot
+      $rows['after resting'] = ($names | ForEach-Object { "$_ $($now[$_] - $first[$_])" }) -join '; '
+      $rows['failures'] = $bad; $rows['leftover'] = @(Get-Process ProbeBridge -ErrorAction Ignore).Count; $rows
     }
   }
   Try-Step 'alias' {
