@@ -9,6 +9,34 @@ Baseline: tag `windows-base-1` = `feat/cursor-sand-usage` (653cc72) + `release/e
 | Extension (`npm test`, typecheck, bundle checks) | 880 of 880 passed |
 | Swift integration (`TokenomicsIntegration` scheme) | **Known failure, already on the Mac branch:** doesn't compile. `FakeNotificationCenter` still implements `notificationSettings()`; the protocol now needs `authorizationStatus()` |
 
+## Phase 0 experiments (2026-12-30)
+Run on GitHub's `windows-2025` (x64, Windows Server) and `windows-11-arm` (Windows 11) by `spikes/machine-probe`. Runs: [Windows workflow](https://github.com/rob-stout/Tokenomics/actions/workflows/windows.yml).
+
+| Can GitHub's machines show it? | x64 | ARM64 |
+|---|---|---|
+| Window, WebView2, Segoe UI Variable Text/Display | Yes | Yes |
+| Tray icon added, position readable | Yes | Yes |
+| Package signed, installed, launched, removed | Yes | Yes |
+| Toast accepted by Windows (not seen on screen) | Yes | Yes |
+| Screenshots | Yes | Yes, after closing the first-run screen |
+| Remote control of WebView2 for tests | Yes | Yes |
+| Acrylic and rounded corners | **No** (drawn flat and square; likely no real graphics card) | **No** |
+| Widgets panel | **No** (Windows Server) | **No** (opens, never finished loading) |
+
+| Experiment | Result |
+|---|---|
+| Packaged bridge | Pass. Chrome for Testing and Edge, typical 73-185 ms. One slow first message in Chrome on ARM64 (2,488 ms; 423 and 368 ms in the other runs), cause unproven. Clients must tolerate a slow first reply |
+| 1,500 launches | Pass. No failures, no leftover processes. One ARM64 run ended with higher section and paged-pool counts; it didn't recur in later 1,000-launch runs with checkpoints |
+| Flyout | Pass on function: warm open about 30 ms, 110-118 MB. First cold open 2.4-7.8 s on these machines. Look and flash go to a tester (T04) |
+| CLI installs | Pass. Claude Code and Codex installed from the packaged app and ran. A plain child process already runs outside the package; `DESKTOP_APP_BREAKAWAY_OVERRIDE` forces it *inside*, so don't use it |
+| Widget | Provider starts on both. It reaches the widget service on x64 once Microsoft's Widgets Platform Runtime is installed. That install failed on ARM64. Card display and pinning go to a tester at Phase 4 |
+
+Things to carry forward:
+- Claude Code's installer doesn't add `%USERPROFILE%\.local\bin` to PATH. Look there directly.
+- The package root needs `Microsoft.Windows.Widgets.winmd`.
+- The widget runtime may be missing: treat that as "no widgets", never as a crash.
+- Removing the package leaves the excluded registry keys behind (T22, T23).
+
 ## Mac changes since the baseline
 None yet.
 
