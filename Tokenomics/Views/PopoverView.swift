@@ -647,7 +647,7 @@ struct PopoverView: View {
                         .frame(height: 6)
 
                     Capsule()
-                        .fill((extra.utilization ?? 0) >= 100 ? Color.red : Color.orange)
+                        .fill(Tokens.Popover.barFill)
                         .frame(
                             width: geometry.size.width * min((extra.utilization ?? 0) / 100.0, 1),
                             height: 6
