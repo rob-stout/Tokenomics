@@ -81,6 +81,9 @@
   --popover-text-subtle: rgba(0,0,0,0.26);
   --popover-control-fill: rgba(0,0,0,0.10);
   --popover-control-fill-pressed: rgba(0,0,0,0.16);
+  --popover-bar-fill: rgba(0,0,0,0.45);
+  --popover-pace-dot: rgba(0,0,0,1);
+  --popover-tab-selected: rgba(255,255,255,1);
 
   /* Widgets keep their own theme, so both palettes are always available */
   --widget-light-bg-start: var(--cream-50);
@@ -122,6 +125,9 @@
   --popover-text-subtle: rgba(255,255,255,0.25);
   --popover-control-fill: rgba(255,255,255,0.10);
   --popover-control-fill-pressed: rgba(255,255,255,0.16);
+  --popover-bar-fill: rgba(255,255,255,0.50);
+  --popover-pace-dot: rgba(255,255,255,1);
+  --popover-tab-selected: rgba(255,255,255,0.10);
 }
 
 /* Windows panel (light, then dark) */
@@ -137,7 +143,7 @@
   --win-control-fill-pressed: rgba(0,0,0,0.13);
   --win-tab-selected: #FFFFFF;
   --win-bar-track: rgba(0,0,0,0.12);
-  --win-bar-fill: rgba(0,0,0,0.55);
+  --win-bar-fill: rgba(0,0,0,0.45);
   --win-pace-dot: #000000;
 }
 
