@@ -1,0 +1,45 @@
+name: Windows
+
+on:
+  push:
+    branches: [feat/windows-app, 'spike/win-**']
+    paths: ['windows/**', '.github/workflows/windows.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  machine-probe:
+    name: Probe ${{ matrix.mode }} ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [desktop, package]
+        arch: [x64, arm64]
+        include:
+          - { arch: x64, os: windows-2025 }
+          - { arch: arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: windows/spikes/machine-probe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet publish App -c Release -r win-${{ matrix.arch }} -o out/App
+      - if: matrix.mode == 'package'
+        run: dotnet publish Bridge -c Release -r win-${{ matrix.arch }} -o out/Bridge
+      - shell: pwsh
+        run: ./probe.ps1 -Mode ${{ matrix.mode }} -Arch ${{ matrix.arch }}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: probe-${{ matrix.mode }}-${{ matrix.arch }}
+          path: windows/spikes/machine-probe/out/results
