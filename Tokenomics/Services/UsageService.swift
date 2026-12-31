@@ -23,7 +23,9 @@ actor UsageService {
     /// old-token 401 (it would wrongly drop its own good cache).
     private var inFlight: (token: String, task: Task<UsageData, Error>)?
 
-    private lazy var decoder: JSONDecoder = {
+    private lazy var decoder = Self.makeDecoder()
+
+    static func makeDecoder() -> JSONDecoder {
         let decoder = JSONDecoder()
         // API returns fractional seconds (e.g. "2026-02-25T20:00:00.849139+00:00")
         // which the default .iso8601 strategy can't parse
@@ -43,7 +45,7 @@ actor UsageService {
             throw DecodingError.dataCorruptedError(in: container, debugDescription: "Cannot decode date: \(string)")
         }
         return decoder
-    }()
+    }
 
     /// Clear the rate limit state so a retry with a fresh token isn't blocked
     func resetRateLimit() {
