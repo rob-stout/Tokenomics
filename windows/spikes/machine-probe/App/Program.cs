@@ -82,7 +82,7 @@ static class Program
             try
             {
                 var env = await Microsoft.Web.WebView2.Core.CoreWebView2Environment.CreateAsync(
-                    null, Path.Combine(outDir, "webview"));
+                    null, Path.Combine(Path.GetTempPath(), "tokenomics-probe-webview"));
                 await web.EnsureCoreWebView2Async(env);
                 Record("webviewVersion", env.BrowserVersionString);
                 web.NavigationCompleted += async (_, e) =>

@@ -32,6 +32,15 @@ Try-Step 'widgetsApp' { (Get-AppxPackage *WebExperience*).PackageFullName }
 Try-Step 'edge' { (Get-Item 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe').VersionInfo.ProductVersion }
 Try-Step 'chrome' { (Get-Item 'C:\Program Files\Google\Chrome\Application\chrome.exe').VersionInfo.ProductVersion }
 
+# The ARM image boots into Microsoft's first-run privacy screen, which covers the desktop.
+Try-Step 'firstRunScreen' {
+  $names = 'WWAHost','UserOOBEBroker','CloudExperienceHostBroker','WebExperienceHostApp'
+  $found = Get-Process $names -ErrorAction Ignore
+  $found | Stop-Process -Force -ErrorAction Ignore; Start-Sleep 2
+  "closed: $($found.Name -join ', ')"
+}
+Try-Step 'windowsOnScreen' { @(Get-Process | Where-Object MainWindowTitle | ForEach-Object { "$($_.Name): $($_.MainWindowTitle)" }) }
+
 if ($Mode -eq 'desktop') {
   $env:PROBE_OUT = "$out\app"
   $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9333'
@@ -39,7 +48,7 @@ if ($Mode -eq 'desktop') {
   Try-Step 'probe' { Wait-Json "$out\app\probe.json" 45 }
   Try-Step 'cdp' { (Invoke-RestMethod 'http://127.0.0.1:9333/json/version' -TimeoutSec 5).Browser }
   Try-Step 'screenshot' { Shot 'desktop' }
-  Remove-Item "$out\app\webview" -Recurse -Force -ErrorAction Ignore
+  Stop-Process -Id $p.Id -Force -ErrorAction Ignore
 } else {
   $layout = "$PSScriptRoot\out\layout"; New-Item -ItemType Directory -Force $layout | Out-Null
   Copy-Item "$PSScriptRoot\out\App" "$layout\App" -Recurse; Copy-Item "$PSScriptRoot\out\Bridge" "$layout\Bridge" -Recurse
@@ -51,11 +60,12 @@ if ($Mode -eq 'desktop') {
   Try-Step 'makeappx' { $r = & "$sdk\makeappx.exe" pack /o /d $layout /p $msix 2>&1; if ($LASTEXITCODE) { throw ($r -join "`n") }; "$([math]::Round((Get-Item $msix).Length/1MB,1)) MB" }
   Try-Step 'sign' {
     $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Tokenomics Throwaway CI' -CertStoreLocation Cert:\CurrentUser\My
-    Export-Certificate $c -FilePath "$PSScriptRoot\out\ci.cer" | Out-Null
-    Import-Certificate "$PSScriptRoot\out\ci.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
+    Export-Certificate -Cert $c -FilePath "$PSScriptRoot\out\ci.cer" | Out-Null
+    Import-Certificate -FilePath "$PSScriptRoot\out\ci.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
     $r = & "$sdk\signtool.exe" sign /fd SHA256 /sha1 $c.Thumbprint $msix 2>&1; if ($LASTEXITCODE) { throw ($r -join "`n") }; 'signed'
   }
   Try-Step 'install' { Add-AppxPackage $msix; $script:pkg = Get-AppxPackage Tokenomics.MachineProbe; $pkg.PackageFamilyName }
+  if (-not $pkg) { throw 'install failed; the remaining steps would prove nothing' }
   $state = "$env:LOCALAPPDATA\Packages\$($pkg.PackageFamilyName)\LocalState"
   Try-Step 'launch' { Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!App"; 'started' }
   Try-Step 'probe' { Wait-Json "$state\probe.json" 45 }
