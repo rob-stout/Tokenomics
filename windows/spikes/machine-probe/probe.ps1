@@ -158,7 +158,8 @@ if ($Mode -eq 'desktop') {
       Shot 'cli' | Out-Null
       "claude exit=$(Get-Content "$d\claude-done.txt" -ErrorAction Ignore) codex exit=$(Get-Content "$d\codex-done.txt" -ErrorAction Ignore)"
     }
-    foreach ($way in 'direct','viaCmdStart','breakaway') { Try-Step "realPC:$way" { "file=$(Test-Path "$d\$way.txt") registry=$(Test-Path "HKCU:\Software\tokenomics-probe-$way")" } }
+    foreach ($way in 'direct','viaCmdStart') { Try-Step "realPC:$way" { "file=$(Test-Path "$d\$way.txt") registry=$(Test-Path "HKCU:\Software\tokenomics-probe-$way")" } }
+    Try-Step 'userPath' { [Environment]::GetEnvironmentVariable('Path','User') }
     # A new terminal reads PATH from the registry, so that is what decides whether the tool is found.
     Try-Step 'newTerminal' {
       $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
@@ -167,6 +168,10 @@ if ($Mode -eq 'desktop') {
     }
   }
   if ($Mode -eq 'widget') {
+    Try-Step 'widgetRuntime' {
+      $job = Start-Job { winget install --id 9N3RK8ZV2ZR8 --source msstore --accept-package-agreements --accept-source-agreements --disable-interactivity 2>&1 | Where-Object { $_ -match '[a-z]{3}' } }
+      if (-not (Wait-Job $job -Timeout 60)) { Stop-Job $job; throw 'still installing after 60 s' }; (Receive-Job $job | Select-Object -Last 4) -join ' | '
+    }
     Try-Step 'widgetPackages' { @(Get-AppxPackage | Where-Object Name -match 'Widget|WebExperience' | ForEach-Object PackageFullName) }
     Try-Step 'activate' { $o = [Activator]::CreateInstance([Type]::GetTypeFromCLSID('7B0C5E0A-3C0F-4B53-9E0B-52C1D2F0A6E1')); "$($o.GetType().Name)" }
     Start-Sleep 5; Try-Step 'providerLog' { @(Get-Content "$state\widget.log") }
@@ -174,7 +179,7 @@ if ($Mode -eq 'desktop') {
     Try-Step 'openPanel' {
       Add-Type -Namespace Probe -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, nint extra);'
       foreach ($k in @(0x5B,0),@(0x57,0),@(0x57,2),@(0x5B,2)) { [Probe.Keys]::keybd_event($k[0], 0, $k[1], 0) }
-      Start-Sleep 12; Shot 'panel' | Out-Null
+      foreach ($n in 1..3) { Start-Sleep 12; Shot "panel-$n" | Out-Null }
       Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
       $all = [System.Windows.Automation.AutomationElement]::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition)
       @($all | ForEach-Object { "$($_.Current.ClassName): $($_.Current.Name)" })
